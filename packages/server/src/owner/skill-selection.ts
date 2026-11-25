@@ -26,13 +26,20 @@ export function parseSkills(value: unknown): SkillSelection[] | null {
 }
 
 export async function resolveSelectedSkills(
-  client: { request(method: string, params?: Record<string, unknown>): Promise<unknown> },
+  client: {
+    request(
+      method: string,
+      params?: Record<string, unknown>,
+      signal?: AbortSignal,
+    ): Promise<unknown>
+  },
   cwd: string,
   selected: readonly SkillSelection[],
+  signal?: AbortSignal,
 ): Promise<NativeSkill[] | null> {
   if (selected.length === 0) return []
   const available = skillsForCwd(
-    await client.request('skills/list', { cwds: [cwd], forceReload: true }),
+    await client.request('skills/list', { cwds: [cwd], forceReload: true }, signal),
     cwd,
   )
   const result: NativeSkill[] = []

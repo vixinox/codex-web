@@ -663,6 +663,22 @@ test('times out methods and closes when slow consumers exceed the send queue lim
       : null,
     'owner.request.timeout',
   )
+  assert.equal(
+    (
+      readFrames(timeoutTransport).find(
+        (frame) => frame.type === 'response' && frame.requestId === 'timeout-1',
+      ) as Extract<OwnerFrame, { type: 'response' }>
+    ).error?.retryable,
+    false,
+  )
+  assert.match(
+    (
+      readFrames(timeoutTransport).find(
+        (frame) => frame.type === 'response' && frame.requestId === 'timeout-1',
+      ) as Extract<OwnerFrame, { type: 'response' }>
+    ).error?.message ?? '',
+    /may have reached the runtime/u,
+  )
 
   const slowTransport = new FakeTransport()
   slowTransport.sendGate = new Promise<void>(() => undefined)

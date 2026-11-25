@@ -7,6 +7,7 @@ type TurnTask = {
   controller: AbortController
   timer?: NodeJS.Timeout
   settled: boolean
+  disposeAbort?: () => void
 }
 
 /** Owns per-user Turn queues, active work, and scope serialization. */
@@ -25,7 +26,9 @@ export class TurnScheduler {
     timeoutMs = 120_000,
     taskId: string = crypto.randomUUID(),
     scope = '__global__',
+    signal?: AbortSignal,
   ) {
+    if (signal?.aborted) return Promise.reject(signal.reason)
     return new Promise<unknown>((resolve, reject) => {
       const task: TurnTask = {
         id: taskId,
@@ -35,6 +38,16 @@ export class TurnScheduler {
         reject,
         controller: new AbortController(),
         settled: false,
+      }
+      if (signal) {
+        const abort = () =>
+          this.abortTask(
+            userId,
+            task,
+            signal.reason instanceof Error ? signal.reason : new Error('Turn cancelled'),
+          )
+        signal.addEventListener('abort', abort, { once: true })
+        task.disposeAbort = () => signal.removeEventListener('abort', abort)
       }
       task.timer = setTimeout(
         () => this.abortTask(userId, task, new Error('Turn timed out')),
@@ -73,6 +86,10 @@ export class TurnScheduler {
   private abortTask(userId: string, task: TurnTask, error: Error) {
     if (task.settled) return
     task.settled = true
+    task.disposeAbort?.()
+    const queue = this.queues.get(userId)
+    const index = queue?.indexOf(task) ?? -1
+    if (index >= 0) queue?.splice(index, 1)
     if (task.timer) clearTimeout(task.timer)
     task.controller.abort(error)
     task.reject(error)
@@ -94,8 +111,11 @@ export class TurnScheduler {
       const activeTasks = this.activeTasks.get(userId) ?? new Set()
       activeTasks.add(task)
       this.activeTasks.set(userId, activeTasks)
-      void task
-        .run(task.controller.signal)
+      void Promise.resolve()
+        .then(() => {
+          task.controller.signal.throwIfAborted()
+          return task.run(task.controller.signal)
+        })
         .then(
           (value) => {
             if (!task.settled) {
@@ -112,6 +132,7 @@ export class TurnScheduler {
           },
         )
         .finally(() => {
+          task.disposeAbort?.()
           if (task.timer) clearTimeout(task.timer)
           activeTasks.delete(task)
           const trackedScopes = this.activeScopes.get(userId)

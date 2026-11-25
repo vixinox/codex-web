@@ -16,7 +16,7 @@ type Dependencies = {
   workspace: Pick<WorkspaceService, 'getUserRoot'>
   codex: Pick<
     CodexOwnerPort,
-    'modelCatalog' | 'ensureThread' | 'enqueueTurn' | 'cancelQueuedTurn' | 'respondToServerRequest'
+    'modelCatalog' | 'ensureThread' | 'enqueueTurn' | 'interruptTurn' | 'respondToServerRequest'
   > & { events: Pick<CodexOwnerPort['events'], 'threadHistory'> }
   threadDomain: Pick<ThreadDomain, 'access'>
   threads: Pick<ReturnType<typeof createThreadOperations>, 'threadsArchive'>
@@ -71,6 +71,7 @@ export function createConversationCommands(dependencies: Dependencies) {
             userId: owner.ownerId,
             threadId,
             mode: 'mutation',
+            signal: context.signal,
           })
           if (access.kind !== 'owned') throw mapThreadAccessFailure(access)
           const history = await dependencies.codex.events.threadHistory(owner.ownerId, threadId)
@@ -167,9 +168,10 @@ export function createConversationCommands(dependencies: Dependencies) {
       threadId,
       projectId: typeof projectId === 'string' ? projectId : undefined,
       mode: 'mutation',
+      signal: context.signal,
     })
     if (access.kind !== 'owned') throw mapThreadAccessFailure(access)
-    const catalog = await dependencies.codex.modelCatalog(owner.ownerId)
+    const catalog = await dependencies.codex.modelCatalog(owner.ownerId, context.signal)
     const selectedModel = catalog.find((entry) => entry.id === model)
     if (
       !selectedModel ||
@@ -177,24 +179,30 @@ export function createConversationCommands(dependencies: Dependencies) {
     )
       throw new OwnerMethodError('INVALID_TURN_REQUEST')
     const userRoot = dependencies.workspace.getUserRoot(owner.ownerId)
-    await dependencies.codex.ensureThread(owner.ownerId, threadId)
     const selectedSkills = await resolveSelectedSkills(
       access.client,
       access.scope === 'project' ? access.cwd : userRoot,
       selection,
+      context.signal,
     )
     if (!selectedSkills) throw new OwnerMethodError('INVALID_TURN_REQUEST')
-    const run = () =>
-      access.client.request('turn/start', {
-        threadId,
-        input: turnInput(text, selectedSkills),
-        model,
-        effort: reasoningEffort,
-        collaborationMode: {
-          mode: collaborationMode ?? 'plan',
-          settings: { model, reasoning_effort: reasoningEffort },
+    const run = async (signal: AbortSignal) => {
+      await dependencies.codex.ensureThread(owner.ownerId, threadId, signal, access.client)
+      return access.client.request(
+        'turn/start',
+        {
+          threadId,
+          input: turnInput(text, selectedSkills),
+          model,
+          effort: reasoningEffort,
+          collaborationMode: {
+            mode: collaborationMode ?? 'plan',
+            settings: { model, reasoning_effort: reasoningEffort },
+          },
         },
-      })
+        signal,
+      )
+    }
     try {
       const result = await dependencies.codex.enqueueTurn(
         owner.ownerId,
@@ -202,6 +210,7 @@ export function createConversationCommands(dependencies: Dependencies) {
         undefined,
         undefined,
         threadId,
+        context.signal,
       )
       const turn = isRecord(result) ? result.turn : undefined
       const turnId = isRecord(turn) ? turn.id : undefined
@@ -209,7 +218,7 @@ export function createConversationCommands(dependencies: Dependencies) {
       return { turnId }
     } catch (error) {
       if (error instanceof OwnerMethodError) throw error
-      throw new OwnerMethodError('CODEX_UNAVAILABLE', true, { cause: error })
+      throw new OwnerMethodError('CODEX_UNAVAILABLE', false, { cause: error })
     }
   }
 
@@ -236,20 +245,32 @@ export function createConversationCommands(dependencies: Dependencies) {
       userId: owner.ownerId,
       threadId: input.threadId,
       mode: 'mutation',
+      signal: context.signal,
     })
     if (access.kind !== 'owned') throw mapThreadAccessFailure(access)
     const skills = await resolveSelectedSkills(
       access.client,
       access.scope === 'project' ? access.cwd : dependencies.workspace.getUserRoot(owner.ownerId),
       selection,
+      context.signal,
     )
     if (!skills) throw new OwnerMethodError('INVALID_TURN_REQUEST')
     try {
-      const result = await access.client.request('turn/steer', {
-        threadId: input.threadId,
-        expectedTurnId: input.expectedTurnId,
-        input: turnInput(part.text, skills),
-      })
+      await dependencies.codex.ensureThread(
+        owner.ownerId,
+        input.threadId,
+        context.signal,
+        access.client,
+      )
+      const result = await access.client.request(
+        'turn/steer',
+        {
+          threadId: input.threadId,
+          expectedTurnId: input.expectedTurnId,
+          input: turnInput(part.text, skills),
+        },
+        context.signal,
+      )
       if (!isRecord(result) || result.turnId !== input.expectedTurnId)
         throw new OwnerMethodError('CODEX_PROTOCOL_ERROR')
       return { turnId: result.turnId }
@@ -276,11 +297,16 @@ export function createConversationCommands(dependencies: Dependencies) {
       userId: owner.ownerId,
       threadId,
       mode: 'mutation',
+      signal: context.signal,
     })
     if (access.kind !== 'owned') throw mapThreadAccessFailure(access)
-    if (dependencies.codex.cancelQueuedTurn(owner.ownerId, turnId)) return { cancelled: true }
     try {
-      const result = await access.client.request('turn/interrupt', { threadId, turnId })
+      const result = await dependencies.codex.interruptTurn(
+        owner.ownerId,
+        threadId,
+        turnId,
+        context.signal,
+      )
       return { result }
     } catch (error) {
       throw new OwnerMethodError('CODEX_UNAVAILABLE', true, { cause: error })
@@ -294,10 +320,21 @@ export function createConversationCommands(dependencies: Dependencies) {
       userId: owner.ownerId,
       threadId: input.threadId,
       mode: 'mutation',
+      signal: context.signal,
     })
     if (access.kind !== 'owned') throw mapThreadAccessFailure(access)
     try {
-      await access.client.request('thread/compact/start', { threadId: input.threadId })
+      await dependencies.codex.ensureThread(
+        owner.ownerId,
+        input.threadId,
+        context.signal,
+        access.client,
+      )
+      await access.client.request(
+        'thread/compact/start',
+        { threadId: input.threadId },
+        context.signal,
+      )
       return { accepted: true }
     } catch (error) {
       throw new OwnerMethodError('CODEX_UNAVAILABLE', true, { cause: error })

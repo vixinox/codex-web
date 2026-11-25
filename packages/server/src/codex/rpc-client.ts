@@ -8,7 +8,8 @@ export class CodexRpcRequestError extends Error {}
 
 export type RpcTransport = {
   send(message: JsonRpcMessage): void
-  stop(): void
+  stop(): void | Promise<void>
+  onResponseTooLarge?(listener: (id: number | string) => boolean): void
   onMessage(listener: (message: JsonRpcMessage) => void): () => boolean
   onError(listener: (error: Error) => void): () => boolean
   onExit(listener: (code: number | null, signal: NodeJS.Signals | null) => void): () => boolean
@@ -25,10 +26,20 @@ export class CodexRpcClient {
   private readonly requestListeners = new Set<(message: JsonRpcMessage) => void>()
   private readonly closeListeners = new Set<(error: Error) => void>()
   private closed = false
+  private stopping?: Promise<void>
   private readonly transport: RpcTransport
 
   constructor(transport: RpcTransport) {
     this.transport = transport
+    transport.onResponseTooLarge?.((id) => {
+      const pending = this.pending.get(id)
+      if (!pending) return false
+      this.pending.delete(id)
+      pending.reject(
+        new Error(`Codex response to ${pending.method} exceeds the provider frame limit`),
+      )
+      return true
+    })
     transport.onMessage((message) => this.receive(message))
     transport.onError((error) => this.fail(error))
     transport.onExit((code, signal) =>
@@ -81,7 +92,13 @@ export class CodexRpcClient {
         },
       })
     })
-    this.transport.send({ method, id, params })
+    try {
+      this.transport.send({ method, id, params })
+    } catch (error) {
+      const pending = this.pending.get(id)
+      this.pending.delete(id)
+      pending?.reject(error instanceof Error ? error : new Error('Codex RPC send failed'))
+    }
     return response
   }
 
@@ -115,12 +132,16 @@ export class CodexRpcClient {
     return () => this.closeListeners.delete(listener)
   }
 
-  stop() {
-    this.fail(new Error('Codex RPC client stopped'))
-    this.transport.stop()
+  stop(): Promise<void> {
+    if (!this.stopping) {
+      this.fail(new Error('Codex RPC client stopped'))
+      this.stopping = Promise.resolve().then(() => this.transport.stop())
+    }
+    return this.stopping
   }
 
   private receive(message: JsonRpcMessage) {
+    if (this.closed) return
     const sequence = ++this.receiveSequence
     const requestId = message.id
     const pending = isRequestId(requestId) ? this.pending.get(requestId) : undefined
@@ -184,6 +205,8 @@ export class CodexRpcClient {
     this.pending.clear()
     for (const listener of this.closeListeners) listener(error)
     this.closeListeners.clear()
+    this.eventListeners.clear()
+    this.requestListeners.clear()
   }
 }
 

@@ -35,7 +35,7 @@ export type CodexOwnerEvents = Pick<
 
 /** Required capabilities consumed by Owner application modules. */
 export type CodexOwnerPort = {
-  modelCatalog(userId: string): Promise<RuntimeModel[]>
+  modelCatalog(userId: string, signal?: AbortSignal): Promise<RuntimeModel[]>
   get(userId: string, projectId: string, credentialId: string): Promise<CodexOwnerClient>
   getReady(userId: string): Promise<CodexOwnerClient>
   enqueueTurn(
@@ -44,6 +44,7 @@ export type CodexOwnerPort = {
     timeoutMs?: number,
     taskId?: string,
     scope?: string,
+    signal?: AbortSignal,
   ): Promise<unknown>
   cancelQueuedTurn(userId: string, taskId?: string): boolean
   respondToServerRequest(
@@ -53,8 +54,19 @@ export type CodexOwnerPort = {
     result: unknown,
   ): number | string | void
   getStatus(userId: string): CodexOwnerStatus
-  ensureThread(userId: string, threadId: string): Promise<void>
-  markThreadLoaded(userId: string, threadId: string): void
+  ensureThread(
+    userId: string,
+    threadId: string,
+    signal?: AbortSignal,
+    client?: CodexOwnerClient,
+  ): Promise<void>
+  markThreadLoaded(userId: string, threadId: string, client: CodexOwnerClient): void
+  interruptTurn(
+    userId: string,
+    threadId: string,
+    turnId: string,
+    signal?: AbortSignal,
+  ): Promise<unknown>
   start(userId: string, projectId: string, credentialId: string): Promise<unknown>
   restart(userId: string, projectId: string, credentialId: string): Promise<unknown>
   markCredentialPending(userId: string, credentialId: string): void

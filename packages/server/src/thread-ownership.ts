@@ -28,17 +28,22 @@ export async function threadAppearsInCwd(
   cwd?: string,
   archived = false,
   allowedRoot?: string,
+  signal?: AbortSignal,
 ) {
   let cursor: string | undefined
   do {
-    const result = (await client.request('thread/list', {
-      archived,
-      ...(cwd ? { cwd } : {}),
-      ...(cursor ? { cursor } : {}),
-      limit: 100,
-      sortDirection: 'desc',
-      sortKey: 'updated_at',
-    })) as { data?: unknown; nextCursor?: unknown }
+    const result = (await client.request(
+      'thread/list',
+      {
+        archived,
+        ...(cwd ? { cwd } : {}),
+        ...(cursor ? { cursor } : {}),
+        limit: 100,
+        sortDirection: 'desc',
+        sortKey: 'updated_at',
+      },
+      signal,
+    )) as { data?: unknown; nextCursor?: unknown }
     if (
       Array.isArray(result.data) &&
       result.data.some(

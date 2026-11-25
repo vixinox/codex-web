@@ -10,3 +10,5 @@ schema 文件用于观察上游结构，不等同于本项目已经支持或审�
 - 协议原始资料：[`../vendor/`](../vendor/)
 
 runtime 验证失败时服务 fail closed；浏览器只访问 Owner WebSocket Gateway，不直接连接 App Server；Owner WS 与外围 HTTP 契约见 [`../api/README.zh-CN.md`](../api/README.zh-CN.md)。
+
+Owner runtime 将 `thread/resume` 作为当前 client 的 Thread 加载边界，并使用 `excludeTurns: true` 避免重复投影历史 Turn。共享加载请求最多等待 30 秒；Owner 请求取消只结束该调用者的等待。Turn interrupt 成功后，Owner 只终止该 Turn 已观察到的后台 terminal processId；其他 Turn 的进程不受影响。provider stdout 每条 JSONL 行最多 128 MiB；可明确关联到 pending RPC 的超大响应只失败对应请求，无法安全分类的帧会关闭 runtime。

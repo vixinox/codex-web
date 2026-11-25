@@ -69,6 +69,8 @@ Owner 应用协议与 domain event 不维护版本号，前后端共同调整。
 
 `conversation.command` 新增 `turn.steer`：`conversationId`、`expectedTurnId`、单条 text `input` 及可选 `skills`。Owner 校验线程归属和 skills 后直接调用 App Server `turn/steer`，不进入任务调度队列；返回 `{ turnId }`，必须匹配预期 Turn。请求拒绝为不可自动重试的 Turn 错误，传输失败或无效响应不能推断未执行。没有 Queue RPC。
 
+Owner 请求超时会取消本地等待并向 method handler 传播 abort signal。对于可能已提交的 Turn mutation，超时响应为 `owner.request.timeout`、`retryable: false`，安全错误消息说明运行时可能已收到请求；客户端不得自动重发原输入。该状态不代表 App Server 已取消正在执行的 Turn。
+
 ## 本机管理 CLI
 
 CLI 只通过本机 IPC 连接正在运行的 Owner。未运行时提示先执行 `pnpm server`，不会启动临时 runtime、接管数据库或连接 Relay。仅就绪探测可在五秒内重试；变更请求不自动重试。

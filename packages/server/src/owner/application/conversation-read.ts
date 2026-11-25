@@ -56,15 +56,23 @@ export function createConversationReader(dependencies: Dependencies) {
           )
           .map((message) => message.id),
       )
+      const snapshotActiveTurns = new Set(
+        Object.values(base.turns)
+          .filter((turn) => turn.status === 'inProgress')
+          .map((turn) => turn.id),
+      )
       let state = createConversationState(base)
       for (const { message } of history) {
         if (message.type !== 'conversation.change') continue
         const change = message.payload.change
         if (!isConversationChange(change)) continue
         switch (change.type) {
+          case 'turn.statusChanged':
+            if (!snapshotActiveTurns.has(change.turnId)) continue
+            break
           case 'message.upserted':
             if (snapshotMessages.has(change.message.id)) continue
-            if (base.turns[change.message.turnId]?.status !== 'inProgress') continue
+            if (!snapshotActiveTurns.has(change.message.turnId)) continue
             break
           case 'message.partAdded':
           case 'message.textDelta':
@@ -74,7 +82,7 @@ export function createConversationReader(dependencies: Dependencies) {
             break
           case 'activity.upserted':
             if (Object.hasOwn(base.activities, change.activity.id)) continue
-            if (base.turns[change.activity.turnId]?.status !== 'inProgress') continue
+            if (!snapshotActiveTurns.has(change.activity.turnId)) continue
             break
           case 'activity.outputDelta':
           case 'activity.statusChanged':

@@ -13,6 +13,7 @@ export type ThreadAccessRequest = {
   archived?: boolean
   includeTurns?: boolean
   onReadResponse?: () => void
+  signal?: AbortSignal
   mode: 'read' | 'mutation'
 }
 
@@ -74,7 +75,7 @@ export function createThreadAccess(dependencies: ThreadAccessDependencies) {
               (await client.request(
                 'thread/read',
                 { threadId: request.threadId, includeTurns: request.includeTurns ?? false },
-                undefined,
+                request.signal,
                 request.onReadResponse,
               )) as { thread?: unknown }
             ).thread
@@ -102,6 +103,7 @@ export function createThreadAccess(dependencies: ThreadAccessDependencies) {
             project?.path,
             request.archived ?? false,
             isRootScope ? userRoot : undefined,
+            request.signal,
           )
           if (!appears) return { kind: 'not_found' }
         }

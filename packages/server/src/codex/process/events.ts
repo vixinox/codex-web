@@ -17,15 +17,16 @@ import type { CodexRpcClient } from '../rpc-client.js'
 import type { RequestId } from '../request-id.js'
 import type { EventHub } from '../event-hub.js'
 import { log } from '../../logger.js'
+import { TurnProcesses } from './turn-processes.js'
 
 type PendingServerRequest = {
   client: CodexRpcClient
   threadId: string
   rpcId: RequestId
   interaction: Interaction
-  fileChange: boolean
+  responseKind: 'commandApproval' | 'fileChangeApproval' | 'userInput'
 }
-type ActiveTurn = { threadId: string; turnId: string }
+type ActiveTurn = { client: CodexRpcClient; threadId: string; turnId: string }
 
 function codexEventIdentity(): EventIdentity {
   return {
@@ -70,6 +71,8 @@ function interactionResponseOutcome(interaction: Interaction, result: unknown): 
 export class ProcessEvents {
   private readonly serverRequests = new Map<string, Map<RequestId, PendingServerRequest>>()
   private readonly activeTurnsByUser = new Map<string, Map<string, ActiveTurn>>()
+  private readonly clients = new Map<string, CodexRpcClient>()
+  private readonly turnProcesses = new TurnProcesses()
   private readonly events: EventHub
   constructor(events: EventHub) {
     this.events = events
@@ -77,8 +80,10 @@ export class ProcessEvents {
   activeCount(userId: string) {
     return this.activeTurnsByUser.get(userId)?.size ?? 0
   }
-  clearActivity(userId: string) {
-    this.activeTurnsByUser.delete(userId)
+  detach(userId: string, client: CodexRpcClient) {
+    this.expireServerRequests(userId, client)
+    this.turnProcesses.clear(client)
+    if (this.clients.get(userId) === client) this.clients.delete(userId)
   }
   cancelActiveTurns(userId: string) {
     for (const turn of this.activeTurnsByUser.get(userId)?.values() ?? [])
@@ -88,8 +93,54 @@ export class ProcessEvents {
         turnId: turn.turnId as TurnId,
         status: 'cancelled',
       })
+    this.activeTurnsByUser.delete(userId)
+  }
+
+  failActiveTurns(userId: string, client: CodexRpcClient) {
+    if (this.clients.get(userId) !== client) return
+    this.turnProcesses.clear(client)
+    const active = this.activeTurnsByUser.get(userId)
+    for (const turn of active?.values() ?? []) {
+      if (turn.client !== client) continue
+      void this.publishConversationChange(userId, turn.threadId, {
+        type: 'turn.statusChanged',
+        identity: codexEventIdentity(),
+        turnId: turn.turnId as TurnId,
+        status: 'failed',
+      })
+    }
+    this.activeTurnsByUser.delete(userId)
+    this.expireServerRequests(userId, client)
+    if (this.clients.get(userId) === client) this.clients.delete(userId)
+  }
+
+  isTurnActive(userId: string, client: CodexRpcClient, threadId: string, turnId: string) {
+    const turn = this.activeTurnsByUser.get(userId)?.get(turnId)
+    return turn?.client === client && turn.threadId === threadId
+  }
+
+  interruptAccepted(userId: string, client: CodexRpcClient, threadId: string, turnId: string) {
+    if (this.clients.get(userId) !== client) return Promise.resolve()
+    return this.turnProcesses.accepted(client, threadId, turnId)
+  }
+
+  waitForCleanup(userId: string, client: CodexRpcClient, threadId: string, signal: AbortSignal) {
+    if (this.clients.get(userId) !== client) throw new Error('Codex client changed')
+    return this.turnProcesses.wait(client, threadId, signal)
+  }
+  trackInterrupt(client: CodexRpcClient, threadId: string, cleanup: Promise<void>) {
+    return this.turnProcesses.track(client, threadId, cleanup)
+  }
+
+  invalidateThread(userId: string, threadId: string, client: CodexRpcClient) {
+    if (this.clients.get(userId) !== client) return
+    const active = this.activeTurnsByUser.get(userId)
+    for (const [turnId, turn] of active ?? []) {
+      if (turn.client === client && turn.threadId === threadId) active?.delete(turnId)
+    }
   }
   attach(userId: string, client: CodexRpcClient, endpointHost: string) {
+    this.clients.set(userId, client)
     const publishConversation = (
       threadId: string,
       method: string,
@@ -100,7 +151,9 @@ export class ProcessEvents {
         void this.publishConversationChange(userId, threadId, change)
     }
     client.onEvent((message) => {
+      if (this.clients.get(userId) !== client) return
       const params = message.params as Record<string, unknown> | undefined
+      if (params) this.turnProcesses.observe(client, message.method, params)
       if (message.method === 'serverRequest/resolved') {
         const requests = this.serverRequests.get(userId)
         for (const [correlation, pending] of requests ?? []) {
@@ -145,7 +198,7 @@ export class ProcessEvents {
             : undefined
       if (threadId && turnId && typeof message.method === 'string') {
         const map = this.activeTurnsByUser.get(userId) ?? new Map<string, ActiveTurn>()
-        if (message.method === 'turn/started') map.set(turnId, { threadId, turnId })
+        if (message.method === 'turn/started') map.set(turnId, { client, threadId, turnId })
         if (message.method === 'turn/completed' || message.method === 'turn/failed') {
           map.delete(turnId)
           this.expireServerRequests(userId, client, { threadId, turnId })
@@ -153,6 +206,17 @@ export class ProcessEvents {
         this.activeTurnsByUser.set(userId, map)
       }
       const workspace = workspaceEvent(message)
+      if (message.method === 'thread/closed') {
+        const closedThreadId = typeof params?.threadId === 'string' ? params.threadId : undefined
+        if (closedThreadId) this.invalidateThread(userId, closedThreadId, client)
+      }
+      if (message.method === 'thread/status/changed') {
+        const status = params?.status
+        const isNotLoaded =
+          status && typeof status === 'object' && 'type' in status && status.type === 'notLoaded'
+        if (isNotLoaded && typeof params?.threadId === 'string')
+          this.invalidateThread(userId, params.threadId, client)
+      }
       if (workspace)
         void this.events
           .publishDomain(userId, workspace)
@@ -169,6 +233,7 @@ export class ProcessEvents {
         publishConversation(conversationId, message.method, params ?? {})
     })
     client.onRequest((message) => {
+      if (this.clients.get(userId) !== client) return
       const requestId = message.id
       if (typeof requestId !== 'number' && typeof requestId !== 'string') return
       const method = message.method
@@ -208,7 +273,12 @@ export class ProcessEvents {
         threadId,
         rpcId: requestId,
         interaction: change.interaction,
-        fileChange: method === 'item/fileChange/requestApproval',
+        responseKind:
+          method === 'item/fileChange/requestApproval'
+            ? 'fileChangeApproval'
+            : method === 'item/commandExecution/requestApproval'
+              ? 'commandApproval'
+              : 'userInput',
       })
       this.serverRequests.set(userId, requests)
       void this.publishConversationChange(userId, threadId, change)
@@ -222,12 +292,16 @@ export class ProcessEvents {
     const pending = correlation === undefined ? undefined : requests?.get(correlation)
     if (!requests || !pending || pending.threadId !== threadId)
       throw new Error('Approval request not found')
-    if (pending.fileChange && !isFileChangeDecision(result))
+    if (pending.responseKind === 'fileChangeApproval' && !isFileChangeDecision(result))
       throw new Error('Invalid file change approval decision')
     if (correlation !== undefined) requests.delete(correlation)
     if (requests.size === 0) this.serverRequests.delete(userId)
     try {
-      pending.client.respond(pending.rpcId, pending.fileChange ? { decision: result } : result)
+      const response =
+        pending.responseKind === 'commandApproval' || pending.responseKind === 'fileChangeApproval'
+          ? { decision: result }
+          : result
+      pending.client.respond(pending.rpcId, response)
     } catch {
       this.finishInteraction(userId, pending, 'expired')
       throw new Error('Codex RPC response failed')
@@ -266,7 +340,11 @@ export class ProcessEvents {
     )
   }
 
-  expireServerRequests(userId: string, client: CodexRpcClient, turn?: ActiveTurn) {
+  expireServerRequests(
+    userId: string,
+    client: CodexRpcClient,
+    turn?: Pick<ActiveTurn, 'threadId' | 'turnId'>,
+  ) {
     const requests = this.serverRequests.get(userId)
     if (!requests) return
     for (const [correlation, pending] of requests) {

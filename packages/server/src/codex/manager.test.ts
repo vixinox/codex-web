@@ -233,7 +233,7 @@ test('routes server requests by user and thread and responds with the original J
     /not found/,
   )
   manager.respondToServerRequest('user-a', 'thread-a', interactionId, 'accept')
-  assert.deepEqual(transport.sent.at(-1), { id: 42, result: 'accept' })
+  assert.deepEqual(transport.sent.at(-1), { id: 42, result: { decision: 'accept' } })
   transport.receive({
     method: 'serverRequest/resolved',
     params: { threadId: 'thread-a', requestId: 42 },
@@ -273,6 +273,23 @@ test('routes server requests by user and thread and responds with the original J
     answers: { secret: ['private-answer-fixture'] },
   })
   assert.match(JSON.stringify(changes), /private-answer-fixture/u)
+  for (const method of [
+    'item/commandExecution/requestApproval',
+    'item/fileChange/requestApproval',
+  ]) {
+    for (const decision of ['accept', 'acceptForSession', 'decline', 'cancel']) {
+      const id = `${method}:${decision}`
+      transport.receive({
+        id,
+        method,
+        params: { threadId: 'thread-a', turnId: 'turn-a', itemId: 'item-a' },
+      })
+      const interaction = changes.at(-1)
+      assert.ok(interaction?.type === 'interaction.opened')
+      manager.respondToServerRequest('user-a', 'thread-a', interaction.interaction.id, decision)
+      assert.deepEqual(transport.sent.at(-1), { id, result: { decision } })
+    }
+  }
 })
 
 test('terminates pending interactions on turn interruption and runtime disconnect without reusing public ids', async (context) => {

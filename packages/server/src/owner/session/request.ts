@@ -20,7 +20,15 @@ export function projectError(
   detailed: boolean,
 ): OwnerErrorDto {
   if (abortCode)
-    return projectOwnerError(new OwnerMethodError(abortCode, abortCode === 'REQUEST_TIMEOUT'))
+    return projectOwnerError(
+      new OwnerMethodError(abortCode, false, {
+        cause:
+          abortCode === 'REQUEST_TIMEOUT'
+            ? new Error('The request may have reached the runtime before the response timed out.')
+            : new Error('The request was cancelled.'),
+      }),
+      true,
+    )
   return projectOwnerError(error, detailed)
 }
 

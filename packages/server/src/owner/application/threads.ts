@@ -10,7 +10,10 @@ import { turnInput } from '../../skills.js'
 
 type Dependencies = {
   workspace: Pick<WorkspaceService, 'getProject' | 'getUserRoot'>
-  codex: Pick<CodexOwnerPort, 'getReady' | 'modelCatalog' | 'markThreadLoaded' | 'enqueueTurn'>
+  codex: Pick<
+    CodexOwnerPort,
+    'getReady' | 'modelCatalog' | 'markThreadLoaded' | 'enqueueTurn' | 'ensureThread'
+  >
   threadDomain: Pick<ThreadDomain, 'access' | 'list' | 'pathIsWithin'>
 }
 
@@ -64,7 +67,7 @@ export function createThreadOperations(dependencies: Dependencies) {
           : null
       if (projectId && !project) throw new OwnerMethodError('PROJECT_NOT_FOUND')
       const client = await readyClient(owner.ownerId)
-      const catalog = await dependencies.codex.modelCatalog(owner.ownerId)
+      const catalog = await dependencies.codex.modelCatalog(owner.ownerId, context.signal)
       const selectedModel = catalog.find((entry) => entry.id === model)
       if (
         !selectedModel ||
@@ -72,35 +75,46 @@ export function createThreadOperations(dependencies: Dependencies) {
       )
         throw new OwnerMethodError('INVALID_TURN_REQUEST')
       const cwd = project?.path ?? dependencies.workspace.getUserRoot(owner.ownerId)
-      const selectedSkills = await resolveSelectedSkills(client, cwd, selection)
+      const selectedSkills = await resolveSelectedSkills(client, cwd, selection, context.signal)
       if (!selectedSkills) throw new OwnerMethodError('INVALID_TURN_REQUEST')
       try {
-        const threadResult = await client.request('thread/start', {
-          cwd,
-          model,
-          approvalPolicy: 'never',
-          sandbox: 'danger-full-access',
-        })
+        const threadResult = await client.request(
+          'thread/start',
+          {
+            cwd,
+            model,
+            approvalPolicy: 'never',
+            sandbox: 'danger-full-access',
+          },
+          context.signal,
+        )
         const rawThread = isRecord(threadResult) ? threadResult.thread : undefined
         const threadId = isRecord(rawThread) ? rawThread.id : undefined
         if (!safeId(threadId)) throw new OwnerMethodError('CODEX_PROTOCOL_ERROR')
-        dependencies.codex.markThreadLoaded(owner.ownerId, threadId)
-        const run = () =>
-          client.request('turn/start', {
-            threadId,
-            input: turnInput(text, selectedSkills),
-            effort: reasoningEffort,
-            collaborationMode: {
-              mode: collaborationMode ?? 'plan',
-              settings: { model, reasoning_effort: reasoningEffort },
+        dependencies.codex.markThreadLoaded(owner.ownerId, threadId, client)
+        const run = async (signal: AbortSignal) => {
+          await dependencies.codex.ensureThread(owner.ownerId, threadId, signal, client)
+          return client.request(
+            'turn/start',
+            {
+              threadId,
+              input: turnInput(text, selectedSkills),
+              effort: reasoningEffort,
+              collaborationMode: {
+                mode: collaborationMode ?? 'plan',
+                settings: { model, reasoning_effort: reasoningEffort },
+              },
             },
-          })
+            signal,
+          )
+        }
         const turnResult = await dependencies.codex.enqueueTurn(
           owner.ownerId,
           run,
           undefined,
           undefined,
           threadId,
+          context.signal,
         )
         const turn = isRecord(turnResult) ? turnResult.turn : undefined
         const turnId = isRecord(turn) ? turn.id : undefined
@@ -108,7 +122,7 @@ export function createThreadOperations(dependencies: Dependencies) {
         return { threadId, turnId, projectId: projectId ?? null }
       } catch (error) {
         if (error instanceof OwnerMethodError) throw error
-        throw new OwnerMethodError('CODEX_UNAVAILABLE', true, { cause: error })
+        throw new OwnerMethodError('CODEX_UNAVAILABLE', false, { cause: error })
       }
     },
 
@@ -173,6 +187,7 @@ export function createThreadOperations(dependencies: Dependencies) {
       projectId: typeof projectId === 'string' ? projectId : undefined,
       archived,
       mode: 'mutation',
+      signal: context.signal,
     })
     if (access.kind !== 'owned') throw mapThreadAccessFailure(access)
     try {

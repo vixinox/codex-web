@@ -192,6 +192,12 @@ test('reconciles materialized messages, buffered deltas, and interactions at the
               await publishDelta('materialized', 'already saved', 'already-saved')
               await publishDelta('active-materialized', 'token=synthetic', 'active-saved')
               await publishDelta('empty-materialized', 'fallback', 'empty-saved')
+              await events.publishConversationChange(ownerId, threadId, {
+                type: 'turn.statusChanged',
+                identity: identity('runtime-crash'),
+                turnId,
+                status: 'failed',
+              })
             }
             assert.ok(onResponse)
             onResponse()
@@ -238,6 +244,7 @@ test('reconciles materialized messages, buffered deltas, and interactions at the
   const context = { owner: { ownerId } } as OwnerMethodContext
   const { snapshot, watermark } = await services.threadsRead(context, { threadId, projectId })
   assert.equal(snapshot.watermark, watermark.sequence)
+  assert.equal(snapshot.turns[turnId]?.status, 'failed')
   assert.equal(snapshot.interactions[interactionId]?.status, 'pending')
   assert.deepEqual(
     Object.values(snapshot.messages).map(({ id, parts }) => [id, parts[0]]),

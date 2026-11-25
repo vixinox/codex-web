@@ -76,10 +76,29 @@ export async function startCodexProcess(input: StartupInput, userId: string, cre
       throw new Error('Codex API-key authentication verification failed')
     }
   } catch (error) {
-    client.stop()
+    await client.stop()
     throw error
   }
   return { client, credentialId }
+}
+
+export async function startWithRuntimeFallback<T>(
+  runtime: CodexRuntimeManager,
+  start: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await start()
+  } catch (error) {
+    try {
+      const before = await runtime.status()
+      if (!before.activeVersion || !before.restartRequired) throw error
+      const rolledBack = await runtime.rollback()
+      if (rolledBack.activeVersion === before.activeVersion) throw error
+      return await start()
+    } catch {
+      throw error
+    }
+  }
 }
 
 function describeProviderEndpoints(baseUrl: string) {
