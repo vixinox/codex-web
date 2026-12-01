@@ -2,6 +2,7 @@ import type { ThreadClient } from '@/lib/bridge/interfaces/thread'
 import type { ComposerCapabilities } from '@/app/chat/composer/model/composer-capabilities'
 import type { ComposerPreferences } from '@/app/chat/composer/state/composer-store'
 import type { ComposerSkill } from '@/app/chat/model/composer-types'
+import type { QueueContext } from '@/app/chat/composer/state/queued-message'
 
 export type AcceptedTurn = { projectId: string | null; threadId: string; turnId: string }
 
@@ -44,12 +45,7 @@ export type ComposerRuntimeAdapter = {
 
 export type ComposerHost = {
   target: ComposerSelectionTarget
-  queueContext?: {
-    healthy: boolean
-    blocked: boolean
-    turns: readonly { id: string; status: string }[]
-    nonSteerable: boolean
-  }
+  queueContext?: QueueContext
   activeTurnId?: string | null
   /**
    * Cancels the working Turn when the composition owns which Thread and Turn

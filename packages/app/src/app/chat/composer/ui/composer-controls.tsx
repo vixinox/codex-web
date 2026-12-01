@@ -227,7 +227,7 @@ export function ComposerControls({
         </Popover>
         <button
           type="button"
-          className="app-solid-action inline-flex size-8 items-center justify-center rounded-full bg-app-send text-app-send-foreground disabled:cursor-not-allowed disabled:opacity-40"
+          className="app-solid-action inline-flex size-8 items-center justify-center rounded-full bg-foreground text-app-send-foreground disabled:cursor-not-allowed disabled:opacity-40 transition"
           title={submitting ? 'Sending message' : working && !canSubmit ? 'Stop' : 'Send message'}
           aria-label={
             submitting ? 'Sending message' : working && !canSubmit ? 'Stop' : 'Send message'
@@ -240,7 +240,7 @@ export function ComposerControls({
           ) : working && !canSubmit ? (
             <SquareIcon className="size-3.5 fill-current" />
           ) : (
-            <ArrowUpIcon strokeWidth="1.5" />
+            <ArrowUpIcon strokeWidth="1.25" />
           )}
         </button>
       </div>

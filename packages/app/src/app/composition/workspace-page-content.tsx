@@ -47,7 +47,10 @@ export function WorkspacePageContent({
   const projects = controller.model.status === 'ready' ? controller.model.projects : []
   const ready = runtime.model.status === 'started'
   const surfacePage = page
-  const threadLoading = Boolean(route.selection && page.model.status === 'loading' || route.selection && page.model.status === 'idle')
+  const threadLoading = Boolean(
+    (route.selection && page.model.status === 'loading') ||
+    (route.selection && page.model.status === 'idle'),
+  )
 
   return (
     <>

@@ -1,4 +1,8 @@
-import { queueTransition, claimQueuedMessage } from '@/app/chat/composer/state/queued-message'
+import {
+  queueTransition,
+  claimQueuedMessage,
+  reconcileCompaction,
+} from '@/app/chat/composer/state/queued-message'
 import * as React from 'react'
 
 import {
@@ -89,8 +93,7 @@ export function useComposerController({
   const createdThreadScopes = React.useRef(new Set<string>())
   const [error, setError] = React.useState<string | null>(null)
   const [retryAttempt, setRetryAttempt] = React.useState(0)
-  // local: optimistic compact intent, not an App Server turn field.
-  const [compacting, setCompacting] = React.useState(false)
+  const compacting = Boolean(snapshot.compaction)
   const [submitting, setSubmitting] = React.useState(false)
   const [skills, setSkills] = React.useState<SkillPickerViewModel>({
     status: 'loading',
@@ -298,9 +301,11 @@ export function useComposerController({
         return
       }
       const target = hostRef.current.target
-      if (target.threadId && working) {
-        const turnId = hostRef.current.activeTurnId
-        if (!turnId) {
+      if (target.threadId && (working || currentScope.compaction)) {
+        const turnId = currentScope.compaction
+          ? currentScope.compaction.turnId
+          : (hostRef.current.activeTurnId ?? undefined)
+        if (!turnId && !currentScope.compaction) {
           setError('Wait for the current turn to finish starting.')
           return
         }
@@ -310,6 +315,7 @@ export function useComposerController({
           draft: currentScope.draft,
           text,
           skills: submittedSkills.map((skill) => ({ ...skill })),
+          attachments: attachments.map((attachment) => ({ ...attachment })),
           preferences: { ...currentScope.preferences, collaborationMode: mode },
           status: 'queued',
         }
@@ -476,6 +482,7 @@ export function useComposerController({
       const current = hostRef.current
       const context = current.queueContext
       const threadId = current.target.threadId
+      const turnId = queued?.turnId
       if (
         !queued ||
         queued.status === 'sending' ||
@@ -488,7 +495,9 @@ export function useComposerController({
       if (
         steer &&
         (queued.status === 'paused' ||
-          current.activeTurnId !== queued.turnId ||
+          !turnId ||
+          state.compaction ||
+          current.activeTurnId !== turnId ||
           context.nonSteerable ||
           !adapter.threads.steerTurn)
       )
@@ -497,6 +506,7 @@ export function useComposerController({
         !steer &&
         (queued.status !== 'queued' ||
           working ||
+          state.compaction ||
           context.turns.find((turn) => turn.id === queued.turnId)?.status !== 'completed')
       )
         return
@@ -505,6 +515,35 @@ export function useComposerController({
       if (!claimQueuedMessage(queued)) return
       const controller = new AbortController()
       operation.current = controller
+      setSubmitting(true)
+      setError(null)
+      const pendingKey = composerScopeForTarget(userId, current.target)
+      const optimisticTurn: ChatPendingTurn | undefined = steer
+        ? undefined
+        : {
+            clientTurnId: `client-turn-${++sequence.current}`,
+            projectId: current.target.projectId,
+            optimisticThreadId: threadId,
+            nativeThreadId: threadId,
+            text: queued.text,
+            content: [
+              ...queued.skills.map((skill) => ({
+                type: 'reference' as const,
+                kind: 'skill' as const,
+                label: skill.displayName,
+              })),
+              ...(queued.attachments ?? []).map((attachment) => ({
+                type: 'codeSnippet' as const,
+                text: attachment.text,
+                title: attachment.title,
+                lineCount: attachment.lineCount,
+                characterCount: attachment.characterCount,
+              })),
+              { type: 'text' as const, text: queued.text },
+            ],
+            startedAt: Date.now(),
+          }
+      if (optimisticTurn) onPendingChange?.(optimisticTurn, pendingKey)
       const input = {
         projectId: current.target.projectId,
         text: queued.text,
@@ -515,18 +554,25 @@ export function useComposerController({
       }
       try {
         const result = steer
-          ? await adapter.threads.steerTurn!(threadId, queued.turnId, input)
+          ? await adapter.threads.steerTurn!(threadId, turnId!, input)
           : await adapter.threads.startTurn(threadId, input, controller.signal)
         if (!result?.turnId || (steer && result.turnId !== queued.turnId))
           throw new Error('Codex returned an invalid turn response.')
         if (state.queued?.id === queued.id) delete state.queued
         if (generation !== targetGeneration.current) return
-        if (!steer)
+        if (!steer) {
+          trackProductEvent('turn_accepted')
           current.onTurnAccepted({
             projectId: current.target.projectId,
             threadId,
             turnId: result.turnId,
           })
+          onPendingChange?.(
+            { ...optimisticTurn!, accepted: true, nativeTurnId: result.turnId },
+            pendingKey,
+          )
+          persistSelection(threadId, queued.preferences)
+        }
         current.onTurnFollowed?.({
           projectId: current.target.projectId,
           threadId,
@@ -541,38 +587,50 @@ export function useComposerController({
           code === 'owner.auth.unauthorized' ||
           code === 'owner.thread.not-found'
         queued.error =
-          presentAppError(nextError, 'Could not send the queued message.') +
+          presentAppError(
+            nextError,
+            adapter.messages?.submitError ?? 'Codex could not send this message.',
+          ) +
           (rejected
-            ? ' Queue paused. Edit to resend.'
+            ? ''
             : ' It may have been sent. Check the conversation before editing and resending.')
+        if (generation === targetGeneration.current) {
+          if (optimisticTurn) onPendingChange?.(null, null)
+          current.onError?.(queued.error)
+          if (isCodexUnavailable(nextError)) current.onUnavailable?.()
+        }
       } finally {
         if (operation.current === controller) operation.current = null
+        if (generation === targetGeneration.current) setSubmitting(false)
       }
     },
-    [adapter, scope, working],
+    [adapter, scope, working, userId, onPendingChange, persistSelection],
   )
 
   React.useEffect(() => {
     const state = composerStore.scopes[scope]
+    if (!state) return
+    reconcileCompaction(state, host.queueContext)
     const queued = state?.queued
     if (!queued || queued.status !== 'queued') return
     const context = host.queueContext
     if (!context?.healthy) return
-    const transition = queueTransition(queued, context, working)
+    const transition = queueTransition(queued, context, working || Boolean(state.compaction))
     if (transition === 'pause') {
       queued.status = 'paused'
-      queued.error = 'Queue paused because the turn failed or stopped. Edit to resend.'
+      queued.error =
+        'The current turn failed or stopped. Your next message was kept; edit to resend.'
     } else if (transition === 'send') {
       void sendQueued(false)
     }
-  }, [host.queueContext, scope, snapshot.queued, working, sendQueued])
+  }, [host.queueContext, scope, snapshot.queued, snapshot.compaction, working, sendQueued])
 
   const stop = React.useCallback(async () => {
     const current = hostRef.current
     const queued = composerStore.scopes[scope]?.queued
     if (queued?.status === 'queued') {
       queued.status = 'paused'
-      queued.error = 'Queue paused because Stop was requested. Edit to resend.'
+      queued.error = 'The turn was stopped. Your next message was kept; edit to resend.'
     }
     // Composition-owned cancel clears its own active Turn
     // even when cancel fails; a route-owned cancel only refreshes on success.
@@ -591,21 +649,34 @@ export function useComposerController({
 
   const compact = React.useCallback(async () => {
     const current = hostRef.current
-    if (!current.target.threadId || compacting || working) return
-    setCompacting(true)
+    const state = ensureComposerScope(scope)
+    if (!current.target.threadId || state.compaction || operation.current || working) return
+    const generation = targetGeneration.current
+    const id = crypto.randomUUID()
+    state.compaction = {
+      id,
+      knownTurnIds: current.queueContext?.turns.map((turn) => turn.id) ?? [],
+    }
+    setError(null)
     try {
       await adapter.threads.compactThread(current.target.threadId)
-      setCompacting(false)
     } catch (nextError) {
-      setCompacting(false)
+      if (state.compaction?.id !== id) return
+      delete state.compaction
       const message =
         adapter.messages?.compactError ??
         presentAppError(nextError, 'Codex could not compact this chat.')
-      setError(message)
-      current.onError?.(message)
-      if (isCodexUnavailable(nextError)) current.onUnavailable?.()
+      if (state.queued?.status === 'queued') {
+        state.queued.status = 'paused'
+        state.queued.error = message
+      }
+      if (generation === targetGeneration.current) {
+        setError(message)
+        current.onError?.(message)
+        if (isCodexUnavailable(nextError)) current.onUnavailable?.()
+      }
     }
-  }, [adapter, compacting, working])
+  }, [adapter, scope, working])
 
   const actions: ComposerActions = {
     steerQueued: () => sendQueued(true),
@@ -654,29 +725,30 @@ export function useComposerController({
     runtimeReady,
   })
   const viewModel: ComposerViewModel = {
-    queue: snapshot.queued
-      ? {
-          text: snapshot.queued.text,
-          status: snapshot.queued.status,
-          error: snapshot.queued.error,
-          canSteer:
-            snapshot.queued.status === 'queued' &&
-            Boolean(
-              host.queueContext?.healthy &&
-              !host.queueContext.blocked &&
-              !host.queueContext.nonSteerable &&
-              host.activeTurnId === snapshot.queued.turnId &&
-              adapter.threads.steerTurn,
-            ),
-        }
-      : undefined,
+    queue:
+      snapshot.queued && snapshot.queued.status !== 'sending'
+        ? {
+            text: snapshot.queued.text,
+            canSteer:
+              snapshot.queued.status === 'queued' &&
+              !compacting &&
+              Boolean(snapshot.queued.turnId) &&
+              Boolean(
+                host.queueContext?.healthy &&
+                !host.queueContext.blocked &&
+                !host.queueContext.nonSteerable &&
+                host.activeTurnId === snapshot.queued.turnId &&
+                adapter.threads.steerTurn,
+              ),
+          }
+        : undefined,
     draft: snapshot.draft,
     model: snapshot.preferences.model,
     effort: snapshot.preferences.effort,
     collaborationMode: snapshot.preferences.collaborationMode,
-    submitting,
+    submitting: submitting || snapshot.queued?.status === 'sending',
     working: working || compacting,
-    error,
+    error: snapshot.queued?.error ?? error,
     ...usage,
     skills: viewSkills,
     selectedSkills: snapshot.skills,

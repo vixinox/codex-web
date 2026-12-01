@@ -119,6 +119,14 @@ function Scene({
   const thread = toThreadPresentationSnapshot(snapshot)
 
   const visible = pending ? reconcilePendingThread(thread, pending) : thread
+  const activeTurn = visible.turns.find((turn) => turn.status === 'inProgress')
+  const canSteer =
+    Boolean(activeTurn) &&
+    !Object.values(session.getConversation()?.activities ?? {}).some(
+      (activity) =>
+        activity.turnId === activeTurn?.id &&
+        ['contextCompaction', 'enteredReviewMode'].includes(activity.kind),
+    )
 
   const answerToWaitFor = scenario.steps[index]?.afterAnswer
   const waitingForAnswer = Boolean(
@@ -216,6 +224,7 @@ function Scene({
         value.draft.trim() ? value : { ...value, draft: value.queue?.text ?? '', queue: undefined },
       ),
     steerQueued: async () => {
+      if (!canSteer) return
       setComposer((value) => ({ ...value, queue: undefined }))
       setNotice('Local Steer accepted; no runtime command sent.')
     },
@@ -227,7 +236,14 @@ function Scene({
         setComposer((value) =>
           value.queue
             ? value
-            : { ...value, draft: '', queue: { text, status: 'queued', canSteer: true } },
+            : {
+                ...value,
+                draft: '',
+                queue: {
+                  text,
+                  canSteer,
+                },
+              },
         )
         return
       }
@@ -269,7 +285,11 @@ function Scene({
   }
 
   const slot = buildThreadComposerSlot(
-    { ...composer, working: visible.isBusy },
+    {
+      ...composer,
+      working: visible.isBusy,
+      queue: composer.queue ? { ...composer.queue, canSteer } : undefined,
+    },
     visible.turns,
     visible.userInput,
   )
@@ -347,47 +367,12 @@ function Scene({
                             text: 'Queued message with original content and code snippets. '.repeat(
                               8,
                             ),
-                            status: 'queued',
-                            canSteer: true,
+                            canSteer,
                           },
                         }))
                       }
                     >
                       Queued
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        setComposer((value) => ({
-                          ...value,
-                          queue: {
-                            text: 'Sending queued message',
-                            status: 'sending',
-                            canSteer: false,
-                          },
-                        }))
-                      }
-                    >
-                      Sending
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        setComposer((value) => ({
-                          ...value,
-                          queue: {
-                            text: 'Message with uncertain delivery',
-                            status: 'paused',
-                            canSteer: false,
-                            error:
-                              'Queue paused. Check the conversation before editing and resending.',
-                          },
-                        }))
-                      }
-                    >
-                      Error
                     </Button>
                   </div>
                 </ControlSection>

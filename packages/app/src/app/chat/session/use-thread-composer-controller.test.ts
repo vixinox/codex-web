@@ -262,6 +262,72 @@ describe('thread composer skills controller', () => {
     expect(result.current.viewModel.queue).toBeUndefined()
   })
 
+  it('queues during compact acceptance before events, then sends only after the compact turn completes', async () => {
+    bridge.startTurn.mockResolvedValue({ turnId: 'next-turn' })
+    const host = {
+      target: { projectId: null, threadId: 'thread-1' },
+      activeTurnId: null as string | null,
+      queueContext: {
+        healthy: true,
+        blocked: false,
+        nonSteerable: false,
+        turns: [] as { id: string; status: string; hasCompaction?: boolean }[],
+      },
+      followTurn: vi.fn(),
+      retry: vi.fn(),
+      navigateToThread: vi.fn(),
+      onTurnAccepted: vi.fn(),
+    }
+    const { result, rerender } = renderHook(
+      ({ working }: { working: boolean }) =>
+        useThreadComposerController({
+          userId: 'user-1',
+          host: { ...host },
+          runtimeReady: true,
+          working,
+        }),
+      { initialProps: { working: false } },
+    )
+
+    await act(async () => result.current.actions.onCommand?.('compact'))
+    expect(bridge.compactThread).toHaveBeenCalledWith('thread-1')
+    expect(result.current.viewModel.working).toBe(true)
+
+    act(() => result.current.actions.setDraft('After compact'))
+    await act(async () => result.current.actions.submit('After compact'))
+    expect(result.current.viewModel.queue?.text).toBe('After compact')
+    expect(bridge.startTurn).not.toHaveBeenCalled()
+
+    host.activeTurnId = 'compact-turn'
+    host.queueContext = {
+      ...host.queueContext,
+      nonSteerable: true,
+      turns: [{ id: 'compact-turn', status: 'inProgress', hasCompaction: true }],
+    }
+    rerender({ working: true })
+    expect(result.current.viewModel.queue?.canSteer).toBe(false)
+    expect(bridge.startTurn).not.toHaveBeenCalled()
+
+    host.activeTurnId = null
+    host.queueContext = {
+      ...host.queueContext,
+      nonSteerable: false,
+      turns: [{ id: 'compact-turn', status: 'completed', hasCompaction: true }],
+    }
+    rerender({ working: false })
+    await waitFor(() => expect(result.current.viewModel.queue).toBeUndefined())
+    expect(bridge.startTurn).toHaveBeenCalledWith(
+      'thread-1',
+      expect.objectContaining({ text: 'After compact' }),
+      expect.any(AbortSignal),
+    )
+    expect(host.onTurnAccepted).toHaveBeenCalledWith({
+      projectId: null,
+      threadId: 'thread-1',
+      turnId: 'next-turn',
+    })
+  })
+
   it('auto-dispatches once after completion and pauses uncertain failures without retry', async () => {
     bridge.startTurn.mockRejectedValue(new TypeError('Network lost'))
     const host = {
@@ -292,10 +358,9 @@ describe('thread composer skills controller', () => {
     await act(async () => result.current.actions.submit('next'))
     host.queueContext = { ...host.queueContext, turns: [{ id: 'turn-1', status: 'completed' }] }
     rerender({ working: false })
-    await waitFor(() => expect(result.current.viewModel.queue?.status).toBe('paused'))
+    await waitFor(() => expect(result.current.viewModel.error).toContain('may have been sent'))
     expect(bridge.startTurn).toHaveBeenCalledTimes(1)
     expect(result.current.viewModel.queue?.text).toBe('next')
-    expect(result.current.viewModel.queue?.error).toContain('may have been sent')
     rerender({ working: false })
     expect(bridge.startTurn).toHaveBeenCalledTimes(1)
   })
@@ -344,7 +409,8 @@ describe('thread composer skills controller', () => {
     await act(async () => result.current.actions.steerQueued!())
     act(() => result.current.actions.setDraft('new draft'))
     act(() => result.current.actions.deleteQueued?.())
-    expect(result.current.viewModel.queue?.status).toBe('sending')
+    expect(result.current.viewModel.queue).toBeUndefined()
+    expect(result.current.viewModel.submitting).toBe(true)
     await act(async () => {
       finish({ turnId: 'turn-1' })
       await request

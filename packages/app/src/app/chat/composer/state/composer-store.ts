@@ -5,6 +5,7 @@ import type {
   CollaborationMode,
   ComposerSkill,
 } from '@/app/chat/model/composer-types'
+import type { CodeSnippetAttachment } from '../model/draft-model'
 
 export type ComposerScope = string
 
@@ -16,17 +17,25 @@ export type ComposerPreferences = {
 
 export type QueuedMessage = {
   id: string
-  turnId: string
+  turnId?: string
   draft: string
   text: string
   skills: ComposerSkill[]
+  attachments?: Pick<CodeSnippetAttachment, 'text' | 'title' | 'lineCount' | 'characterCount'>[]
   preferences: ComposerPreferences
   status: 'queued' | 'sending' | 'paused'
   error?: string
 }
 
+export type PendingCompaction = {
+  id: string
+  knownTurnIds: string[]
+  turnId?: string
+}
+
 export type ComposerDraftState = {
   queued?: QueuedMessage
+  compaction?: PendingCompaction
   draft: string
   preferences: ComposerPreferences
   skills: ComposerSkill[]

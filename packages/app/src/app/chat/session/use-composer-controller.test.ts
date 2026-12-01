@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { composerStore, type ComposerPreferences } from '@/app/chat/composer/state/composer-store'
 import { composerCapabilitiesFromModels } from '@/app/chat/composer/model/composer-capabilities'
 import { useComposerController } from './controllers/use-composer-controller'
-import type { ComposerRuntimeAdapter } from './adapters/composer-adapter'
+import type { ComposerHost, ComposerRuntimeAdapter } from './adapters/composer-adapter'
 
 const skill = {
   path: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
@@ -435,5 +435,159 @@ describe('shared composer controller', () => {
     expect(result.current.viewModel.draft).toBe('Create a report.')
     expect(result.current.viewModel.error).toBe('Codex could not send this message.')
     expect(onError).toHaveBeenCalledWith('Codex could not send this message.')
+  })
+
+  it('accepts a queue before compact RPC settles and isolates a late failure from another thread', async () => {
+    let rejectCompact!: (error: Error) => void
+    const adapter = createAdapter()
+    adapter.threads.compactThread = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectCompact = reject
+        }),
+    )
+    const { result, rerender } = renderHook(
+      ({ threadId }) =>
+        useComposerController({
+          userId: 'user-1',
+          adapter,
+          host: {
+            target: { projectId: null, threadId },
+            onTurnAccepted: vi.fn(),
+            queueContext: { healthy: true, blocked: false, nonSteerable: false, turns: [] },
+          },
+          working: false,
+          runtimeReady: true,
+        }),
+      { initialProps: { threadId: 'thread-1' } },
+    )
+    act(() => {
+      result.current.actions.onCommand?.('compact')
+      result.current.actions.onCommand?.('compact')
+    })
+    expect(adapter.threads.compactThread).toHaveBeenCalledTimes(1)
+    act(() => result.current.actions.setDraft('After compact', [skill]))
+    await act(async () => result.current.actions.submit('After compact', [skill]))
+    expect(result.current.viewModel.queue?.text).toBe('After compact')
+    expect(result.current.viewModel.queue?.canSteer).toBe(false)
+    expect(adapter.threads.startTurn).not.toHaveBeenCalled()
+
+    rerender({ threadId: 'thread-2' })
+    expect(result.current.compacting).toBe(false)
+    expect(result.current.viewModel.queue).toBeUndefined()
+    act(() => result.current.actions.setDraft('Another thread'))
+    await act(async () => rejectCompact(new Error('Compact rejected')))
+    expect(result.current.viewModel.error).toBeNull()
+    expect(result.current.viewModel.draft).toBe('Another thread')
+
+    rerender({ threadId: 'thread-1' })
+    expect(result.current.compacting).toBe(false)
+    expect(result.current.viewModel.queue?.text).toBe('After compact')
+    expect(result.current.viewModel.error).toBeTruthy()
+    expect(adapter.threads.startTurn).not.toHaveBeenCalled()
+  })
+
+  it('follows a compact turn that completed while another thread was open', async () => {
+    const adapter = createAdapter()
+    const onTurnAccepted = vi.fn()
+    const { result, rerender } = renderHook(
+      ({ threadId, finished }: { threadId: string; finished: boolean }) =>
+        useComposerController({
+          userId: 'user-1',
+          adapter,
+          host: {
+            target: { projectId: null, threadId },
+            onTurnAccepted,
+            queueContext: {
+              healthy: true,
+              blocked: false,
+              nonSteerable: false,
+              turns: finished ? [{ id: 'compact', status: 'completed', hasCompaction: true }] : [],
+            },
+          },
+          runtimeReady: true,
+          working: false,
+        }),
+      { initialProps: { threadId: 'thread-1', finished: false } },
+    )
+    await act(async () => result.current.actions.onCommand?.('compact'))
+    act(() => result.current.actions.setDraft('Next'))
+    await act(async () => result.current.actions.submit('Next'))
+    rerender({ threadId: 'thread-2', finished: false })
+    expect(result.current.viewModel.working).toBe(false)
+    expect(adapter.threads.startTurn).not.toHaveBeenCalled()
+    rerender({ threadId: 'thread-1', finished: true })
+    await waitFor(() => expect(adapter.threads.startTurn).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(result.current.viewModel.queue).toBeUndefined())
+    expect(result.current.compacting).toBe(false)
+  })
+
+  it('keeps queue dispatch feedback in the ordinary composer and preserves a newer draft', async () => {
+    const adapter = createAdapter()
+    adapter.threads.steerTurn = vi.fn(async () => ({ turnId: 'turn-1' }))
+    let resolveStart!: (result: { turnId: string }) => void
+    adapter.threads.startTurn = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveStart = resolve
+        }),
+    )
+    const onPendingChange = vi.fn()
+    const host: ComposerHost = {
+      target: { projectId: null, threadId: 'thread-1' },
+      activeTurnId: 'turn-1',
+      onTurnAccepted: vi.fn(),
+      queueContext: {
+        healthy: true,
+        blocked: false,
+        nonSteerable: true,
+        turns: [{ id: 'turn-1', status: 'inProgress', hasCompaction: true }],
+      },
+    }
+    const { result, rerender } = renderHook(
+      ({ working }) =>
+        useComposerController({
+          userId: 'user-1',
+          adapter,
+          host: { ...host },
+          runtimeReady: true,
+          working,
+          onPendingChange,
+        }),
+      { initialProps: { working: true } },
+    )
+    const attachment = { text: 'const x = 1', title: 'Example', lineCount: 1, characterCount: 11 }
+    act(() => result.current.actions.setDraft('Queued', [skill]))
+    await act(async () => result.current.actions.submit('Queued', [skill], [attachment]))
+    await act(async () => result.current.actions.steerQueued?.())
+    expect(adapter.threads.steerTurn).not.toHaveBeenCalled()
+    act(() => result.current.actions.setDraft('New draft'))
+    // A completed compaction item is insufficient while the enclosing turn still runs.
+    rerender({ working: true })
+    expect(adapter.threads.startTurn).not.toHaveBeenCalled()
+    host.queueContext = {
+      ...host.queueContext!,
+      nonSteerable: false,
+      turns: [{ id: 'turn-1', status: 'completed', hasCompaction: true }],
+    }
+    rerender({ working: false })
+    expect(result.current.viewModel.queue).toBeUndefined()
+    expect(result.current.viewModel.submitting).toBe(true)
+    expect(onPendingChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: 'Queued',
+        content: expect.arrayContaining([{ type: 'codeSnippet', ...attachment }]),
+      }),
+      expect.any(String),
+    )
+    await act(async () => result.current.actions.submit('New draft'))
+    expect(adapter.threads.startTurn).toHaveBeenCalledTimes(1)
+    await act(async () => resolveStart({ turnId: 'next' }))
+    expect(result.current.viewModel.submitting).toBe(false)
+    expect(result.current.viewModel.draft).toBe('New draft')
+    expect(onPendingChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ accepted: true, nativeTurnId: 'next' }),
+      expect.any(String),
+    )
   })
 })

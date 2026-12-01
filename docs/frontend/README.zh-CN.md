@@ -17,12 +17,11 @@ Relay URL 对标准部署来自受信任的应用 profile。自定义 Relay 只�
 
 浏览器成功加入 Owner 后保存一个本地 connection profile，并将它呈现为类似连接管理器的列表。列表只展示用户可理解的信息：连接名称、最近连接时间、在线/离线状态、session 状态和操作入口。
 
-选择连接后的顺序是：
+登录入口沿用 startup 的左对齐、分节指引布局，复用 shadcn 组件。已登记连接始终显示独立的“使用 Passkey 登录”按钮；本地会话记录尚未到期时，同时提供“进入工作台”，其可见性不代表服务端已确认会话有效。
 
-1. 使用已登记设备密钥和加密 session 尝试静默恢复；
-2. session 失效时，在该已知连接上调用 remote Passkey；
-3. 没有 remote Passkey 时，使用 Owner 本机或 CLI 签发的新登录链接，复用原设备身份；
-4. 连接失败时保留可读错误和 `Test connection`，不显示内部 Owner code 或 fingerprint。
+“进入工作台”使用已登记设备密钥和加密 session 尝试恢复；需要重新认证时保留连接，提示用户点击 Passkey，不自动弹出验证。“使用 Passkey 登录”不携带旧 session，明确发起远程 Passkey 验证，身份匹配后保存新 session。未配置 remote Passkey 时，使用已登录设备、Owner 本机或 CLI 签发的新登录链接，复用原设备身份。连接失败保留可读错误和 `Test connection`，不显示内部 Owner code 或 fingerprint。
+
+无已登记连接的浏览器只显示获取及打开一次性登录链接的编号指引，并说明首次登记后才能使用 Passkey 重新登录；已有连接时，这部分收进“在新浏览器中使用”折叠区。
 
 `Test connection` 只执行 Relay 可达、Owner 在线、E2EE handshake、设备授权和 session 状态检查，不登记设备、不替代 Passkey、不批准新设备。
 

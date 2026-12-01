@@ -37,8 +37,6 @@ export type ComposerConfig = {
 export type ComposerRuntime = {
   queue?: {
     text: string
-    status: 'queued' | 'sending' | 'paused'
-    error?: string
     canSteer: boolean
   }
   submitting: boolean

@@ -63,8 +63,10 @@ export function useThreadPageController({
   const handleLifecycle = React.useCallback(
     (method: Parameters<ThreadLifecycleHandler>[0]) => {
       const state = composerStore.scopes[composerScopeForTarget(userId, target)]
-      if (state && (method === 'thread/archived' || method === 'thread/deleted'))
+      if (state && (method === 'thread/archived' || method === 'thread/deleted')) {
         delete state.queued
+        delete state.compaction
+      }
       onThreadLifecycle?.(method)
     },
     [userId, target.projectId, target.threadId, onThreadLifecycle],
@@ -87,6 +89,15 @@ export function useThreadPageController({
   // transient optimistic bridge is not needed for the New Chat surface.
   const visiblePending = isThread ? pending : null
   const mergedThread = visiblePending?.thread
+  const activities =
+    detail.model.status === 'ready'
+      ? Object.values(detail.model.session.getConversation()?.activities ?? {})
+      : []
+  const compactionTurnIds = new Set<string>(
+    activities
+      .filter((activity) => activity.kind === 'contextCompaction')
+      .map((activity) => activity.turnId),
+  )
   const composer = useThreadComposerController({
     userId,
     runtimeReady,
@@ -107,14 +118,15 @@ export function useThreadPageController({
               ? (detail.model.session.getConversation()?.interactions ?? {})
               : {},
           ).some((interaction) => interaction.status === 'pending'),
-        turns: mergedThread?.turns ?? [],
-        nonSteerable: Boolean(
-          detail.model.status === 'ready' &&
-          Object.values(detail.model.session.getConversation()?.activities ?? {}).some(
-            (activity) =>
-              activity.turnId === visiblePending?.activeNativeTurnId &&
-              ['contextCompaction', 'enteredReviewMode'].includes(activity.kind),
-          ),
+        turns: (mergedThread?.turns ?? []).map((turn) => ({
+          id: turn.id,
+          status: turn.status,
+          hasCompaction: compactionTurnIds.has(turn.id),
+        })),
+        nonSteerable: activities.some(
+          (activity) =>
+            activity.turnId === visiblePending?.activeNativeTurnId &&
+            ['contextCompaction', 'enteredReviewMode'].includes(activity.kind),
         ),
       },
       followTurn: (_turnId) => detail.followTurn(),
