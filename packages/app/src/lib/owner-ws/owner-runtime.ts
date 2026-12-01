@@ -214,6 +214,7 @@ export function createOwnerRuntime(
         streams.delete(frame.requestId)
         streams.set(frame.streamId, stream)
         stream.open = true
+        clearTimeout(stream.timer)
         stream.handlers.onOpen?.(frame.meta)
       }
       return

@@ -1,4 +1,7 @@
 import { isOwnerErrorDto, type OwnerErrorDto } from '@codex-web/telemetry/errors'
+import { isTerminalStreamEvent } from './terminal.js'
+export * from './history.js'
+export * from './terminal.js'
 import { isConversationChange } from './conversation.js'
 
 export { isConversationChange, isConversationSnapshot } from './conversation.js'
@@ -197,7 +200,7 @@ export function parseOwnerFrame(input: unknown): OwnerParseResult {
     return failure('INVALID_FRAME', 'Frame must be an object with a type.')
   if (!isSupportedFrameType(value.type))
     return failure('UNSUPPORTED_FRAME', 'Frame type is not supported.')
-  if (value.type === 'stream.event') {
+  if (value.type === 'stream.event' && !isTerminalStreamEvent(value.event)) {
     const parsedEvent = parseOwnerEventStreamMessage(value.event)
     if (!parsedEvent.ok) return failure(parsedEvent.error.code, parsedEvent.error.message)
   }

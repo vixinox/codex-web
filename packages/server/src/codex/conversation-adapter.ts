@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { projectMcpCall } from './mcp-call.js'
 import {
   createConversationSnapshot,
   type Activity,
@@ -206,6 +207,24 @@ function mapCodexNotification(
     ]
   }
   if (method === 'item/reasoning/textDelta') return []
+  if (method === 'item/mcpToolCall/progress') {
+    const itemId = activityNotificationId(params.itemId)
+    if (!turnId || !itemId || typeof params.message !== 'string')
+      return [diagnostic(identity, 'INVALID_MCP_PROGRESS')]
+    return [
+      {
+        type: 'activity.upserted',
+        identity,
+        activity: {
+          id: itemId,
+          turnId,
+          kind: 'mcpToolCall',
+          status: 'inProgress',
+          mcp: { progress: params.message },
+        },
+      },
+    ]
+  }
   const kind = outputDeltaKind(method)
   if (kind) {
     const itemId = activityNotificationId(params.itemId)
@@ -438,6 +457,7 @@ function adaptItem(
     ...(exitCode === undefined ? {} : { exitCode }),
     ...(durationMs === undefined ? {} : { durationMs }),
     ...(fileChanges === undefined ? {} : { changes: fileChanges }),
+    ...(type === 'mcpToolCall' ? { mcp: projectMcpCall(item) } : {}),
     ...(item.commandTruncated === true || item.aggregatedOutputTruncated === true
       ? { truncated: true }
       : {}),

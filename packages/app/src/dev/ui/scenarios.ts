@@ -787,4 +787,93 @@ export const scenarios: Scenario[] = [
     ),
     '首版仅摘要，不加载远程资源或提供 Agent 详情页。',
   ),
+  {
+    id: 'turn-navigation',
+    name: 'Turn 导航与长对话',
+    description: '三轮起显示导航；预览、瞬间跳转、长目录滚动。',
+    source: 'synthetic',
+    initial: navigationSnapshot(36),
+    steps: [],
+  },
+  {
+    id: 'turn-navigation-two',
+    name: '两轮不显示导航',
+    description: '确认导航显示门槛与普通滚动。',
+    source: 'synthetic',
+    initial: navigationSnapshot(2),
+    steps: [],
+  },
+  {
+    id: 'mcp-details',
+    name: 'MCP 调用详情',
+    description: '每次工具调用独立展示名称、状态、参数和结果。',
+    source: 'synthetic',
+    initial: mcpSnapshot(),
+    steps: [],
+  },
 ]
+
+function navigationSnapshot(count: number): ConversationSnapshot {
+  const snapshot = createConversationSnapshot(cid)
+  snapshot.title = 'Turn navigation'
+  for (let index = 0; index < count; index += 1) {
+    const id = `round-${index}` as TurnId
+    const user = `${id}-user` as MessageId
+    const answer = `${id}-answer` as MessageId
+    snapshot.turns[id] = { id, status: 'completed', messageIds: [user, answer], activityIds: [] }
+    snapshot.messages[user] = {
+      id: user,
+      turnId: id,
+      role: 'user',
+      status: 'completed',
+      parts: [
+        {
+          id: `${user}-text` as MessagePartId,
+          type: 'text',
+          text: `第 ${index + 1} 轮：检查历史浏览与页面锚点。`,
+        },
+      ],
+    }
+    snapshot.messages[answer] = {
+      id: answer,
+      turnId: id,
+      role: 'assistant',
+      phase: 'final_answer',
+      status: 'completed',
+      parts: [
+        {
+          id: `${answer}-text` as MessagePartId,
+          type: 'text',
+          text:
+            `这是第 ${index + 1} 轮的回答。\n\n` +
+            '内容按稳定身份呈现，跳转定位在用户消息开头。\n\n'.repeat((index % 4) + 1),
+        },
+      ],
+    }
+  }
+  return snapshot
+}
+
+function mcpSnapshot(): ConversationSnapshot {
+  const snapshot = navigationSnapshot(3)
+  const turn = Object.values(snapshot.turns)[0]
+  for (let index = 0; index < 3; index += 1) {
+    const id = `mcp-${index}` as ActivityId
+    snapshot.activities[id] = {
+      id,
+      turnId: turn.id,
+      kind: 'mcpToolCall',
+      status: index === 2 ? 'failed' : 'completed',
+      mcp: {
+        server: 'workspace',
+        tool: 'search',
+        arguments: { query: `example ${index + 1}` },
+        ...(index === 2
+          ? { error: { message: 'Fixture tool failure' } }
+          : { result: { content: [{ type: 'text', text: `Result ${index + 1}` }] } }),
+      },
+    }
+    turn.activityIds.push(id)
+  }
+  return snapshot
+}

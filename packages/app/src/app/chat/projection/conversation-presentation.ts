@@ -46,6 +46,20 @@ export function projectConversation(
   projectId: string | null,
   cache?: TurnCache,
 ): ChatThreadPresentation {
+  const messagesByTurn = groupByTurn(Object.values(state.messages))
+  const activitiesByTurn = groupByTurn(Object.values(state.activities))
+  const linksByTurn = groupByTurn(
+    Object.values(state.agentLinks).filter((link): link is typeof link & { turnId: string } =>
+      Boolean(link.turnId),
+    ),
+  )
+  const linksByActivity = new Map<string, (typeof state.agentLinks)[string][]>()
+  for (const link of Object.values(state.agentLinks)) {
+    if (!link.activityId || link.turnId) continue
+    const entries = linksByActivity.get(link.activityId) ?? []
+    entries.push(link)
+    linksByActivity.set(link.activityId, entries)
+  }
   const interactions = new Map<string, Interaction[]>()
   for (const interaction of Object.values(state.interactions)) {
     const entries = interactions.get(interaction.turnId) ?? []
@@ -60,19 +74,15 @@ export function projectConversation(
   const pending = pendingInputs[0]
   const userInput = pending && projectUserInput(pending)
   const turns = Object.values(state.turns).map((turn): ChatTurnPresentation => {
-    const messages = Object.values(state.messages).filter((message) => message.turnId === turn.id)
-    const activities = Object.values(state.activities).filter(
-      (activity) => activity.turnId === turn.id,
-    )
+    const messages = messagesByTurn.get(turn.id) ?? []
+    const activities = activitiesByTurn.get(turn.id) ?? []
     const dependencies = [
       turn,
       ...messages,
       ...activities,
       ...(interactions.get(turn.id) ?? []),
-      ...Object.values(state.agentLinks).filter(
-        (link) =>
-          link.turnId === turn.id || activities.some((activity) => activity.id === link.activityId),
-      ),
+      ...(linksByTurn.get(turn.id) ?? []),
+      ...activities.flatMap((activity) => linksByActivity.get(activity.id) ?? []),
       userInput?.turnId === turn.id ? pending : undefined,
     ]
     const cached = cache?.get(turn.id)
@@ -221,6 +231,16 @@ export function projectConversation(
   }
 }
 
+function groupByTurn<T extends { turnId: string }>(entries: T[]) {
+  const groups = new Map<string, T[]>()
+  for (const entry of entries) {
+    const group = groups.get(entry.turnId) ?? []
+    group.push(entry)
+    groups.set(entry.turnId, group)
+  }
+  return groups
+}
+
 function projectUsageBreakdown({
   inputTokens,
   outputTokens,
@@ -291,10 +311,14 @@ function appendActivity(blocks: ChatBlock[], activity: Activity, state: Conversa
     sourceType: activity.kind,
     kind,
     title:
+      (activity.mcp?.tool
+        ? [activity.mcp.server, activity.mcp.tool].filter(Boolean).join(' / ')
+        : undefined) ??
       activity.command ??
       (kind === 'search' || kind === 'tool' ? activity.title : undefined) ??
       defaultTitle,
     status,
+    ...(activity.mcp ? { mcp: activity.mcp } : {}),
     ...(activity.output === undefined ? {} : { output: activity.output }),
     ...(activity.command === undefined ? {} : { command: activity.command }),
     ...(activity.commandStatus && activity.commandStatus !== 'inProgress'

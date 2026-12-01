@@ -1,25 +1,12 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router'
+import { lazy, Suspense, useEffect } from 'react'
+import { Navigate, useLocation } from 'react-router'
 import { toast } from '@/components/ui/toast'
 import { LoginScreen } from '@/app/composition/screens/login-screen'
 import { WorkspaceShell } from '@/app/composition/workspace-shell'
 import { useCodexRuntimeController } from '@/app/workspace/runtime/use-codex-runtime-controller'
 import { CodexLogo } from '@/components/shared/codex-logo'
-import { ConnectionScreen } from '@/app/settings/connection/connection-screen'
-import { createConnectionClient } from '@/app/settings/connection/connection-client'
 import { useOwnerRuntime } from '@/lib/owner-ws/use-owner-runtime'
 import { isKnownAppRoute } from '@/app/composition/routes/route-model'
-import { MobileWorkspaceNavigation } from '@/app/composition/navigation/workspace-navigation'
-import { SettingsSidebar } from '@/app/composition/navigation/settings-sidebar'
-import {
-  SettingsPageError,
-  SettingsPageDelayedLoading,
-  SettingsPageLayout,
-} from '@/app/settings/settings-page-layout'
-import {
-  readWorkspaceSidebarWidth,
-  storeWorkspaceSidebarWidth,
-} from '@/app/workspace/sidebar/sidebar-storage'
 import { ownerTargetKind } from '@/lib/owner-ws/target'
 
 export const pageFallback = <div className="min-h-svh bg-background" aria-label="Loading page" />
@@ -118,99 +105,4 @@ export function LoginRoute() {
   if (sessionStorage.getItem('codex-web:active-connection-profile'))
     return <Navigate to="/app" replace />
   return <LoginScreen />
-}
-
-export function ConnectionSettingsContent() {
-  const [retryVersion, setRetryVersion] = useState(0)
-
-  return (
-    <SettingsPageLayout resetKey="connection">
-      <ConnectionSettingsConnection
-        key={retryVersion}
-        onRetry={() => setRetryVersion((version) => version + 1)}
-      />
-    </SettingsPageLayout>
-  )
-}
-
-function ConnectionSettingsConnection({ onRetry }: { onRetry: () => void }) {
-  const [client, setClient] = useState<ReturnType<typeof createConnectionClient> | null>(null)
-  const [connectionError, setConnectionError] = useState<string | null>(null)
-  const profileId =
-    new URLSearchParams(window.location.search).get('connection') ??
-    sessionStorage.getItem('codex-web:active-connection-profile') ??
-    undefined
-  const {
-    status: ownerStatus,
-    error: ownerError,
-    isRemote,
-    request: ownerRequest,
-    close: closeOwnerRuntime,
-  } = useOwnerRuntime(profileId)
-  const requirePasskeyStepUp = isRemote && Boolean(profileId)
-  const requestOwner = useCallback(
-    <T = unknown,>(method: string, params?: Record<string, unknown>) =>
-      ownerRequest<T>(method, params),
-    [ownerRequest],
-  )
-  const closeOwner = useCallback(() => closeOwnerRuntime('management closed'), [closeOwnerRuntime])
-  useEffect(() => {
-    if (ownerStatus === 'ready') {
-      setConnectionError(null)
-      setClient(
-        createConnectionClient({
-          request: requestOwner,
-          close: closeOwner,
-          requirePasskeyStepUp,
-        }),
-      )
-    } else {
-      setClient(null)
-      if (ownerStatus === 'failed') {
-        setConnectionError(ownerError ?? 'Owner connection failed')
-      } else {
-        setConnectionError(null)
-      }
-    }
-  }, [closeOwner, ownerError, requestOwner, ownerStatus, requirePasskeyStepUp])
-  return (
-    <>
-      {connectionError ? (
-        <SettingsPageError message={connectionError} onRetry={onRetry} />
-      ) : client ? (
-        <ConnectionScreen client={client} />
-      ) : (
-        <SettingsPageDelayedLoading message="Connecting to Owner..." />
-      )}
-    </>
-  )
-}
-
-export function ConnectionRoute() {
-  const navigate = useNavigate()
-  const [sidebarWidth, setSidebarWidth] = useState(readWorkspaceSidebarWidth)
-  const handleSidebarWidthChange = useCallback((width: number) => {
-    setSidebarWidth(width)
-    storeWorkspaceSidebarWidth(width)
-  }, [])
-
-  return (
-    <div className="app-shell relative flex h-svh max-h-svh w-full touch-pan-x overflow-hidden overscroll-none bg-sidebar">
-      <MobileWorkspaceNavigation sidebarWidth={sidebarWidth}>
-        <SettingsSidebar
-          archivedActive={false}
-          connectionActive
-          sidebarWidth={sidebarWidth}
-          onSidebarWidthChange={handleSidebarWidthChange}
-          onBack={() => void navigate('/app')}
-          onGeneral={() => void navigate('/app/settings')}
-          onConnection={() => undefined}
-          onArchived={() => void navigate('/app/settings/archived-chats')}
-        />
-      </MobileWorkspaceNavigation>
-      <main className="app-main min-h-0 min-w-0 flex-1 overflow-hidden bg-app-surface">
-        <ConnectionSettingsContent />
-      </main>
-    </div>
-  )
 }

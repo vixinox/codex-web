@@ -4,6 +4,7 @@ import type {
   ConversationId,
   ConversationSnapshot,
 } from '@codex-web/conversation'
+import type { ThreadHistoryState } from '@codex-web/protocol/owner'
 
 export type ConversationTarget = {
   projectId: string | null
@@ -13,6 +14,7 @@ export type ConversationTarget = {
 export type ConversationObserver = {
   syncStatus?(ready: boolean): void
   replaceSnapshot(snapshot: ConversationSnapshot): void
+  replaceHistory?(history: ThreadHistoryState | undefined, epoch: string): void
   applyChange(change: ConversationChange): void
   transportError(error: unknown): void
 }

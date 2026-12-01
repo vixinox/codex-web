@@ -3,6 +3,7 @@ import {
   parseOwnerEventStreamMessage,
   parseOwnerFrame,
   type OwnerFrame,
+  isTerminalStreamEvent,
 } from '@codex-web/protocol/owner'
 import type { OwnerErrorDto } from '@codex-web/telemetry/errors'
 import { log } from '../logger.js'
@@ -324,6 +325,10 @@ export class OwnerSessionRuntime {
   private startStream(streamId: string, stream: OwnerStream, controller: AbortController): void {
     const emit = async (event: unknown) => {
       if (controller.signal.aborted || this.closed) return
+      if (isTerminalStreamEvent(event)) {
+        await this.send({ type: 'stream.event', streamId, event })
+        return
+      }
       const parsedEvent = parseOwnerEventStreamMessage(event)
       if (!parsedEvent.ok) {
         log.warn('owner.stream.event-rejected', { code: parsedEvent.error.code })

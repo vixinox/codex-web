@@ -3,6 +3,8 @@ import { createConversationState, type ConversationState } from '@codex-web/conv
 import { applyConversationDelivery } from '@/app/chat/domain/conversation-state'
 import { createConversationProjector } from '@/app/chat/projection/conversation-presentation'
 import { releaseComposerUser, retainComposerUser } from '@/app/chat/composer/state/composer-store'
+import { ThreadHistory, mergeHistoryFragment } from './thread-history'
+import { setTerminalOwner } from '@/app/terminal/terminal-store'
 
 import type { ChatThreadPresentation } from '@/app/chat/model/types'
 import type { ThreadSession, ThreadSessionPresentation, ThreadSessionSnapshot } from '../interface'
@@ -81,10 +83,17 @@ export function ThreadSessionRegistryProvider({
 }) {
   const registry = React.useMemo(() => new ThreadSessionRegistry(), [])
   React.useEffect(() => {
+    setTerminalOwner(userId)
     retainComposerUser(userId)
     return () => releaseComposerUser(userId)
   }, [userId])
-  React.useEffect(() => () => registry.dispose(), [registry])
+  React.useEffect(
+    () => () => {
+      registry.dispose()
+      setTerminalOwner(null)
+    },
+    [registry],
+  )
   return React.createElement(ThreadSessionRegistryContext.Provider, { value: registry }, children)
 }
 
@@ -148,6 +157,15 @@ export function createThreadSession(key: string, projectId: string | null): Thre
   let state: ThreadSessionPresentation = { ...emptyThreadSessionState, projectId }
   const listeners = new Set<() => void>()
   const projectConversation = createConversationProjector()
+  const history = new ThreadHistory(
+    () => {
+      if (!disposed) publish({ ...state, history: history.snapshot() })
+    },
+    (fragment, preferHistory) => {
+      if (!disposed && conversation)
+        update(mergeHistoryFragment(conversation, fragment, preferHistory), 'recovery')
+    },
+  )
   const publish = (next: ThreadSessionPresentation) => {
     state = next
     for (const listener of listeners) listener()
@@ -156,35 +174,70 @@ export function createThreadSession(key: string, projectId: string | null): Thre
     conversation = next
     const { turns, ...metadata } = projectConversation(next, projectId)
     publish({
-      ...metadata, status: 'ready', updateSource: source,
+      ...metadata,
+      status: 'ready',
+      updateSource: source,
       turnOrder: turns.map((turn) => turn.id),
       turnsById: Object.fromEntries(turns.map((turn) => [turn.id, turn])),
-      hasCompactionTurn: turns.some((turn) => turn.blocks.some((block) => block.type === 'article')),
-      latestUserBlockId: turns.findLast((turn) => turn.blocks.some((block) => block.type === 'user'))?.blocks.findLast((block) => block.type === 'user')?.id ?? null,
+      hasCompactionTurn: turns.some((turn) =>
+        turn.blocks.some((block) => block.type === 'article'),
+      ),
+      latestUserBlockId:
+        turns
+          .findLast((turn) => turn.blocks.some((block) => block.type === 'user'))
+          ?.blocks.findLast((block) => block.type === 'user')?.id ?? null,
       inputErrors: next.diagnostics.map((entry) => entry.summary),
+      history: history.snapshot(),
     })
   }
   return {
     key,
-    get state() { return state },
+    get state() {
+      return state
+    },
     getSnapshot: () => state,
     getConversation: () => conversation,
-    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
     replaceConversation(snapshot) {
-      if (!disposed) update(createConversationState(snapshot), conversation ? 'recovery' : 'initial')
+      if (!disposed)
+        update(createConversationState(snapshot), conversation ? 'recovery' : 'initial')
+    },
+    setHistory(value, epoch, port) {
+      if (!disposed) history.reset(value, epoch, port, conversation?.watermark)
+    },
+    loadHistoryTurn(turnId) {
+      return history.loadTurn(turnId)
+    },
+    retryHistory() {
+      void history.loadDirectory()
     },
     applyConversationChange(change) {
       if (disposed || !conversation) return
+      if (history.includesDelivery(change)) return
       const next = applyConversationDelivery(conversation, change)
-      if (next !== conversation) update(next, 'live')
+      if (next !== conversation) {
+        history.observe(change, next)
+        update(next, 'live')
+      }
     },
     beginLoad() {
-      if (!disposed && state.status === 'error') publish({ ...state, status: 'idle', error: undefined })
+      if (!disposed && state.status === 'error')
+        publish({ ...state, status: 'idle', error: undefined })
     },
     setError(message) {
       if (!disposed) publish({ ...state, status: conversation ? 'ready' : 'error', error: message })
     },
-    dispose() { disposed = true; conversation = null; listeners.clear() },
+    dispose() {
+      disposed = true
+      history.dispose()
+      conversation = null
+      listeners.clear()
+    },
   }
 }
 

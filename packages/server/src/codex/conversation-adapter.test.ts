@@ -262,6 +262,79 @@ function activityStream() {
   }
 }
 
+test('retains MCP invocation details across progress, completion and historical reads', () => {
+  const stream = activityStream()
+  const item = {
+    id: 'mcp-1',
+    type: 'mcpToolCall',
+    server: 'docs',
+    tool: 'lookup',
+    arguments: { query: 'contracts' },
+    status: 'inProgress',
+  }
+  stream.send('item/started', { item })
+  stream.send('item/mcpToolCall/progress', { itemId: item.id, message: 'Reading index' })
+  assert.deepEqual(stream.state.activities[item.id]?.mcp, {
+    server: 'docs',
+    tool: 'lookup',
+    arguments: { query: 'contracts' },
+    progress: 'Reading index',
+  })
+  const finished = {
+    ...item,
+    status: 'completed',
+    durationMs: 120,
+    result: {
+      content: [{ type: 'text', text: 'Found it' }],
+      structuredContent: { count: 1 },
+      _meta: { privateRuntimeField: true },
+    },
+  }
+  stream.send('item/completed', { item: finished })
+  const complete = stream.state.activities[item.id]
+  assert.equal(complete?.status, 'completed')
+  assert.equal(complete?.durationMs, 120)
+  assert.deepEqual(complete?.mcp?.result, {
+    content: [{ type: 'text', text: 'Found it' }],
+    structuredContent: { count: 1 },
+  })
+  stream.send('item/mcpToolCall/progress', { itemId: item.id, message: 'Late' })
+  assert.equal(stream.state.activities[item.id], complete)
+  const snapshot = adaptCodexSnapshot(
+    { id: 'thread-1', turns: [{ id: 'turn-1', status: 'completed', items: [finished] }] },
+    7,
+  )
+  assert.deepEqual(snapshot?.activities[item.id]?.mcp?.result, complete?.mcp?.result)
+  assert.doesNotMatch(JSON.stringify(complete), /privateRuntimeField/)
+})
+
+test('keeps repeated MCP calls distinct and preserves failed calls without optional result', () => {
+  const stream = activityStream()
+  for (const id of ['mcp-a', 'mcp-b'])
+    stream.send('item/completed', {
+      item: {
+        id,
+        type: 'mcpToolCall',
+        server: 'docs',
+        tool: 'lookup',
+        arguments: null,
+        status: 'failed',
+        error: { message: 'Unavailable' },
+      },
+    })
+  assert.deepEqual(Object.keys(stream.state.activities), ['mcp-a', 'mcp-b'])
+  assert.deepEqual(stream.state.activities['mcp-b']?.mcp, {
+    server: 'docs',
+    tool: 'lookup',
+    arguments: null,
+    error: { message: 'Unavailable' },
+  })
+  assert.equal(
+    stream.send('item/mcpToolCall/progress', { itemId: 'mcp-a', message: 5 })[0]?.type,
+    'diagnostic',
+  )
+})
+
 test('appends interleaved command and file output without resetting existing details', () => {
   const stream = activityStream()
   stream.send('item/commandExecution/outputDelta', { itemId: 'command', delta: 'first\n' })

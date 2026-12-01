@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createConversationReader } from './conversation-read.js'
+import { createConversationHistory } from './conversation-history.js'
+import { readNativePage } from './history-pages.js'
+import { EventHub } from '../../codex/event-hub.js'
+import type { OwnerMethodContext } from '../session-runtime.js'
+import type { ThreadDomain } from '../../threads/index.js'
+import type { CodexOwnerClient } from '../../codex/owner-port.js'
+import {
+  isThreadHistoryItemsPage,
+  isThreadHistoryPage,
+  isThreadHistoryState,
+} from '@codex-web/protocol/owner'
+
+const context = {
+  owner: { ownerId: 'owner' },
+  signal: new AbortController().signal,
+} as OwnerMethodContext
+function fixture(
+  request: CodexOwnerClient['request'],
+  rawThread: unknown = { id: 'thread', historyMode: 'paginated' },
+) {
+  const events = new EventHub()
+  const reads: unknown[] = []
+  const threadDomain = {
+    access: async (input: unknown) => {
+      reads.push(input)
+      return {
+        kind: 'owned',
+        client: { request },
+        rawThread,
+        projectId: 'project',
+        cwd: '/fixture',
+        scope: 'project',
+      }
+    },
+  } as unknown as Pick<ThreadDomain, 'access'>
+  const dependencies = { codex: { events }, threadDomain }
+  return {
+    events,
+    reads,
+    reader: createConversationReader(dependencies),
+    history: createConversationHistory(dependencies),
+  }
+}
+const turn = (id: string) => ({
+  id,
+  status: 'completed',
+  itemsView: 'full',
+  items: [
+    { id: `${id}-user`, type: 'userMessage', content: [{ type: 'text', text: `question ${id}` }] },
+    { id: `${id}-answer`, type: 'agentMessage', phase: 'final_answer', text: `answer ${id}` },
+  ],
+})
+
+test('paginated initial read loads latest Turns in chronological order and exposes directory separately', async () => {
+  const calls: unknown[] = []
+  const f = fixture(async (method, params, _signal, onResponse) => {
+    calls.push([method, params])
+    onResponse?.()
+    return { data: [turn('new'), turn('old')], nextCursor: 'older' }
+  })
+  const result = await f.reader.threadsRead(context, { threadId: 'thread', projectId: 'project' })
+  assert.deepEqual(Object.keys(result.snapshot.turns), ['old', 'new'])
+  assert.deepEqual(result.history.loadedTurnIds, ['old', 'new'])
+  assert.equal(result.history.complete, false)
+  assert.equal(isThreadHistoryState(result.history), true)
+  assert.deepEqual(calls, [
+    [
+      'thread/turns/list',
+      { threadId: 'thread', sortDirection: 'desc', itemsView: 'full', limit: 10 },
+    ],
+  ])
+  assert.equal((f.reads[0] as { includeTurns: boolean }).includeTurns, false)
+})
+
+test('directory reads do not expose full items and item fragments have no invented Turn status', async () => {
+  const f = fixture(async (method, _params, _signal, onResponse) => {
+    onResponse?.()
+    return method === 'thread/turns/list'
+      ? { data: [turn('older')], nextCursor: null }
+      : {
+          data: [{ turnId: 'older', item: { id: 'answer', type: 'agentMessage', text: 'body' } }],
+          nextCursor: null,
+        }
+  })
+  const page = await f.history.threadsHistoryList(context, { threadId: 'thread' })
+  assert.equal(page.turns[0]?.userText, 'question older')
+  assert.equal(page.turns[0]?.assistantText, 'answer older')
+  assert.equal(isThreadHistoryPage(page), true)
+  const items = await f.history.threadsHistoryItems(context, {
+    threadId: 'thread',
+    turnId: 'older',
+  })
+  assert.deepEqual(items.fragment.turns, {})
+  assert.equal(items.fragment.messages.answer?.parts[0]?.type, 'text')
+  assert.equal(isThreadHistoryItemsPage(items), true)
+  assert.equal(f.reads.length, 2)
+})
+
+test('page reads reduce oversize responses but reject nonadvancing cursors', async () => {
+  const limits: unknown[] = []
+  const client = {
+    request: async (_method: string, params?: Record<string, unknown>) => {
+      limits.push(params?.limit)
+      if (Number(params?.limit) > 1)
+        throw new Error('Codex response exceeds the provider frame limit')
+      return { data: [turn('one')], nextCursor: null }
+    },
+  }
+  await readNativePage(client, 'thread/turns/list', {}, 4)
+  assert.deepEqual(limits, [4, 2, 1])
+  await assert.rejects(
+    readNativePage(
+      { request: async () => ({ data: [turn('one')], nextCursor: 'same' }) },
+      'thread/turns/list',
+      { cursor: 'same' },
+      2,
+    ),
+    /runtime.invalid-response/,
+  )
+})
+
+test('history authorization fails before accessing a cursor or item page', async () => {
+  const dependencies = {
+    codex: { events: new EventHub() },
+    threadDomain: {
+      access: async () => ({ kind: 'not_found' }),
+    },
+  } as unknown as Parameters<typeof createConversationHistory>[0]
+  const history = createConversationHistory(dependencies)
+  await assert.rejects(
+    history.threadsHistoryItems(context, { threadId: 'thread', turnId: 'turn' }),
+    /thread.not-found/,
+  )
+})
+
+test('summary fallback never marks an oversized Turn as fully loaded', async () => {
+  const f = fixture(async (_method, params, _signal, onResponse) => {
+    if (params?.itemsView === 'full')
+      throw new Error('Codex response exceeds the provider frame limit')
+    onResponse?.()
+    return { data: [{ ...turn('large'), itemsView: 'summary' }], nextCursor: null }
+  })
+  const result = await f.reader.threadsRead(context, { threadId: 'thread' })
+  assert.deepEqual(result.history.loadedTurnIds, [])
+  assert.deepEqual(result.snapshot.messages, {})
+  assert.equal(result.history.turns[0]?.hasUserInput, true)
+})
+
+test('history page abort does not retry the read', async () => {
+  const abort = new AbortController()
+  let requests = 0
+  const client = {
+    request: async () => {
+      requests += 1
+      abort.abort(new Error('caller cancelled'))
+      throw new Error('response exceeds frame limit')
+    },
+  }
+  await assert.rejects(
+    readNativePage(client, 'thread/items/list', {}, 100, abort.signal),
+    /caller cancelled/,
+  )
+  assert.equal(requests, 1)
+})
+
+test('legacy metadata reads hydrate through the genuine full-history contract', async () => {
+  const calls: unknown[] = []
+  const f = fixture(
+    async (method, params, _signal, onResponse) => {
+      calls.push([method, params])
+      onResponse?.()
+      return { thread: { id: 'thread', historyMode: 'legacy', turns: [turn('old')] } }
+    },
+    { id: 'thread', historyMode: 'legacy', turns: [] },
+  )
+  const result = await f.reader.threadsRead(context, { threadId: 'thread' })
+  assert.deepEqual(calls, [['thread/read', { threadId: 'thread', includeTurns: true }]])
+  assert.equal(result.history.mode, 'legacy')
+  assert.equal(result.history.complete, true)
+  assert.deepEqual(result.history.loadedTurnIds, ['old'])
+  assert.equal(result.snapshot.messages['old-answer']?.parts[0]?.type, 'text')
+})

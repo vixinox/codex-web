@@ -246,6 +246,55 @@ export function createOwnerMethodRegistry(services: OwnerApplicationServices): O
       },
     ],
     [
+      'threads.history.list',
+      {
+        access: 'authenticated' as const,
+        handle: (params, context) => services.threadsHistoryList(context, asRecord(params)),
+      },
+    ],
+    [
+      'threads.history.items',
+      {
+        access: 'authenticated' as const,
+        handle: (params, context) => services.threadsHistoryItems(context, asRecord(params)),
+      },
+    ],
+    [
+      'terminal.open',
+      {
+        access: 'authenticated' as const,
+        handle: (params, context) => services.terminalOpen(context, asRecord(params)),
+      },
+    ],
+    [
+      'terminal.input',
+      {
+        access: 'authenticated' as const,
+        handle: (params, context) => services.terminalInput(context, asRecord(params)),
+      },
+    ],
+    [
+      'terminal.resize',
+      {
+        access: 'authenticated' as const,
+        handle: (params, context) => services.terminalResize(context, asRecord(params)),
+      },
+    ],
+    [
+      'terminal.close',
+      {
+        access: 'authenticated' as const,
+        handle: (params, context) => services.terminalClose(context, asRecord(params)),
+      },
+    ],
+    [
+      'terminal.subscribe',
+      {
+        access: 'authenticated' as const,
+        handle: (params, context) => services.terminalSubscribe(context, asRecord(params)),
+      },
+    ],
+    [
       'threads.archive',
       {
         access: 'authenticated' as const,

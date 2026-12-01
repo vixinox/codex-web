@@ -21,6 +21,7 @@ function createTestRuntime(): OwnerApplicationRuntime {
     resumeSession: async () => null,
     isDeviceAuthorized: async () => false,
     localManagement: {} as OwnerApplicationRuntime['localManagement'],
+    shutdown: async () => {},
   }
 }
 

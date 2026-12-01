@@ -257,9 +257,49 @@ it('keeps an unchanged turn projection stable across unrelated metadata updates'
   expect(project({ ...state, title: 'Renamed' }, null).turns[0]).toBe(first.turns[0])
 })
 
-it.each(['completed', 'failed', 'cancelled'] as const)('keeps an answer without final phase visible after %s', (status) => {
+it('preserves every MCP invocation with a server/tool label and expandable details', () => {
   const state = fixture()
-  state.turns[turnId]!.status = status
-  state.messages.answer = { id: 'answer' as MessageId, turnId, role: 'assistant', status: 'completed', parts: [{ id: 'text' as MessagePartId, type: 'text', text: 'Available output' }] }
-  expect(projectConversation(state, null).turns[0]?.blocks).toMatchObject([{ type: 'assistant', final: true, text: 'Available output' }])
+  for (const id of ['first', 'second']) {
+    state.activities[id] = {
+      id: id as ActivityId,
+      turnId,
+      kind: 'mcpToolCall',
+      status: id === 'first' ? 'completed' : 'failed',
+      mcp: {
+        server: 'docs',
+        tool: 'lookup',
+        arguments: { query: id },
+        ...(id === 'second'
+          ? { error: { message: 'No result' } }
+          : { result: { content: [{ type: 'text', text: 'Found' }] } }),
+      },
+    }
+    state.turns[turnId]!.activityIds.push(id as ActivityId)
+  }
+  const activities = projectConversation(state, null).turns[0]!.blocks.flatMap((block) =>
+    block.type === 'activity' ? block.activities : [],
+  )
+  expect(activities.map(({ id, title, status }) => ({ id, title, status }))).toEqual([
+    { id: 'first', title: 'docs / lookup', status: 'completed' },
+    { id: 'second', title: 'docs / lookup', status: 'failed' },
+  ])
+  expect(activities[1]?.mcp?.error?.message).toBe('No result')
 })
+
+it.each(['completed', 'failed', 'cancelled'] as const)(
+  'keeps an answer without final phase visible after %s',
+  (status) => {
+    const state = fixture()
+    state.turns[turnId]!.status = status
+    state.messages.answer = {
+      id: 'answer' as MessageId,
+      turnId,
+      role: 'assistant',
+      status: 'completed',
+      parts: [{ id: 'text' as MessagePartId, type: 'text', text: 'Available output' }],
+    }
+    expect(projectConversation(state, null).turns[0]?.blocks).toMatchObject([
+      { type: 'assistant', final: true, text: 'Available output' },
+    ])
+  },
+)

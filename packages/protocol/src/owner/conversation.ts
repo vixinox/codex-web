@@ -66,6 +66,15 @@ function json(value: unknown, depth = 0): boolean {
   )
 }
 
+// MCP payload keys are business content, not identifiers or object merge targets.
+function mcpJson(value: unknown, depth = 0): boolean {
+  if (depth > 24) return false
+  if (value === null || text(value) || boolean(value)) return true
+  if (typeof value === 'number') return Number.isFinite(value)
+  if (Array.isArray(value)) return value.every((entry) => mcpJson(entry, depth + 1))
+  return record(value) && Object.values(value).every((entry) => mcpJson(entry, depth + 1))
+}
+
 const identity = shape({
   sourceId: id,
   sourceEventId: id,
@@ -188,6 +197,16 @@ const activity = shape({
   truncated: optional(boolean),
   startedAt: optional(date),
   completedAt: optional(date),
+  mcp: optional(
+    shape({
+      server: optional(text),
+      tool: optional(text),
+      arguments: optional(mcpJson),
+      progress: optional(text),
+      result: optional(shape({ content: array(mcpJson), structuredContent: optional(mcpJson) })),
+      error: optional(shape({ message: text })),
+    }),
+  ),
 })
 const outcome = variant('kind', {
   approved: shape({ kind: literal('approved') }),

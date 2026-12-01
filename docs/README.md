@@ -18,6 +18,7 @@
 - [Transcript 架构](frontend/transcript-architecture.zh-CN.md)：会话状态、展示投影和聊天 renderer 的实现路径。
 - [测试规范](testing.md)：测试分层、准入规则、速度和里程碑检查。
 - [Codex App Server 可靠性修复规格](impl/codex-app-server-reliability.md)：进程生命周期、RPC、调度、传输资源和 Turn interrupt 清理。
+- [历史浏览、终端与 MCP 实现规格](impl/history-terminal-mcp.md)：F01–F03 的行为、任务边界与验收记录。
 - [Server 模块规则](../packages/server/AGENTS.md)：Owner application、Codex、Relay session 与状态所有权的局部维护约束。
 - [Chat UI 规则](../packages/app/src/app/chat/AGENTS.md)：静态 UI 验收和场景回放维护要求。
 

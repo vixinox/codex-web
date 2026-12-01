@@ -1,4 +1,7 @@
 import * as React from 'react'
+import { TurnNavigation } from './turn-navigation'
+import { useTurnHistory } from './use-turn-history'
+import { Button } from '@/components/ui/button'
 import { ThreadBlock, UserContent, LiveRow } from './thread-block'
 import {
   AlertCircleIcon,
@@ -61,6 +64,16 @@ export const ThreadAssets = React.memo(function ThreadAssets({
   const sessionSnapshot = useThreadSessionSnapshot(session ?? null)
   const displayThread = thread
   const turnOrder = displayThread.turns.map((turn) => turn.id)
+  const turnIndexes = new Map(turnOrder.map((id, index) => [id, index]))
+  const history = sessionSnapshot.history
+  const navigation = useTurnHistory(
+    displayThread,
+    session,
+    history,
+    assetsRef,
+    scrollParentRef,
+    scrollLockedRef,
+  )
 
   React.useLayoutEffect(() => {
     const assets = assetsRef.current
@@ -106,21 +119,78 @@ export const ThreadAssets = React.memo(function ThreadAssets({
 
   return (
     <div ref={assetsRef} className="flex-1 pt-16 pb-20">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4">
-        {turnOrder.length ? (
-          displayThread.turns.map((turn, index) => (
-            <ThreadTurn
-              key={`${displayThread.id}:${turn.presentationId ?? turn.id}`}
-              turn={turn}
-              compacting={compacting}
-              retryState={index === turnOrder.length - 1 ? retryState : null}
-              pendingQuestionnaire={
-                displayThread.userInput?.turnId === turn.id ? displayThread.userInput : undefined
-              }
-              accepted={index !== turnOrder.length - 1 || pendingAccepted}
-              animateLive={!session || sessionSnapshot.updateSource === 'live'}
-            />
-          ))
+      <TurnNavigation
+        turns={navigation.rounds}
+        visibleIds={navigation.visibleIds}
+        bounds={navigation.bounds}
+        loading={history?.loadingDirectory}
+        error={history?.directoryError}
+        loadingTurnIds={history?.loadingTurnIds}
+        turnErrors={history?.turnErrors}
+        onJump={navigation.jump}
+        onPreview={navigation.preview}
+        onRetry={() => session?.retryHistory()}
+      />
+      <div
+        className={`mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 ${navigation.rounds.length >= 3 ? 'pl-14 md:pl-4' : ''}`}
+      >
+        {navigation.allTurns.length ? (
+          navigation.allTurns.map((summary) => {
+            const turn = navigation.byId.get(summary.id)
+            const index = turnIndexes.get(summary.id) ?? -1
+            const unloaded =
+              history && !history.loadedTurnIds.includes(summary.id) && !turn?.blocks.length
+            return (
+              <div
+                key={`${displayThread.id}:${summary.id}`}
+                data-turn-id={summary.id}
+                data-history-placeholder={unloaded ? '' : undefined}
+                style={{
+                  contentVisibility: 'auto',
+                  containIntrinsicSize: 'auto 240px',
+                  scrollMarginTop: 64,
+                }}
+              >
+                {turn && !unloaded ? (
+                  <ThreadTurn
+                    key={`${displayThread.id}:${turn.presentationId ?? turn.id}`}
+                    turn={turn}
+                    compacting={compacting}
+                    retryState={index === turnOrder.length - 1 ? retryState : null}
+                    pendingQuestionnaire={
+                      displayThread.userInput?.turnId === turn.id
+                        ? displayThread.userInput
+                        : undefined
+                    }
+                    accepted={index !== turnOrder.length - 1 || pendingAccepted}
+                    animateLive={!session || sessionSnapshot.updateSource === 'live'}
+                  />
+                ) : (
+                  <div className="flex min-h-48 flex-col items-start gap-3 rounded-lg bg-app-surface-subtle p-4 text-sm">
+                    <p className="line-clamp-3 whitespace-pre-wrap">
+                      {summary.userText || 'Earlier turn'}
+                    </p>
+                    <p className="line-clamp-3 whitespace-pre-wrap text-app-text-muted">
+                      {summary.assistantText}
+                    </p>
+                    {history?.turnErrors[summary.id] ? (
+                      <p role="alert" className="text-xs text-destructive">
+                        {history.turnErrors[summary.id]}
+                      </p>
+                    ) : null}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={history?.loadingTurnIds.includes(summary.id)}
+                      onClick={() => void navigation.loadTurn(summary.id).catch(() => {})}
+                    >
+                      {history?.loadingTurnIds.includes(summary.id) ? 'Loading turn…' : 'Load turn'}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )
+          })
         ) : (
           <p className="py-20 text-center text-sm text-app-text-muted">Start a new conversation</p>
         )}

@@ -1,4 +1,9 @@
-import type { AgentLink, MessagePart, InteractionStatus } from '@codex-web/conversation'
+import type {
+  AgentLink,
+  MessagePart,
+  InteractionStatus,
+  McpCallDetails,
+} from '@codex-web/conversation'
 import type { ChatEffort, ChatModel } from './composer-types'
 
 export type ChatPresentationStatus = 'inProgress' | 'completed' | 'failed' | 'interrupted'
@@ -53,6 +58,7 @@ export type ChatActivity = {
   searchAction?: ChatSearchAction
   truncated?: boolean
   changes?: ChatFileChange[]
+  mcp?: McpCallDetails
 }
 
 export type ChatPlanStep = { step: string; status: 'pending' | 'inProgress' | 'completed' }

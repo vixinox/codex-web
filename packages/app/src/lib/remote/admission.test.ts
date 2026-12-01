@@ -36,7 +36,7 @@ describe('authenticateWithPasskey', () => {
         .fn()
         .mockResolvedValueOnce({ challengeId: 'challenge', options: { challenge: 'Y2hhbGxlbmdl' } })
         .mockResolvedValueOnce(session)
-      const result = authenticateWithPasskey({ request, close: vi.fn() })
+      const result = authenticateWithPasskey({ request })
       if (hasOwnerId) await expect(result).resolves.toEqual(session)
       else await expect(result).rejects.toMatchObject({ code: 'app.owner.protocol.invalid-frame' })
     },
@@ -50,7 +50,7 @@ describe('authenticateWithPasskey', () => {
       }),
     )
 
-    await expect(authenticateWithPasskey({ request, close: vi.fn() })).rejects.toThrow(
+    await expect(authenticateWithPasskey({ request })).rejects.toThrow(
       'No Passkey is registered. Register one from a signed-in Owner device, then try again.',
     )
     expect(request).toHaveBeenCalledWith('owner.passkey.authentication.options')
@@ -64,7 +64,7 @@ describe('authenticateWithPasskey', () => {
       }),
     )
 
-    await expect(authenticateWithPasskey({ request, close: vi.fn() })).rejects.toThrow(
+    await expect(authenticateWithPasskey({ request })).rejects.toThrow(
       'No Passkey is registered. Register one from a signed-in Owner device, then try again.',
     )
   })

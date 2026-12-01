@@ -13,6 +13,7 @@ export function createDeviceManagement(
   ownerId: string | undefined,
   appOrigin: string,
   now = () => Date.now(),
+  onRevoked?: (deviceId?: string) => Promise<void>,
 ) {
   const invitations = new EnrollmentInvitationStore(now)
   let active: { reference: string; expiresAt: number } | undefined
@@ -66,6 +67,7 @@ export function createDeviceManagement(
       await end()
       if (deviceId) await auth.markDeviceRevoked(deviceId)
       else await auth.revokeAllDevices()
+      await onRevoked?.(deviceId)
       if (deviceId) await remote.revokeDevice(deviceId)
       else await remote.revokeAllDevices()
       return deviceId ? { revoked: true as const } : { revoked: peers.length }
@@ -77,6 +79,7 @@ export function createDeviceManagement(
       } catch {
         /* The original persistence failure is returned below. */
       } finally {
+        await onRevoked?.(deviceId)
         await remote.disconnectDevice(deviceId, 'access_unavailable')
       }
       throw error

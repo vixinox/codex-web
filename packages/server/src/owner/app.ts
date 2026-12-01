@@ -28,6 +28,7 @@ export async function buildOwnerServer(config: ServerConfig, dependencies: AppDe
     OWNER_IPC_MANAGEMENT_COMMANDS,
   )
   app.addHook('onClose', async () => ipc.close())
+  app.addHook('onClose', () => runtime.shutdown())
   app.addHook('onListen', async () => ipc.markReady())
   await registerHealthRoutes(app, context)
   await registerOwnerWebSocket(app, { ...context, runtime })

@@ -11,6 +11,8 @@ import { createWorkspaceOperations } from './application/workspace.js'
 import { createCodexOperations } from './application/codex.js'
 import { createThreadOperations } from './application/threads.js'
 import { createConversationReader } from './application/conversation-read.js'
+import { createConversationHistory } from './application/conversation-history.js'
+import { createTerminalOperations } from './application/terminal.js'
 import { createConversationCommands } from './application/conversation-commands.js'
 import { createAuthenticationOperations } from './application/authentication.js'
 
@@ -56,11 +58,17 @@ export function createOwnerApplicationServices(
     authDomain,
     dependencies.ownerId,
     options.appOrigin ?? '',
+    () => Date.now(),
+    (deviceId) =>
+      deviceId
+        ? terminals.terminalCloseDevice(deviceId)
+        : terminals.terminalCloseOwner(dependencies.ownerId ?? ''),
   )
   const threadDomain = createThreadDomain({
     workspace: dependencies.workspace,
     codex: dependencies.codex,
   })
+  const terminals = createTerminalOperations({ codex: dependencies.codex, threadDomain })
   const eventServices = createOwnerEventServices({
     events: dependencies.codex.events,
     assertThreadReadable: async (ownerId, threadId) => {
@@ -72,6 +80,7 @@ export function createOwnerApplicationServices(
     workspace: dependencies.workspace,
     codex: dependencies.codex,
     threadDomain,
+    closeThreadTerminals: terminals.terminalCloseThread,
   })
   return {
     ...createAuthenticationOperations({
@@ -81,11 +90,15 @@ export function createOwnerApplicationServices(
       authDomain,
       devices,
       options,
+      closeTerminals: (ownerId, deviceId) =>
+        deviceId ? terminals.terminalCloseDevice(deviceId) : terminals.terminalCloseOwner(ownerId),
     }),
     ...createWorkspaceOperations({ workspace: dependencies.workspace, codex: dependencies.codex }),
     ...createCodexOperations({ workspace: dependencies.workspace, codex: dependencies.codex }),
     ...threads,
     ...createConversationReader({ codex: dependencies.codex, threadDomain }),
+    ...createConversationHistory({ codex: dependencies.codex, threadDomain }),
+    ...terminals,
     ...createConversationCommands({
       workspace: dependencies.workspace,
       codex: dependencies.codex,

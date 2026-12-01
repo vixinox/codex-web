@@ -39,10 +39,20 @@ export const Sidebar = React.forwardRef<
 export function SidebarResizeHandle({
   width,
   onWidthChange,
+  side = 'left',
+  minWidth = MIN_SIDEBAR_WIDTH,
+  maxWidth = MAX_SIDEBAR_WIDTH,
 }: {
   width: number
   onWidthChange: (width: number) => void
+  side?: 'left' | 'right'
+  minWidth?: number
+  maxWidth?: number
 }) {
+  const clamp = React.useCallback(
+    (value: number) => Math.min(maxWidth, Math.max(minWidth, value)),
+    [maxWidth, minWidth],
+  )
   const resizeRef = React.useRef<{ startX: number; startWidth: number } | null>(null)
   const stopResizing = React.useCallback(() => {
     resizeRef.current = null
@@ -54,7 +64,10 @@ export function SidebarResizeHandle({
     const handlePointerMove = (event: PointerEvent) => {
       if (!resizeRef.current) return
       onWidthChange(
-        clampSidebarWidth(resizeRef.current.startWidth + event.clientX - resizeRef.current.startX),
+        clamp(
+          resizeRef.current.startWidth +
+            (event.clientX - resizeRef.current.startX) * (side === 'right' ? -1 : 1),
+        ),
       )
     }
     window.addEventListener('pointermove', handlePointerMove)
@@ -66,7 +79,7 @@ export function SidebarResizeHandle({
       window.removeEventListener('pointercancel', stopResizing)
       stopResizing()
     }
-  }, [onWidthChange, stopResizing])
+  }, [clamp, onWidthChange, side, stopResizing])
 
   const startResizing = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || window.matchMedia('(max-width: 1279px)').matches) return
@@ -80,10 +93,10 @@ export function SidebarResizeHandle({
     const step = event.shiftKey ? 32 : 16
     if (event.key === 'ArrowLeft') {
       event.preventDefault()
-      onWidthChange(clampSidebarWidth(width - step))
+      onWidthChange(clamp(width + step * (side === 'right' ? 1 : -1)))
     } else if (event.key === 'ArrowRight') {
       event.preventDefault()
-      onWidthChange(clampSidebarWidth(width + step))
+      onWidthChange(clamp(width + step * (side === 'right' ? -1 : 1)))
     }
   }
 
@@ -91,12 +104,15 @@ export function SidebarResizeHandle({
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize sidebar"
-      aria-valuemin={MIN_SIDEBAR_WIDTH}
-      aria-valuemax={MAX_SIDEBAR_WIDTH}
+      aria-label={side === 'right' ? 'Resize terminal panel' : 'Resize sidebar'}
+      aria-valuemin={minWidth}
+      aria-valuemax={maxWidth}
       aria-valuenow={width}
       tabIndex={0}
-      className="group/resize absolute top-0 -right-0.75 z-20 hidden h-full w-1 cursor-col-resize touch-none xl:block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring before:absolute before:top-0 before:left-1/2 before:h-full before:w-px before:-translate-x-1/2 before:bg-ring/0 before:transition-colors hover:before:bg-ring/70 focus-visible:before:bg-ring/70 [&:active]:before:bg-ring"
+      className={cn(
+        'group/resize absolute top-0 z-20 hidden h-full w-1 cursor-col-resize touch-none xl:block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring before:absolute before:top-0 before:left-1/2 before:h-full before:w-px before:-translate-x-1/2 before:bg-ring/0 before:transition-colors hover:before:bg-ring/70 focus-visible:before:bg-ring/70 [&:active]:before:bg-ring',
+        side === 'right' ? '-left-0.75' : '-right-0.75',
+      )}
       onPointerDown={startResizing}
       onKeyDown={resizeWithKeyboard}
     />

@@ -22,7 +22,13 @@ const MOCK_ACTIONS = createMockComposerActions(
   () => undefined,
 )
 
-export function MockWorkspacePreview({ className }: { className?: string }) {
+export function MockWorkspacePreview({
+  className,
+  isZh = false,
+}: {
+  className?: string
+  isZh?: boolean
+}) {
   const scrollContainerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -39,17 +45,17 @@ export function MockWorkspacePreview({ className }: { className?: string }) {
       )}
     >
       <div className="absolute inset-0 flex min-w-0">
-        <div className="hidden w-56 shrink-0 sm:flex xl:w-78">
+        <div inert className="hidden w-56 shrink-0 sm:flex xl:w-78">
           <WorkspaceSidebar
             model={createMockSidebarModel()}
             runtimeStatus="started"
-            runtimeStatusLabel="Started"
+            runtimeStatusLabel={isZh ? '示例：已启动' : 'Example: Started'}
+            runtimeInteractive={false}
             activeThreadId={MOCK_THREAD_ID}
             settingsActive={false}
             newChatActive={false}
             onOpenSettings={() => {}}
             onStartCodex={async () => true}
-            onSignOut={async () => undefined}
             onOpenNewChat={() => undefined}
             onSelectThread={() => undefined}
             onSelectRootThread={() => undefined}
@@ -66,9 +72,9 @@ export function MockWorkspacePreview({ className }: { className?: string }) {
             onSidebarWidthChange={() => undefined}
           />
         </div>
-        <main className="flex min-w-0 flex-1 flex-col rounded-tl-3xl bg-app-surface">
+        <div className="flex min-w-0 flex-1 flex-col rounded-tl-3xl bg-app-surface">
           <header className="relative z-10 -mb-14 min-h-14 rounded-tl-3xl bg-linear-to-b from-app-surface from-80% to-transparent p-4 pb-6">
-            <h1 className="max-w-[40ch] truncate font-medium">{MOCK_THREAD.title}</h1>
+            <h3 className="max-w-[40ch] truncate font-medium">{MOCK_THREAD.title}</h3>
           </header>
           <div
             ref={scrollContainerRef}
@@ -89,11 +95,15 @@ export function MockWorkspacePreview({ className }: { className?: string }) {
                   viewModel={MOCK_COMPOSER}
                   actions={MOCK_ACTIONS}
                   capabilities={EMPTY_OWNER_COMPOSER_CAPABILITIES}
+                  disabled
+                  placeholder={
+                    isZh ? '示例预览，不可发送消息' : 'Example preview — sending is disabled'
+                  }
                 />
               </div>
             </div>
           </div>
-        </main>
+        </div>
       </div>
     </div>
   )

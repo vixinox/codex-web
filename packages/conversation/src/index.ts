@@ -113,6 +113,16 @@ export type Activity = {
   truncated?: boolean
   startedAt?: string
   completedAt?: string
+  mcp?: McpCallDetails
+}
+
+export type McpCallDetails = {
+  server?: string
+  tool?: string
+  arguments?: JsonValue
+  progress?: string
+  result?: { content: JsonValue[]; structuredContent?: JsonValue }
+  error?: { message: string }
 }
 
 export type FileChange = {
@@ -504,6 +514,7 @@ export function applyChange(
         ...current,
         ...change.activity,
         ...(current?.output && !change.activity.output ? { output: current.output } : {}),
+        ...(change.activity.mcp ? { mcp: { ...current?.mcp, ...change.activity.mcp } } : {}),
       }
       registerTurnItem(next, change.activity.turnId, { type: 'activity', id: change.activity.id })
       break

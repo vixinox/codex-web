@@ -5,7 +5,6 @@ import { authenticateWithPasskey } from '@/lib/remote/admission'
 type OwnerRpc = {
   requirePasskeyStepUp?: boolean
   request<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T>
-  close(): void
 }
 
 function snapshot(value: unknown): ConnectionSnapshot {
@@ -78,9 +77,6 @@ export function createConnectionClient(rpc: OwnerRpc): ConnectionClient {
       if (!isRecord(value) || typeof value.cancelled !== 'boolean')
         throw new Error('Invalid enrollment cancellation response')
       return value.cancelled
-    },
-    close() {
-      rpc.close()
     },
   }
 }

@@ -12,7 +12,7 @@ export function MockSettingsPreview({ className }: { className?: string }) {
       )}
     >
       <div className="absolute inset-0 flex min-w-0">
-        <div className="hidden w-56 shrink-0 sm:flex xl:w-78">
+        <div inert className="hidden w-56 shrink-0 sm:flex xl:w-78">
           <SettingsSidebar
             archivedActive={false}
             connectionActive={false}
@@ -25,13 +25,13 @@ export function MockSettingsPreview({ className }: { className?: string }) {
             showArchived={false}
           />
         </div>
-        <main className="flex min-w-0 flex-1 flex-col rounded-tl-3xl bg-app-surface">
+        <div className="flex min-w-0 flex-1 flex-col rounded-tl-3xl bg-app-surface">
           <div className="h-full flex-1 overflow-auto px-4 py-8 text-foreground sm:px-12 sm:py-12">
             <div className="mx-auto w-full max-w-2xl">
               <AppearanceSection />
             </div>
           </div>
-        </main>
+        </div>
       </div>
     </div>
   )

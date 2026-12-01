@@ -86,6 +86,43 @@ function markVerifiedRelay(transport: FakeTransport) {
   transport.e2eeVerified = true
 }
 
+test('standalone terminal output crosses the Owner stream boundary without a domain envelope', async () => {
+  const transport = new FakeTransport()
+  const output = {
+    type: 'terminal.output',
+    terminalId: 'terminal-1',
+    sequence: 1,
+    deltaBase64: 'aGk=',
+  }
+  const runtime = createRuntime(
+    transport,
+    new Map([
+      [
+        'terminal.subscribe',
+        {
+          access: 'authenticated' as const,
+          handle: () => ({
+            stream: {
+              run: async (emit: (value: unknown) => Promise<void>) => {
+                await emit(output)
+              },
+            },
+          }),
+        },
+      ],
+    ]),
+    { localAdmission: { ownerId: 'owner', sessionId: 'admission' } },
+  )
+  transport.receive({ type: 'hello', clientId: 'browser', capabilities: [] })
+  await waitFor(() => readFrames(transport).some((frame) => frame.type === 'ready'))
+  transport.receive({ type: 'request', requestId: 'subscribe', method: 'terminal.subscribe' })
+  await waitFor(() => readFrames(transport).some((frame) => frame.type === 'stream.event'))
+  const frame = readFrames(transport).find((entry) => entry.type === 'stream.event')
+  assert.ok(frame?.type === 'stream.event')
+  assert.deepEqual(frame.event, output)
+  runtime.close()
+})
+
 test('requires hello first, rejects unsupported fields, and resumes sessions before ready', async () => {
   const transport = new FakeTransport()
   createRuntime(transport, new Map(), {

@@ -15,6 +15,7 @@ type Dependencies = {
     'getReady' | 'modelCatalog' | 'markThreadLoaded' | 'enqueueTurn' | 'ensureThread'
   >
   threadDomain: Pick<ThreadDomain, 'access' | 'list' | 'pathIsWithin'>
+  closeThreadTerminals?: (threadId: string) => Promise<void>
 }
 
 export function createThreadOperations(dependencies: Dependencies) {
@@ -160,6 +161,9 @@ export function createThreadOperations(dependencies: Dependencies) {
             if (safeId(id) && threadDomain.pathIsWithin(cwd, userRoot)) {
               // oxlint-disable-next-line no-await-in-loop
               await client.request('thread/delete', { threadId: id })
+              if (dependencies.closeThreadTerminals)
+                // oxlint-disable-next-line no-await-in-loop
+                await dependencies.closeThreadTerminals(id)
             }
           }
           cursor = typeof result.nextCursor === 'string' ? result.nextCursor : undefined
@@ -192,6 +196,7 @@ export function createThreadOperations(dependencies: Dependencies) {
     if (access.kind !== 'owned') throw mapThreadAccessFailure(access)
     try {
       await access.client.request(method, { threadId: input.threadId })
+      if (method === 'thread/delete') await dependencies.closeThreadTerminals?.(input.threadId)
       return { accepted: true }
     } catch (error) {
       throw new OwnerMethodError('CODEX_UNAVAILABLE', true, { cause: error })

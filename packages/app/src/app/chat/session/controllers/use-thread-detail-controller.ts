@@ -1,6 +1,9 @@
 import * as React from 'react'
 import type { ConversationId } from '@codex-web/conversation'
-import { ownerConversationClient } from '@/app/chat/domain/owner-conversation-client'
+import {
+  ownerConversationClient,
+  createOwnerHistoryPort,
+} from '@/app/chat/domain/owner-conversation-client'
 import type { ConversationClient } from '@/app/chat/domain/conversation-client'
 import type { ThreadClient } from '@/lib/bridge/interfaces/thread'
 import { presentAppError } from '@/lib/errors/presentation'
@@ -57,6 +60,10 @@ export function useThreadDetailController(
           },
           replaceSnapshot(value) {
             if (!controller.signal.aborted) session.replaceConversation(value)
+          },
+          replaceHistory(history, epoch) {
+            if (!controller.signal.aborted)
+              session.setHistory(history, epoch, createOwnerHistoryPort(projectId, threadId))
           },
           applyChange(change) {
             if (controller.signal.aborted) return

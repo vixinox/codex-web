@@ -1,7 +1,6 @@
 import { Route, Routes } from 'react-router'
 import {
   CandidateRoute,
-  ConnectionRoute,
   LoginRoute,
   RootRoute,
   StartupRoute,
@@ -20,7 +19,6 @@ export function AppRouter() {
       {startupPageEnabled ? <Route path="/startup" element={<StartupRoute />} /> : null}
       <Route path="/login" element={<LoginRoute />} />
       <Route path="/app/enroll" element={<LoginRoute />} />
-      <Route path="/app/settings/connection" element={<ConnectionRoute />} />
       <Route path="/app/*" element={<CandidateRoute />} />
       <Route path="/403" element={<ForbiddenPage />} />
       <Route path="/500" element={<ServerErrorPage />} />

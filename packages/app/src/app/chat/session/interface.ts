@@ -3,6 +3,8 @@ import type {
   ConversationSnapshot,
   ConversationState,
 } from '@codex-web/conversation'
+import type { ThreadHistoryPort, ThreadHistorySnapshot } from './state/thread-history'
+import type { ThreadHistoryState } from '@codex-web/protocol/owner'
 
 import type { ComposerHost, ComposerRuntimeAdapter } from './adapters/composer-adapter'
 import type { ComposerCapabilities } from '@/app/chat/composer/model/composer-capabilities'
@@ -32,6 +34,7 @@ export type ThreadSessionPresentation = Omit<ChatThreadPresentation, 'turns'> & 
   hasCompactionTurn: boolean
   latestUserBlockId: string | null
   inputErrors: string[]
+  history?: ThreadHistorySnapshot | null
 }
 
 export type ThreadSessionSnapshot = ThreadSessionPresentation
@@ -45,6 +48,9 @@ export type ThreadSession = {
   getConversation(): ConversationState | null
   replaceConversation(snapshot: ConversationSnapshot): void
   applyConversationChange(change: ConversationChange): void
+  setHistory(history: ThreadHistoryState | undefined, epoch: string, port: ThreadHistoryPort): void
+  loadHistoryTurn(turnId: string): Promise<void>
+  retryHistory(): void
   beginLoad(): void
   setError(message: string): void
   dispose(): void

@@ -12,7 +12,6 @@ import { AppLocalError, AppLocalErrorCode } from '@/lib/errors/app-local-error'
 
 export type AdmissionConnection = {
   request<T = unknown>(method: string, params?: unknown): Promise<T>
-  close(reason?: string): void
 }
 
 export async function authenticateWithPasskey(connection: AdmissionConnection) {

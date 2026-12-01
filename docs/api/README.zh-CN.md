@@ -59,7 +59,11 @@ Owner code、普通 `remote.loginQr` management request 和 fingerprint 人工�
 
 Owner 应用协议与 domain event 不维护版本号，前后端共同调整。事件正文包含 `eventId`、`type`、`runtime`、可选关联 ID、`createdAt` 和 object `payload`，由 `@codex-web/protocol/owner` 统一校验。`events.subscribe`/`events.resume` 保留 epoch + sequence cursor；epoch 在进程重启时变化，旧 epoch、过期或超前 cursor 触发 `events.reset`。实时 eventId 必须等于 cursor sequence；非法契约或同 cursor 内容冲突停止消费。事件表直接使用当前结构，不提供旧结构迁移或兼容入口。Relay、IPC 和 runtime manifest 的版本不属于本契约。
 
-`threads.read({ threadId, projectId? })` 校验线程归属后返回 `{ snapshot, watermark }`，其中 `snapshot.watermark` 等于 `watermark.sequence`。线程详情从该游标订阅；后续变化使用 `conversation.change`（`payload: { change }`），不返回原生 Thread DTO 或 `historyEvents`。收到 `events.reset` 时重新读取快照，再从新游标订阅。SQLite 的 `conversation_events` 保存类型化 change，内容保持原值；不读取或迁移旧 `domain_events` 表。
+`threads.read({ threadId, projectId? })` 校验线程归属后返回 `{ snapshot, watermark, history }`，其中 `snapshot.watermark` 等于 `watermark.sequence`。`history` 单独标记原生 legacy/paginated 模式、Turn 摘要目录、nextCursor、complete 和 loadedTurnIds；目录元数据不代表正文已加载。paginated 首次读取最多最近 10 个 Turn，超大页逐步减小，必要时退到摘要；legacy 使用原生完整读取。线程详情从该游标订阅；后续变化使用 `conversation.change`（`payload: { change }`），不返回原生 Thread DTO 或 `historyEvents`。收到 `events.reset` 时重新读取快照，再从新游标订阅。SQLite 的 `conversation_events` 保存类型化 change，内容保持原值；不读取或迁移旧 `domain_events` 表。
+
+`threads.history.list({ threadId, projectId?, cursor?, limit? })` 返回 `{ threadId, turns, nextCursor, watermark }`，Turn 为带用户输入/最终回答节选的类型化摘要，按时间正序排列每页；继续游标读取更早页。默认 50、最大 100。`threads.history.items({ threadId, projectId?, turnId, cursor?, limit? })` 返回 `{ threadId, turnId, fragment, nextCursor, watermark }`；fragment 是正文片段和跨消息/活动的 itemOrder，不是 Conversation snapshot，分页不提供 Turn 生命周期。默认 100、最大 200。每次读取重新校验归属；页预算 700,000 字节，缩至单条仍超限则明确失败；浏览器拒绝重复游标与旧 epoch。
+
+MCP 调用通过 Conversation Activity 的可选 `mcp` 详情传输 server/tool、arguments、progress、result/content/structuredContent 与 error；snapshot 和 live 使用相同 adapter，一次调用一个稳定 Activity。资源只保留元数据，本轮不增加 elicitation 回复契约或 MCP App 执行。
 
 发送、取消、compact 和 Interaction reply 经 `conversation.command` 的 `turn.start`、`turn.cancel`、`conversation.compact`、`interaction.respond` 执行。旧 `threads.send`、`threads.cancel`、`threads.compact`、`threads.status`、`userInput.respond`、`approvals.resolve` 已移除，不提供别名；调用返回 `owner.request.method-not-found`。Workspace 通知仍使用现有 envelope，供 sidebar 和 skills 刷新。
 
@@ -70,6 +74,12 @@ Owner 应用协议与 domain event 不维护版本号，前后端共同调整。
 `conversation.command` 新增 `turn.steer`：`conversationId`、`expectedTurnId`、单条 text `input` 及可选 `skills`。Owner 校验线程归属和 skills 后直接调用 App Server `turn/steer`，不进入任务调度队列；返回 `{ turnId }`，必须匹配预期 Turn。请求拒绝为不可自动重试的 Turn 错误，传输失败或无效响应不能推断未执行。没有 Queue RPC。
 
 Owner 请求超时会取消本地等待并向 method handler 传播 abort signal。对于可能已提交的 Turn mutation，超时响应为 `owner.request.timeout`、`retryable: false`，安全错误消息说明运行时可能已收到请求；客户端不得自动重发原输入。该状态不代表 App Server 已取消正在执行的 Turn。
+
+## 独立终端
+
+`terminal.open({ threadId, projectId?, pageToken, cols?, rows? })` 在 Thread 授权目录启动服务端选择的交互 shell，返回 `{ terminalId, threadId, status, token }`。Owner 使用 App Server 独立 `command/exec` PTY，不创建 Turn，不进入 Conversation 或 SQLite。后续 `terminal.input`（deltaBase64）、`terminal.resize`（cols/rows）、`terminal.close` 与 `terminal.subscribe`（after 序号）均要求 terminalId/token/pageToken，并绑定当前 Owner/device。可执行文件、环境和 cwd 不接受浏览器覆盖。
+
+订阅使用专用 `terminal.output`/`terminal.exit` 类型与严格递增 sequence；字节以 base64 传输。单页最多 8 个、Owner 最多 32 个；单次输入/输出块最多 16 KiB、重连缓存 256 KiB、发送队列 1 MiB，超限明确终止。页面仅在内存保存凭据和屏幕状态；短断连宽限 15 秒，刷新不恢复。退出 Owner、撤销设备、删除 Thread、显式终止或 runtime 关闭均清理对应终端。
 
 ## 本机管理 CLI
 

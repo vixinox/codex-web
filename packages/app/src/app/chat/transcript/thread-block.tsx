@@ -18,6 +18,7 @@ import { fileName, redactAbsoluteDiffHeaderPaths, shortestUniquePathSuffixes } f
 import { ActivityIcon } from './activity-icon'
 import { TranscriptCollapsibleContent } from './transcript-collapsible'
 import { ToolCallAnimationContext, ToolCallTitle } from './tool-call-title'
+import { McpCallDetailsView } from './mcp-call-details'
 
 export function ThreadBlock({
   block,
@@ -84,7 +85,11 @@ export function ThreadBlock({
 
 function ActivityBlock({ block }: { block: Extract<ChatBlock, { type: 'activity' }> }) {
   if (block.kind === 'file') return <FileActivityBlock block={block} />
-  if (block.activities.length > 1) return <ActivityBatch block={block} />
+  if (
+    block.activities.length > 1 &&
+    !block.activities.some((item) => item.sourceType === 'mcpToolCall')
+  )
+    return <ActivityBatch block={block} />
   return (
     <div className="flex flex-col gap-0.5">
       {block.activities.map((item) => (
@@ -208,7 +213,8 @@ const commandResultLabels: Record<NonNullable<ChatActivity['commandStatus']>, st
 function ActivityRow({ item }: { item: ChatActivity }) {
   const [open, setOpen] = React.useState(false)
   const output = item.output ? trimBlankEdgeLines(item.output) : undefined
-  const details = item.command || item.detail || item.meta || output || searchActivityDetails(item)
+  const details =
+    item.mcp || item.command || item.detail || item.meta || output || searchActivityDetails(item)
   const command = item.command ? formatDisplayedCommand(item.command) : undefined
   const label = formatActivityLabel(item, command)
   const code = [command, output].filter(Boolean).join('\n')
@@ -229,6 +235,18 @@ function ActivityRow({ item }: { item: ChatActivity }) {
           <ToolCallTitle id={`activity:${item.id}`} running={item.status === 'running'}>
             {label}
           </ToolCallTitle>
+          {item.mcp ? (
+            <span className="text-app-text-muted">
+              {item.status === 'running'
+                ? 'Running'
+                : item.status === 'completed'
+                  ? 'Success'
+                  : item.status === 'failed'
+                    ? 'Failed'
+                    : 'Cancelled'}
+              {item.durationMs !== undefined ? ` · ${formatDuration(item.durationMs)}` : ''}
+            </span>
+          ) : null}
           {details ? (
             <ChevronRightIcon
               className={`size-3.5 transition-[opacity,transform] ${open ? 'rotate-90 opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
@@ -238,6 +256,7 @@ function ActivityRow({ item }: { item: ChatActivity }) {
         {details ? (
           <TranscriptCollapsibleContent>
             <div className="min-h-0 overflow-hidden">
+              {item.mcp ? <McpCallDetailsView details={item.mcp} /> : null}
               {code ? (
                 <ShikiCodeBlock
                   code={code}
@@ -443,6 +462,7 @@ function formatChangeKind(kind: string) {
 }
 
 function formatActivityLabel(item: ChatActivity, displayedCommand = item.command ?? item.title) {
+  if (item.mcp) return item.title
   if (item.kind === 'search' && item.searchAction) {
     if (item.searchAction.type === 'openPage') return 'Opened page'
     if (item.searchAction.type === 'findInPage') return 'Found in page'

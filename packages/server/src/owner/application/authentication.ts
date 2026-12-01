@@ -17,6 +17,7 @@ type Dependencies = {
   authDomain: ReturnType<typeof createOwnerAuthDomain> | undefined
   devices: ReturnType<typeof createDeviceManagement>
   options: { appOrigin?: string; remoteRelayUrl?: string; rpId?: string }
+  closeTerminals?: (ownerId: string, deviceId?: string) => Promise<void>
 }
 
 export function createAuthenticationOperations(dependencies: Dependencies) {
@@ -166,6 +167,7 @@ export function createAuthenticationOperations(dependencies: Dependencies) {
     async sessionClose(context: OwnerMethodContext) {
       const owner = requireOwner(context)
       if (!owner.sessionToken || !authDomain) throw new OwnerMethodError('UNAUTHORIZED')
+      await dependencies.closeTerminals?.(owner.ownerId, owner.transport.pairedDeviceId)
       return authDomain.logout(owner.sessionToken)
     },
 

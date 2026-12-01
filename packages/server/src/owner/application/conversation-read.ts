@@ -3,11 +3,13 @@ import type { ThreadDomain } from '../../threads/index.js'
 import type { OwnerMethodContext } from '../session-runtime.js'
 import { requireOwner } from '../owner-context.js'
 import { OwnerMethodError } from '../errors.js'
-import { safeId, mapThreadAccessFailure } from './validation.js'
+import { isRecord, safeId, mapThreadAccessFailure } from './validation.js'
 import { applyChange, createConversationState } from '@codex-web/conversation'
 import { isConversationChange } from '@codex-web/protocol/owner'
 import { adaptCodexSnapshot } from '../../codex/conversation-adapter.js'
 import { makeOwnerEventCursor } from '../event-services.js'
+import { readNativePage, projectHistoryTurn } from './history-pages.js'
+import type { ThreadHistoryState } from '@codex-web/protocol/owner'
 
 type Dependencies = {
   codex: { events: Pick<CodexOwnerPort['events'], 'captureThreadSnapshot'> }
@@ -35,17 +37,98 @@ export function createConversationReader(dependencies: Dependencies) {
         userId: owner.ownerId,
         threadId,
         projectId: typeof input.projectId === 'string' ? input.projectId : undefined,
-        includeTurns: true,
+        includeTurns: false,
         mode: 'read',
+        signal: context.signal,
         onReadResponse: () => {
           historyAtResponse = readHistory()
         },
       })
       if (access.kind !== 'owned') throw mapThreadAccessFailure(access)
+      const metadata = isRecord(access.rawThread) ? access.rawThread : {}
+      let rawThread = metadata
+      let directory: ThreadHistoryState
+      if (metadata.historyMode === 'paginated') {
+        let full = true
+        const page = await readNativePage(
+          access.client,
+          'thread/turns/list',
+          {
+            threadId,
+            sortDirection: 'desc',
+            itemsView: 'full',
+          },
+          10,
+          context.signal,
+          () => {
+            historyAtResponse = readHistory()
+          },
+        ).catch(async (error: unknown) => {
+          if (!(error instanceof Error) || !/exceeds.*(?:frame|byte).*limit/i.test(error.message))
+            throw error
+          full = false
+          return readNativePage(
+            access.client,
+            'thread/turns/list',
+            {
+              threadId,
+              sortDirection: 'desc',
+              itemsView: 'summary',
+            },
+            10,
+            context.signal,
+            () => {
+              historyAtResponse = readHistory()
+            },
+          )
+        })
+        const ordered = [...page.data].reverse()
+        if (new Set(ordered.map((turn) => turn.id)).size !== ordered.length)
+          throw new OwnerMethodError('CODEX_PROTOCOL_ERROR')
+        const loaded = full
+          ? ordered.filter((turn) => turn.itemsView === undefined || turn.itemsView === 'full')
+          : []
+        const loadedIds = new Set(loaded.map((turn) => turn.id))
+        rawThread = {
+          ...metadata,
+          turns: ordered.map((turn) => (loadedIds.has(turn.id) ? turn : { ...turn, items: [] })),
+        }
+        directory = {
+          mode: 'paginated',
+          turns: ordered.map(projectHistoryTurn),
+          nextCursor: page.nextCursor,
+          complete: page.nextCursor === null,
+          loadedTurnIds: loaded.map((turn) => String(turn.id)),
+        }
+      } else {
+        // Metadata responses normally omit turns. Older runtimes that already hydrated
+        // the read may be used directly, preserving that response's exact event cut.
+        if (!Array.isArray(metadata.turns) || metadata.turns.length === 0) {
+          const full = await access.client.request(
+            'thread/read',
+            { threadId, includeTurns: true },
+            context.signal,
+            () => {
+              historyAtResponse = readHistory()
+            },
+          )
+          if (!isRecord(full) || !isRecord(full.thread))
+            throw new OwnerMethodError('CODEX_PROTOCOL_ERROR')
+          rawThread = full.thread
+        }
+        const turns = Array.isArray(rawThread.turns) ? rawThread.turns : []
+        directory = {
+          mode: 'legacy',
+          turns: turns.map(projectHistoryTurn),
+          nextCursor: null,
+          complete: true,
+          loadedTurnIds: turns.map((turn) => (isRecord(turn) ? String(turn.id) : '')),
+        }
+      }
       const cut = await (historyAtResponse ?? readHistory())
       if (!cut) throw new OwnerMethodError('CODEX_UNAVAILABLE', true, { cause: historyError })
       const { history, sequence } = cut
-      const base = adaptCodexSnapshot(access.rawThread, sequence)
+      const base = adaptCodexSnapshot(rawThread, sequence)
       if (!base || base.id !== threadId) throw new OwnerMethodError('CODEX_PROTOCOL_ERROR', true)
       const snapshotMessages = new Set(
         Object.values(base.messages)
@@ -107,7 +190,11 @@ export function createConversationReader(dependencies: Dependencies) {
         state = applyChange(state, change)
       }
       const { seenSourceEvents: _, ...domainSnapshot } = state
-      return { snapshot: domainSnapshot, watermark: makeOwnerEventCursor(owner.ownerId, sequence) }
+      return {
+        snapshot: domainSnapshot,
+        watermark: makeOwnerEventCursor(owner.ownerId, sequence),
+        history: directory,
+      }
     },
   }
 }

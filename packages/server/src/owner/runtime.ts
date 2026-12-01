@@ -9,6 +9,7 @@ export type OwnerApplicationRuntime = {
   resumeSession: (token: string, transport: OwnerTransport) => Promise<OwnerAdmission | null>
   isDeviceAuthorized: (deviceId: string) => Promise<boolean>
   localManagement: OwnerApplicationServices['localManagement']
+  shutdown(): Promise<void>
 }
 
 export function createOwnerApplicationRuntime(
@@ -21,5 +22,6 @@ export function createOwnerApplicationRuntime(
     resumeSession: (token, transport) => services.resumeSession(token, transport),
     isDeviceAuthorized: (deviceId) => services.isDeviceAuthorized(deviceId),
     localManagement: services.localManagement,
+    shutdown: services.terminalShutdown,
   }
 }

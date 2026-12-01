@@ -5,6 +5,10 @@ import {
   parseOwnerEventCursor,
   parseOwnerEventStreamMessage,
   type OwnerEventCursor,
+  isThreadHistoryState,
+  isThreadHistoryPage,
+  isThreadHistoryItemsPage,
+  type ThreadHistoryState,
 } from '@codex-web/protocol/owner'
 import type { StreamHandle, StreamHandlers, StreamRequest } from '@/lib/owner-ws/owner-runtime'
 import { getOwnerBridge } from '@/lib/bridge/owner-runtime'
@@ -15,7 +19,7 @@ type OwnerConversationPort = {
   read(
     target: ConversationTarget,
     signal: AbortSignal,
-  ): Promise<{ snapshot: unknown; cursor: unknown }>
+  ): Promise<{ snapshot: unknown; cursor: unknown; history?: ThreadHistoryState }>
   openStream(request: StreamRequest, handlers: StreamHandlers): StreamHandle
 }
 
@@ -30,7 +34,7 @@ export function createOwnerConversationClient(
       try {
         while (!signal.aborted) {
           observer.syncStatus?.(false)
-          const { snapshot, cursor: rawCursor } = await port.read(target, signal)
+          const { snapshot, cursor: rawCursor, history } = await port.read(target, signal)
           if (signal.aborted) return
           const initialCursor = parseOwnerEventCursor(rawCursor)
           if (
@@ -42,6 +46,7 @@ export function createOwnerConversationClient(
             throw new Error('Invalid Owner conversation snapshot.')
           }
           observer.replaceSnapshot(snapshot)
+          observer.replaceHistory?.(history, initialCursor.epoch)
 
           let cursor = initialCursor
           let subscriptionId: string | undefined
@@ -128,7 +133,35 @@ export async function readOwnerConversation(
   ) {
     throw new Error('Invalid Owner conversation snapshot.')
   }
-  return { snapshot, cursor }
+  const history = isRecord(response) ? response.history : undefined
+  if (history !== undefined && !isThreadHistoryState(history))
+    throw new Error('Invalid Owner history directory.')
+  return { snapshot, cursor, history }
+}
+
+export function createOwnerHistoryPort(projectId: string | null, threadId: string) {
+  return {
+    async list(cursor: string, signal: AbortSignal) {
+      const page = await getOwnerBridge().request<unknown>(
+        'threads.history.list',
+        { projectId, threadId, cursor },
+        { signal },
+      )
+      if (!isThreadHistoryPage(page) || page.threadId !== threadId)
+        throw new Error('Invalid Owner history page.')
+      return page
+    },
+    async items(turnId: string, cursor: string | null, signal: AbortSignal) {
+      const page = await getOwnerBridge().request<unknown>(
+        'threads.history.items',
+        { projectId, threadId, turnId, cursor },
+        { signal },
+      )
+      if (!isThreadHistoryItemsPage(page) || page.threadId !== threadId || page.turnId !== turnId)
+        throw new Error('Invalid Owner history content.')
+      return page
+    },
+  }
 }
 
 function consumeStream(

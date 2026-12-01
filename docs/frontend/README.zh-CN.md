@@ -13,6 +13,12 @@
 
 Relay URL 对标准部署来自受信任的应用 profile。自定义 Relay 只在“添加连接”或高级设置中配置，不能成为普通登录页上要求用户理解的认证字段。
 
+## Startup 介绍页
+
+`VITE_ENABLE_STARTUP_PAGE=true` 仅启用独立的 `/startup` 介绍与安装页，不改变根路径的本机工作台或远程连接/登录分流。页面的“进入 Codex Web”按钮回到根路径，复用现有入口选择；登录与 enrollment deep link 不经过介绍页。
+
+本地指引不要求复制 `.env` 或手动初始化数据库，远程访问另按部署指南配置。工作区预览使用示例数据，只保留对话详情阅读交互；侧栏静态展示，Composer 禁用，不初始化 Owner 连接。外观控件复用正式 ThemeProvider，切换会应用并保存到当前浏览器。主屏幕快捷入口不启动 Owner、不建立设备信任，也不提供离线任务能力。
+
 ## Connection profile
 
 浏览器成功加入 Owner 后保存一个本地 connection profile，并将它呈现为类似连接管理器的列表。列表只展示用户可理解的信息：连接名称、最近连接时间、在线/离线状态、session 状态和操作入口。
@@ -56,6 +62,12 @@ Owner 详细错误保持本地化操作提示，同时按文本显示原始 mess
 ## 开发场景工作台
 
 Vite 开发入口 `/__dev/ui` 使用合成 Conversation 数据并复用正式 reducer、展示投影和聊天 renderer。它共用 ThemeProvider、纯 WorkspaceLayout 与 Sidebar 基础组件，控制侧栏替换业务导航；不初始化 Owner 认证、runtime 或正式草稿存储。仅面向桌面，生产构建不包含入口与场景。主题选择共用正式偏好存储，回放、草稿和侧栏宽度保存在内存。
+
+## 右侧终端
+
+ThreadHeader 最右侧按钮展开终端侧栏，桌面复用 SidebarResizeHandle 的反向拖拽与键盘调整，默认 420px、范围 320–720px，优先保留聊天区域；窄屏使用 Sheet。空面板只有 Terminal 选项。面板宽度保存在本地，shell 身份与 xterm 屏幕只属于当前浏览器页面的 Thread 会话，隐藏和切换 Thread 保留，刷新不恢复。
+
+终端在 App Server 独立 PTY 上运行，经认证 Owner 方法和专用字节流读写，与模型 Turn 分开。xterm 与 FitAddon 按需加载，终端语义色、ANSI 色随主题更新，尺寸与主题变更不创建新 shell。短断连仅在同页内存 token 下恢复，写入结果不确定时不重放输入。退出 Owner 会清空页面会话与显示资源；服务端负责设备撤销、Thread 删除和 runtime 关闭后的进程清理。
 
 ## UI 主题
 

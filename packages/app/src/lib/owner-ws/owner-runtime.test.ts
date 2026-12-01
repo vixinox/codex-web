@@ -212,6 +212,62 @@ describe('Owner runtime transport', () => {
     vi.useRealTimers()
   })
 
+  it('keeps an established stream open past its request-open timeout', async () => {
+    vi.useFakeTimers()
+    const socket = new FakeSocket()
+    const runtime = createOwnerRuntime(() => socket)
+    const connection = runtime.connect({ url: 'ws://owner.test' })
+    socket.open()
+    ready(socket)
+    await connection
+    const onError = vi.fn()
+    const onClose = vi.fn()
+    const stream = runtime.openStream(
+      { method: 'terminal.subscribe', options: { timeoutMs: 10 } },
+      { onEvent: vi.fn(), onError, onClose },
+    )
+    const request = socket.last()
+    if (!request.ok || request.frame.type !== 'request') throw new Error('stream request missing')
+    socket.receive({
+      type: 'stream.open',
+      streamId: 'terminal-stream',
+      requestId: request.frame.requestId,
+    })
+
+    await vi.advanceTimersByTimeAsync(11)
+
+    expect(stream.streamId).toBe('terminal-stream')
+    expect(onError).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    runtime.close()
+    expect(onClose).toHaveBeenCalledWith('CONNECTION_CLOSED')
+    vi.useRealTimers()
+  })
+
+  it('still times out a stream request that never receives stream.open', async () => {
+    const socket = new FakeSocket()
+    const runtime = createOwnerRuntime(() => socket)
+    const connection = runtime.connect({ url: 'ws://owner.test' })
+    socket.open()
+    ready(socket)
+    await connection
+    const onError = vi.fn()
+    const onClose = vi.fn()
+    const stream = runtime.openStream(
+      { method: 'terminal.subscribe', options: { timeoutMs: 10 } },
+      { onEvent: vi.fn(), onError, onClose },
+    )
+
+    await new Promise((resolve) => setTimeout(resolve, 30))
+
+    expect(stream.streamId).toBeNull()
+    expect(onClose).toHaveBeenCalledWith('REQUEST_TIMEOUT')
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'The stream timed out.' }),
+    )
+    runtime.close()
+  })
+
   it('preserves the full public error DTO and cause on request failures', async () => {
     const socket = new FakeSocket()
     const runtime = createOwnerRuntime(() => socket)

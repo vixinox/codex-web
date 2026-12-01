@@ -48,7 +48,6 @@ export type ConnectionClient = {
   issueEnrollment(): Promise<EnrollmentInvitation>
   getEnrollmentStatus(): Promise<EnrollmentInvitation | null>
   cancelEnrollment(): Promise<boolean>
-  close(): void
 }
 
 export function emptyConnectionSnapshot(): ConnectionSnapshot {

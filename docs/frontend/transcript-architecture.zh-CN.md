@@ -41,6 +41,16 @@ ThreadAssets -> ThreadTurn -> ThreadBlock / activity renderers
 
 流式 Markdown 保留未闭合尾部，只有完整 block 才进入展示；terminal turn 收尾时再 flush 合法尾部。完成内容不在重渲染时重新播放进入动画。滚动规则区分用户正在底部跟随与向上阅读两种状态。
 
+## 历史浏览与 Turn 导航
+
+`thread-history.ts` 在 Thread session 中单独保存目录完成状态、加载集合、错误和取消代次。目录后台读取并按原生顺序补到前方；正文按临近视口或跳转需求加载，同 Turn 并发请求去重，所有 item 页成功后才一次合并。实体页的 watermark 与初始/实时实体序号比较，较新正文可补齐已有的部分实体，随后忽略该实体已经包含的旧增量；Conversation 订阅 watermark 不随历史页提升。reset 取消旧请求，加载期间 Turn 变化则明确要求重试。
+
+投影先建立 Turn 到 message/activity/agent link 的索引。renderer 保留原生滚动，使用占位和 `content-visibility`，不引入虚拟列表；已加载正文随保留的 Thread session 留在内存，不承诺固定 DOM 数量。`use-turn-history.ts` 协调临近加载、可见轮次、阅读锚点及瞬间跳转；跳转停用底部跟随，返回底部或发送恢复。
+
+三个有用户输入的轮次起显示左侧居中导航；compact/system-only Turn 无独立刻度。视口可同时点亮多轮，hover/focus 只点亮预览轮次并产生宽度波峰；触屏首次展开，再选预览，重复或点击卡片跳转。长目录独立滚动，预览使用原文节选与加载/失败状态。
+
+MCP 调用保留各自稳定身份和独立行，复用过程区展开交互；调用详情展示参数、结果和错误，资源不自动抓取或执行。
+
 ## 修改与验证
 
 - 不让 renderer 解析服务端 DTO、Owner method 或 event cursor；转换责任留在 controller、共享 reducer 和 presentation 层。
