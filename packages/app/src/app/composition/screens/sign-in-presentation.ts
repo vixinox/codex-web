@@ -24,6 +24,40 @@ export function signInCopy(locale: string) {
     ),
     getLink: text('Get a sign-in link', '获取登录链接'),
     openLink: text('Open it in this browser', '在此浏览器打开'),
+    scanCode: text('Scan QR code', '扫描二维码'),
+    enterLink: text('Enter sign-in link', '输入登录链接'),
+    continueLink: text('Continue', '继续'),
+    linkLabel: text('Sign-in link', '登录链接'),
+    enterLinkHint: text(
+      'Paste the complete sign-in link to continue here.',
+      '粘贴完整登录链接，即可在当前应用中继续。',
+    ),
+    scanHint: text(
+      'Point your camera at a sign-in QR code, or choose an image saved on this device.',
+      '将摄像头对准登录二维码，或选择此设备上保存的二维码图片。',
+    ),
+    inputInvalid: text(
+      'Use a complete sign-in link for this site. Check the link or get a new one.',
+      '请使用本站的完整登录链接。请检查链接或重新获取。',
+    ),
+    cameraStarting: text('Starting camera…', '正在启动摄像头…'),
+    cameraPreview: text('Sign-in QR code camera preview', '登录二维码摄像头预览'),
+    cameraUnavailable: text(
+      'Camera unavailable. Choose a QR image or enter a sign-in link.',
+      '摄像头暂不可用，请选择二维码图片或输入登录链接。',
+    ),
+    cameraDenied: text(
+      'Camera access was denied. Allow it in device settings and retry, or use an image or link.',
+      '摄像头权限未获允许。可在设备设置中允许后重试，或使用图片、登录链接。',
+    ),
+    scanPaused: text('Camera paused', '摄像头已暂停'),
+    startCamera: text('Start camera', '启动摄像头'),
+    chooseImage: text('Choose QR image', '选择二维码图片'),
+    imageReading: text('Reading QR image…', '正在识别二维码图片…'),
+    imageFailed: text(
+      'Could not read a QR code. Choose a clear QR image or enter a sign-in link.',
+      '未能识别二维码，请选择清晰的二维码图片或输入登录链接。',
+    ),
     passkey: text('Sign in with Passkey', '使用 Passkey 登录'),
     passkeyHint: text(
       'Sign in with your Passkey, or open a new sign-in link.',
@@ -107,8 +141,8 @@ export function signInCopy(locale: string) {
       '在运行 Codex Web 的电脑上，从终端获取登录链接。也可以在已登录设备的 Settings → Connection → Sign-in link 中创建。',
     ),
     stepTwo: text(
-      'Open the link in the browser you want to sign in, or scan the QR code with that device.',
-      '在要登录的浏览器中打开链接，也可以用该设备扫描二维码。',
+      'Scan the QR code or enter the sign-in link below. This also works in the installed app.',
+      '在下方扫描二维码或输入登录链接，已安装的应用也可直接登录。',
     ),
     linkHint: text(
       'Each link works once and expires after five minutes. Only open links from a trusted source.',

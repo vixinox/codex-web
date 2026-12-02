@@ -44,6 +44,7 @@ import {
   type SignInFeedback,
 } from './sign-in-presentation'
 import { connectSavedProfile, type SignInMode } from './sign-in-connection'
+import { SignInLinkActions } from './sign-in-link-actions'
 
 export function LoginScreen() {
   const navigate = useNavigate()
@@ -538,7 +539,9 @@ function SignInGuide({ copy }: { copy: ReturnType<typeof signInCopy> }) {
             step={index + 1}
             title={step.title}
             description={step.description}
-          />
+          >
+            {index === 1 ? <SignInLinkActions copy={copy} /> : null}
+          </StepTimelineItem>
         ))}
       </StepTimeline>
       <div className="flex flex-col items-start gap-4">

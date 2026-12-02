@@ -39,6 +39,8 @@ Passkey 参数由浏览器原生 `PublicKeyCredential.parseRequestOptionsFromJSO
 
 一次性登录链接可由 Owner 本机、CLI 或已认证设备生成，原 /app/enroll 地址直接渲染既有 LoginScreen，不提供独立 enrollment 页面；加载、失败和重试都在登录页展示。链接只在远程 App origin 消费；localhost 收到旧链接时进入本机工作台，不兑换远程 grant。浏览器按邀请中的 `(relayUrl, nodeId)` 选择已配对 profile；保留匹配节点的设备密钥与 Owner identity pin，无匹配记录才生成独立密钥。Owner 根据 E2EE 公钥登记或复用设备，返回配对凭据和新 session。既有重复 profile 不自动删除。
 
+新浏览器登录指引提供当前 App origin 的扫码、二维码图片选择和登录链接输入入口，覆盖独立 PWA 中无法编辑地址栏的场景。摄像头扫描与图片解码在浏览器本地完成；三种方式只接受 `parseEnrollmentUrl` 校验通过的完整同站点 v2 enrollment URL，再经站内路由复用 `/app/enroll` 兑换。扫码不增加其他认证载体，不上传或保存图片；关闭、后台隐藏和卸载均停止摄像头与未完成识别。
+
 链接页面展示“正在登录”及成功/失败状态，不要求用户阅读 fingerprint、填写 Owner code 或理解 Relay 路由。已保存的 nodeId、Owner public key 或 trust epoch 不匹配时失败关闭，不静默生成新身份；失败保留旧 profile/session，只删除本次新 draft。链接过期、取消、重复使用或 Owner 离线时提示重新获取链接。已移除设备须有新的 Owner 链接才能重新登记，更新原 profile。
 
 Relay adapter 串行解密已收到的加密帧。原生 socket close 到达时，Owner runtime 先等待该 socket 的已收消息交付，再处理关闭；避免成功登录响应被正常的 paired 收尾抢先判为失败。解密失败后不交付排队的后续消息，旧 socket 的延迟消息/关闭不得影响替代连接。
