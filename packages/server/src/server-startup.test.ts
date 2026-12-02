@@ -23,7 +23,6 @@ test('logs the database failure reason before exiting', async () => {
             env: {
               ...process.env,
               NODE_ENV: 'test',
-              CODEX_APP_ORIGIN: 'https://app.codex.test',
               CODEX_DATA_ROOT: dataRoot,
               CODEX_EXIT_ON_SERVER_STARTUP_FAILURE: 'true',
             },

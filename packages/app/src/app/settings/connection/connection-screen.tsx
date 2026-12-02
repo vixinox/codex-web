@@ -26,6 +26,7 @@ import {
 } from './connection-model'
 import { ownerTargetKind } from '@/lib/owner-ws/target'
 import { buildEnrollmentUrl } from '@codex-web/protocol/relay/crypto'
+import { RemoteAccessSettings } from './connection-remote-settings'
 
 function enrollmentUrl(invitation: EnrollmentInvitation, next?: 'connection') {
   return buildEnrollmentUrl(invitation.appOrigin, invitation.reference, invitation.nodeId, next)
@@ -132,6 +133,7 @@ export function ConnectionScreen({ client }: { client: ConnectionClient }) {
 
   return (
     <SettingsSection title="Connection" headingLevel={1}>
+      <RemoteAccessSettings client={client} local={local} />
       <SettingsSectionContent
         state={data ? 'ready' : error ? 'error' : 'loading'}
         message="Loading connection settings..."
@@ -170,9 +172,10 @@ export function ConnectionScreen({ client }: { client: ConnectionClient }) {
                     <p className="text-sm text-muted-foreground">
                       {snapshot.appOrigin
                         ? 'The link opens the remote website. Creating it replaces the current pending sign-in link.'
-                        : 'Remote access is not configured. Set up CODEX_APP_ORIGIN and Relay to create a Passkey.'}
+                        : 'Configure remote access above and restart the Owner to create a Passkey.'}
                     </p>
                     <Button
+                      className="w-fit"
                       disabled={busy || !snapshot.appOrigin}
                       onClick={() =>
                         void act(async () => {
@@ -246,7 +249,7 @@ export function ConnectionScreen({ client }: { client: ConnectionClient }) {
               ) : (
                 <Button
                   className="self-start"
-                  disabled={busy}
+                  disabled={busy || !snapshot.appOrigin}
                   onClick={() => void act(() => client.issueEnrollment())}
                 >
                   Create sign-in link

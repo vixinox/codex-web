@@ -13,6 +13,7 @@ import { RemoteTrustStore } from '../remote/trust-store.js'
 import { buildOwnerServer } from './app.js'
 import { acquireOwnerInstanceLock } from './instance-lock.js'
 import { ensureOwnerInitialized } from './owner-initialization.js'
+import { showStartupInvitation } from './startup-invitation.js'
 
 const config = loadServerConfig()
 let db: ReturnType<typeof createDatabase>['db']
@@ -72,6 +73,7 @@ try {
   await connector.start()
   await app.listen({ host: config.host, port: config.port })
   log.info('owner.server.listening', { port: config.port })
+  void showStartupInvitation(config, connector)
 } catch (error) {
   log.error(
     'owner.server.startup-failed',

@@ -93,7 +93,7 @@ pnpm --filter @codex-web/server exec tsx scripts/public-relay-wire-smoke.ts
 pnpm --filter @codex-web/server exec tsx scripts/public-relay-smoke.ts
 ```
 
-仅创建临时 trust 与内存授权，使用真实 OwnerConnector，输出 A/B invitation；不启动 Codex，也不读用户数据库。提供 `invite a|b`、`revoke a|b`、`stop a|b`、`status`、`quit` 命令。默认 App 为 `http://localhost:5174`，Relay 为 loopback 8787，可通过 `SMOKE_APP_ORIGIN`、`SMOKE_RELAY_URL` 改为隔离 loopback 地址。Vite 测试命令为 `pnpm --filter @codex-web/app exec vite --host 127.0.0.1 --port 5174 --strictPort`，为进程设置相同的公开 `CODEX_REMOTE_RELAY_URL`；5174 专供隔离远程路径回归，不能加入本机 admission allowlist。退出时只停止本轮启动的服务。
+仅创建临时 trust 与内存授权，使用真实 OwnerConnector，输出 A/B invitation；不启动 Codex，也不读用户数据库。提供 `invite a|b`、`revoke a|b`、`stop a|b`、`status`、`quit` 命令。默认 App 为 `http://localhost:5174`，Relay 为 loopback 8787，可通过 `SMOKE_APP_ORIGIN`、`SMOKE_RELAY_URL` 改为隔离 loopback 地址。Vite 测试命令为 `pnpm --filter @codex-web/app exec vite --host 127.0.0.1 --port 5174 --strictPort`，自定义开发部署需在共享 deployment 配置中使用相同的公开 Relay URL（旧环境变量已移除）；5174 专供隔离远程路径回归，不能加入本机 admission allowlist。退出时只停止本轮启动的服务。
 
 已手工通过：Chrome WebCrypto/IndexedDB 实际 enrollment、A/B 独立 profile、A 重登复用、失败邀请保留已有 session、设置二维码生成/取消、A 下线后 B 恢复及设备状态读取。另发现并修复 hook 绕过 controller 重试上限的循环，controller 测试确认耗尽后 60 秒无额外 socket。复制按钮已操作，但工具剪贴板读取为空，OS 剪贴板内容未完成直接确认；URL 编码由共享 builder/parser 测试覆盖。
 

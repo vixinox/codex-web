@@ -40,13 +40,17 @@ session token 只返回一次，服务端只保存哈希。session 受 idle/abso
 
 WebAuthn 只为远程 HTTPS App origin 配置一个 `{ origin, rpId }`：
 
-- RP ID 从已配置的 `CODEX_APP_ORIGIN` hostname 推导；纯本机运行可不配置远程 origin；
+- RP ID 从 Owner 当前生效的远程配置 `appOrigin` hostname 推导；纯本机运行可不配置远程 origin；
 - Relay 只提供 transport，不改变 WebAuthn origin；
 - Passkey 只用于已知远程设备的重新认证，不能替代首次设备 enrollment。
 
 `owner.passkey.authentication.verify` 普通重新认证返回 `{ ownerId, token, expiresAt }`；在 recovery-only transport 上，成功后另返回轮换的 `clientToken`。登录入口校验 Owner 身份后保存 session，并在同一 profile 更新 token；身份字段为必需，不以缺失身份的响应完成登录。`owner.enrollment.redeem` 返回 `{ ownerId, deviceId, clientToken, sessionToken, expiresAt, identity }`；`identity` 是 wire 上唯一的 Owner 身份对象，不重复返回可派生的 `nodeId`、`ownerPublicKey`、`trustEpoch`。
 
 ## 设备与恢复管理
+
+`owner.remote.configuration.read` 返回 `{ saved, active, restartRequired }`，其中 `saved` 和 `active` 各为 `{ appOrigin, relayUrl } | null`。`owner.remote.configuration.write` 接受 `{ configuration: { appOrigin, relayUrl } | null }` 并返回同型状态；仅已验证的本机 admission 可写，远程调用拒绝。HTTPS origin 和 WSS URL 由 Owner 校验并保存到数据根目录，重启生效；不自动改写前端部署、重启 Owner 或删除既有认证数据。
+
+缺少远程设置文件时 `saved` 使用前后端共享默认部署；显式保存 `null` 为禁用。`owner.remote.configuration.test` 仅限本机 admission，接受 `{ target: 'app' | 'relay', url }`，返回 `{ target, url, status: 'healthy' | 'unavailable', message, relayUrl? }`。App 检查有限大小的 `/remote-deployment.json` 服务声明，Relay 检查有效 v2 WebSocket challenge；均限时五秒、不创建授权、不改变配置。前端将 App 声明的 Relay 与输入的 Relay 比较，配套不一致时提示。
 
 已认证管理方法只覆盖设备列表、单设备/全部设备撤销、生成/查询/取消 enrollment invitation 和 Passkey 配置。`owner.security.status` 返回 `passkeyAvailable`、服务端配置的 `appOrigin: string | null`、`devices` 与 `currentDeviceId`；`owner.enrollment.issue/status` 使用该可信 origin 构造链接。全部撤销只清理远程设备及关联 session，保留 Owner identity 与 trust epoch。没有 remote Passkey 时，新增远程设备依赖当前有效的已配对设备 session 或 Owner 本机/CLI 恢复入口。
 

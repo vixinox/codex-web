@@ -1,5 +1,9 @@
 import type { ConnectionClient, ConnectionSnapshot } from './connection-model'
-import { parseEnrollmentInvitation } from './connection-model'
+import {
+  parseEnrollmentInvitation,
+  parseRemoteConfigurationState,
+  parseRemoteAddressHealth,
+} from './connection-model'
 import { authenticateWithPasskey } from '@/lib/remote/admission'
 
 type OwnerRpc = {
@@ -30,6 +34,22 @@ function snapshot(value: unknown): ConnectionSnapshot {
 export function createConnectionClient(rpc: OwnerRpc): ConnectionClient {
   let passkeyAvailable = false
   return {
+    async testRemoteAddress(target, url) {
+      const result = parseRemoteAddressHealth(
+        await rpc.request('owner.remote.configuration.test', { target, url }),
+      )
+      if (result.target !== target || result.url !== url)
+        throw new Error('Remote address health response does not match the requested address')
+      return result
+    },
+    async getRemoteConfiguration() {
+      return parseRemoteConfigurationState(await rpc.request('owner.remote.configuration.read'))
+    },
+    async saveRemoteConfiguration(configuration) {
+      return parseRemoteConfigurationState(
+        await rpc.request('owner.remote.configuration.write', { configuration }),
+      )
+    },
     async getSnapshot() {
       const value = snapshot(await rpc.request('owner.security.status'))
       passkeyAvailable = value.passkeyAvailable

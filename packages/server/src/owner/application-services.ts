@@ -14,6 +14,8 @@ import { createConversationReader } from './application/conversation-read.js'
 import { createConversationHistory } from './application/conversation-history.js'
 import { createTerminalOperations } from './application/terminal.js'
 import { createConversationCommands } from './application/conversation-commands.js'
+import { RemoteSettingsStore } from '../remote/settings-store.js'
+import { createRemoteConfigurationOperations } from './application/remote-configuration.js'
 import { createAuthenticationOperations } from './application/authentication.js'
 
 export type { OwnerEventCursor } from '@codex-web/protocol/owner'
@@ -30,6 +32,7 @@ export type OwnerApplicationServiceDependencies = {
 }
 
 export type OwnerApplicationServiceOptions = {
+  dataRoot?: string
   trustedOrigins: readonly string[]
   remoteRelayUrl?: string
   appOrigin?: string
@@ -83,6 +86,12 @@ export function createOwnerApplicationServices(
     closeThreadTerminals: terminals.terminalCloseThread,
   })
   return {
+    ...createRemoteConfigurationOperations(
+      options.dataRoot ? new RemoteSettingsStore(options.dataRoot) : undefined,
+      options.appOrigin && options.remoteRelayUrl
+        ? { appOrigin: options.appOrigin, relayUrl: options.remoteRelayUrl }
+        : null,
+    ),
     ...createAuthenticationOperations({
       workspace: dependencies.workspace,
       ownerId: dependencies.ownerId,

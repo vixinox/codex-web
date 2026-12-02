@@ -8,6 +8,8 @@ Codex Web 是每个 Owner Server 实例单 Owner、本地优先的 Codex 工作�
 
 Owner 是唯一的身份和业务权威。浏览器不直接连接 Codex App Server；已认证 Owner 通过应用接口接收业务正文、路径、命令、diff 和交互结果，内容不再经过保密性过滤。凭据库、私钥、服务端密钥和认证内部对象不新增读取入口，也不提供任意原始 RPC 透传。
 
+Owner 的远程 App origin 和 Relay URL 通过本机 Settings → Connection 管理，保存到 `remote-settings.json`，重启 Owner 生效。远程设备只读，本机修改仍依赖服务端验证的 loopback admission；不从请求 Origin 推断配置。缺少设置文件时采用项目共享默认 App/Relay；仅显式禁用时保持纯本机模式，旧 Owner 远程环境变量不再读取。App origin 的 hostname 决定 Passkey RP ID；更换域名不迁移已有 Passkey，也不自动清除其他数据。前端和 Owner 共享项目内置地址，Owner 本机覆盖不修改前端 bundle。
+
 ## 系统拓扑
 
 ```text

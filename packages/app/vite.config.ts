@@ -1,23 +1,35 @@
 import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig } from 'vite'
+import { REMOTE_APP_DESCRIPTOR } from '@codex-web/protocol/deployment'
 
 const workspaceRoot = fileURLToPath(new URL('../..', import.meta.url))
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, workspaceRoot, '')
-
+export default defineConfig(() => {
   return {
     envDir: workspaceRoot,
-    // The Relay URL is intentionally public. Do not expose the rest of the server environment.
-    define: {
-      'import.meta.env.CODEX_REMOTE_RELAY_URL': JSON.stringify(env.CODEX_REMOTE_RELAY_URL ?? ''),
-    },
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'remote-deployment-descriptor',
+        configureServer(server) {
+          server.middlewares.use('/remote-deployment.json', (_request, response) => {
+            response.setHeader('Content-Type', 'application/json')
+            response.setHeader('Cache-Control', 'no-store')
+            response.end(JSON.stringify(REMOTE_APP_DESCRIPTOR))
+          })
+        },
+        generateBundle() {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'remote-deployment.json',
+            source: JSON.stringify(REMOTE_APP_DESCRIPTOR),
+          })
+        },
+      },
       {
         name: 'ui-workbench',
         apply: 'serve',

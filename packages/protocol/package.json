@@ -12,6 +12,7 @@
     "test": "tsx --test src/owner/*.test.ts src/relay/*.test.ts"
   },
   "exports": {
+    "./deployment": "./src/deployment.ts",
     "./owner": "./src/owner/index.ts",
     "./relay": "./src/relay/index.ts",
     "./relay/crypto": "./src/relay/crypto.ts"

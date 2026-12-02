@@ -17,6 +17,7 @@ export async function buildOwnerServer(config: ServerConfig, dependencies: AppDe
   })
   const context = { config, dependencies }
   const runtime = createOwnerApplicationRuntime(dependencies, {
+    dataRoot: config.dataRoot,
     trustedOrigins: config.trustedOrigins,
     remoteRelayUrl: config.remoteRelayUrl,
     appOrigin: config.appOrigin,

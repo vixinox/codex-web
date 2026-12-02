@@ -22,7 +22,7 @@ export const REAL_CHAT_ASSISTANT_STEPS: readonly MockPlaybackStep[] = [
     id: 'assistant-intro',
     kind: 'assistant',
     title: 'Read the constraints first',
-    text: '我先不改代码。先读取当前目录和 packages/board-sync 下的 AGENTS.md、开发文档与协议说明，再沿着现有事件流、操作模型和持久化边界追进去。这个任务的关键是兼容已有客户端，而不是单独造一个同步 demo。',
+    text: '我先读取当前目录和 packages/board-sync 下的 AGENTS.md、开发文档与协议说明，再沿着现有事件流、操作模型和持久化边界追进去。这个任务的关键是兼容已有客户端，而不是单独造一个同步 demo。',
   },
   {
     id: 'assistant-discovery',

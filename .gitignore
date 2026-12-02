@@ -12,6 +12,7 @@ dist-ssr
 *.local
 .quality/
 .data/
+/restart-relay.ps1
 /docs/vendor
 /docs/diagrams
 .env

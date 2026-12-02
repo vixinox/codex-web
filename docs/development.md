@@ -11,7 +11,9 @@ Owner 默认在 `.data/codex` 创建 `owner.sqlite` 和运行时数据；用 `CO
 
 ## 远程开发
 
-远程访问需要单独部署/运行 Relay 和 Owner shared secret。先阅读[远程访问指南](remote-access.md)，不要把 `RELAY_OWNER_TOKEN` 配置到前端构建环境。
+运行 `pnpm server` 即使用内置 App/Relay 默认地址，交互终端在 Relay 就绪后显示一次性登录链接和二维码。普通远程使用不需要启动 Vite 或配置 `.env`。需要本机工作台或开发时另运行 `pnpm dev`，访问 localhost:5173。
+
+自定义地址在本机 Settings → Connection 解锁、测试并确认保存，重启 Owner 生效；远程仅可查看。默认地址和前端服务 descriptor 来自共享部署配置。自部署需修改 `packages/protocol/src/deployment.ts` 并构建发布前端，详情见[远程访问指南](remote-access.md)。原有远程地址环境变量不再读取；Relay 运维参数仍在 `.env.example` 中。
 
 ## 代码定位
 

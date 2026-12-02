@@ -4,6 +4,28 @@ import type { OwnerMethodRegistry } from './session-runtime.js'
 export function createOwnerMethodRegistry(services: OwnerApplicationServices): OwnerMethodRegistry {
   return new Map([
     [
+      'owner.remote.configuration.test',
+      {
+        access: 'local' as const,
+        handle: (params, context) => services.remoteConfigurationTest(context, params),
+      },
+    ],
+    [
+      'owner.remote.configuration.read',
+      {
+        access: 'authenticated' as const,
+        handle: (_params, context) => services.remoteConfigurationRead(context),
+      },
+    ],
+    [
+      'owner.remote.configuration.write',
+      {
+        access: 'local' as const,
+        handle: (params, context) =>
+          services.remoteConfigurationWrite(context, asRecord(params).configuration),
+      },
+    ],
+    [
       'owner.status',
       {
         access: 'public' as const,

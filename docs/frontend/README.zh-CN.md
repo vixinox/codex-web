@@ -19,7 +19,7 @@ Relay URL 对标准部署来自受信任的应用 profile。自定义 Relay 只�
 
 `VITE_ENABLE_STARTUP_PAGE=true` 仅启用独立的 `/startup` 介绍与安装页，不改变根路径的本机工作台或远程连接/登录分流。页面的“进入 Codex Web”按钮回到根路径，复用现有入口选择；登录与 enrollment deep link 不经过介绍页。
 
-本地指引不要求复制 `.env` 或手动初始化数据库，远程访问另按部署指南配置。工作区预览使用示例数据，只保留对话详情阅读交互；侧栏静态展示，Composer 禁用，不初始化 Owner 连接。外观控件复用正式 ThemeProvider，切换会应用并保存到当前浏览器。主屏幕快捷入口不启动 Owner、不建立设备信任，也不提供离线任务能力。
+启动指引以克隆安装、启动后端、打开终端邀请和界面添加 API Key 为主线，不要求复制 `.env` 或手动初始化数据库。“后续步骤”位于快速开始步骤下方，左对齐保留本机访问与自定义部署的文档链接，不展示额外描述。工作区预览使用示例数据，只保留对话详情阅读交互；侧栏静态展示，Composer 禁用，不初始化 Owner 连接。启动页不展示添加到主屏幕卡片。
 
 ## Connection profile
 
@@ -45,7 +45,9 @@ Relay adapter 串行解密已收到的加密帧。原生 socket close 到达时�
 
 ## Connection 设置页面
 
-Settings → Connection 只显示一项远程 Passkey 配置，其余管理能力为生成登录链接、设备列表/当前设备标记、移除设备和危险区的移除所有远程设备。本机用户可通过生成登录链接打开远程设置完成 Passkey 配置。前端功能位于 app/settings/connection，页面/client/model 采用 connection-* 命名；路由仍为 /app/settings/connection。不提供独立的批量 session 撤销或 trust reset。对话事件以类型化 Conversation change 进入前端状态，未知 runtime 事件由 adapter 给出诊断，不建立任意 raw extension 外发通道。页面不展示私钥、session token、Owner public key 原文、Owner code 或 fingerprint 字符串。
+Settings → Connection 提供远程目标配置、远程 Passkey、登录链接和设备管理。App origin / Relay URL 由 Owner 持久化；本机默认锁定，Edit 后可修改，逐项 Test 并弹窗确认保存或禁用；首次进入自动测试，失败红色提示。远程设备只读当前生效值。保存与生效值分开，变更提示重启 Owner；页面不重建前端 bundle、不自动重启或迁移 Passkey。前端和 Owner 使用共享默认部署地址；本机自定义地址须与目标前端声明的 Relay 匹配。
+
+本机用户可通过生成登录链接打开远程设置完成 Passkey 配置。其余管理能力为生成登录链接、设备列表/当前设备标记、移除设备和危险区的移除所有远程设备。前端功能位于 app/settings/connection，页面/client/model 采用 connection-* 命名；路由仍为 /app/settings/connection。不提供独立的批量 session 撤销或 trust reset。对话事件以类型化 Conversation change 进入前端状态，未知 runtime 事件由 adapter 给出诊断，不建立任意 raw extension 外发通道。页面不展示私钥、session token、Owner public key 原文、Owner code 或 fingerprint 字符串。
 
 Owner event envelope 由 `@codex-web/protocol/owner` 共享 parser 校验，应用协议不维护版本号。线程详情由 `threads.read` 的 Conversation snapshot 初始化，从同一响应的 watermark 订阅类型化 `conversation.change`，用共享 reducer 更新后再投影给 renderer。无需重建 Codex 通知；游标失效时重新读取，不能在已物化内容上重复追加历史增量。
 

@@ -4,15 +4,13 @@
 
 ## 部署配置
 
-本机开发时不需要这些变量。启用 Relay 开发配置前，可从根目录 `.env.example` 创建本地 `.env`，并分别向 Owner、Relay 和前端构建环境配置下表所列的值。Owner 私钥由 Owner 本机生成并保存在 `CODEX_DATA_ROOT/remote-trust.json`；Relay 无共享接入 secret。
+Owner 首次启动默认接入项目内置的 `https://codex.vixinox.com` 与 `wss://relay.vixinox.com/ws`，不要求 `.env`。地址集中在 `packages/protocol/src/deployment.ts`，前端和 Owner 共用。运行 `pnpm server` 后，交互终端会在 Relay 就绪时显示一次性链接与二维码；无交互服务日志不输出登录凭据，可另运行 `pnpm manage enrollment issue`。网络失败保留地址并显示状态，不自动清空或关闭远程。
 
-| 运行位置 | 配置 |
-| --- | --- |
-| Owner | `CODEX_APP_ORIGIN=https://codex.example.com`、`CODEX_REMOTE_RELAY_URL=wss://relay.example.com/ws` |
-| Relay | `RELAY_HOST=127.0.0.1`、`RELAY_PORT=8787`、来源/容量限制与可信代理配置 |
-| 前端构建（例如 Cloudflare Pages） | 与 Owner 相同的公开 `CODEX_REMOTE_RELAY_URL` |
+本机 Settings → Connection 默认锁定地址，首次加载自动测试。点击 Edit 才能修改；每行 Test 检查当前输入，保存前确认新地址、重启和 Passkey 影响。自定义值保存到 `CODEX_DATA_ROOT/remote-settings.json`，重启生效；显式禁用保留为 `remote: null`，缺文件才使用内置默认。只有经服务端本机 admission 校验的连接可修改或发起服务探测，远程设备只读。
 
-Vite 将公开 Relay URL 编入浏览器 bundle。配置远程 Relay 时 `CODEX_APP_ORIGIN` 必须是 HTTPS origin，不含路径；它也确定远程 WebAuthn RP ID。若不启用远程访问，这些设置都不是本机开发的前置条件。
+App 检查请求同 origin 的 `/remote-deployment.json`，校验服务标识、协议版本和声明的 Relay；Relay 检查实际 WebSocket v2 challenge，不登记设备。失败用红色提示，允许用户确认后保存暂时不可达的配置。检查成功只表示服务响应符合预期，不代表设备登记或 Owner session 成功。前端构建自动发布 descriptor，旧版部署缺少它会提示未通过检查，需要发布新版前端。
+
+自部署者修改共享默认地址后重新构建前端并运行匹配配置的 Owner。Owner 页面覆盖仅影响该 Owner，不修改已经发布的前端。旧 `CODEX_APP_ORIGIN`、`CODEX_REMOTE_RELAY_URL`、`VITE_RELAY_URL` 均不再读取。App 地址只接受 HTTPS origin，其 hostname 决定 WebAuthn RP ID；更换域名需重新配置 Passkey，不自动删除设备或其他数据。Owner 私钥另存于 `remote-trust.json`，Relay 无共享接入 secret。
 
 Owner 仅向 Relay 建立出站 WSS 连接，不监听公网入站服务；TLS 在 Relay 或其反向代理终止。Relay 默认监听 `127.0.0.1:8787`。可设置 `RELAY_MAX_CONNECTIONS`、`RELAY_MAX_CONNECTIONS_PER_SOURCE`、`RELAY_CONNECTIONS_PER_MINUTE`、`RELAY_CONNECTION_BURST`、`RELAY_MAX_FRAME_BYTES`、`RELAY_TRUSTED_PROXIES`、`RELAY_BLOCKED_NODES` 和 `RELAY_BLOCKED_SOURCES`；节点数、pending、客户端数、队列与聚合预算采用有界内部默认值。通过 `pnpm --filter @codex-web/relay dev` 启动开发 Relay。
 
@@ -29,7 +27,7 @@ Relay、Owner 与前端须使用一致版本；v2 不保留共享 token、旧 qu
 1. 保存当前 Caddy 的有效配置，并对照 live config；只更改 Relay 站点，保留同机其他站点。现有 DNS-only 拓扑为 Caddy 公网 80/443 → loopback Relay 8787，保留自动 HTTPS 和 systemd 的开机/失败重启配置。
 2. 操作者停止对应 Owner，核对解析后的绝对 `CODEX_DATA_ROOT`。它必须与项目文件目录及 Codex Home 分开。仅明确移除该 Owner 的 `remote-trust.json`、`remote-trust.json.tmp`、`owner.sqlite`、`owner.sqlite-wal`、`owner.sqlite-shm`，再使用新版 `pnpm db:reset`。不可递归清空整个数据根目录；不能让新版自动忽略损坏/旧格式 trust。
 3. 上一步会丢失 Project 注册、凭据库、Passkey、设备、session 和控制面事件。项目文件与 Codex Home transcript 保留；不删除 `.credential-encryption-key` 或 runtime 目录，不承诺恢复已删除的凭据库。正常 v2 `pnpm db:reset` 保留节点身份，与本次显式移除旧 trust 的切换不同。
-4. 从 Owner 和 Relay 环境移除旧 `RELAY_OWNER_TOKEN`。Owner 配置可信 HTTPS App origin 和公开 Relay WSS URL；前端 bundle 只设置公开 Relay URL。Relay 保持 loopback listener；Caddy 为直连代理时显式配置 `RELAY_TRUSTED_PROXIES=127.0.0.1/32,::1/128`，不默认信任整个私网或 Cloudflare 地址。
+4. 从 Owner 和 Relay 环境移除旧 `RELAY_OWNER_TOKEN` 及旧 Owner 远程环境变量。在 Owner 本机 Connection 页面配置可信 HTTPS App origin 和公开 Relay WSS URL，保存后重启；前端构建使用共享部署配置中的相同 Relay URL。Relay 保持 loopback listener；Caddy 为直连代理时显式配置 `RELAY_TRUSTED_PROXIES=127.0.0.1/32,::1/128`，不默认信任整个私网或 Cloudflare 地址。
 5. 切换一致版本后，检查 `/healthz` 的 `protocolVersion: 2`、HTTPS/WSS 和 v1 版本拒绝。IndexedDB v4 会丢弃旧远程 profiles，所有旧浏览器需重新邀请；不提供备用 v1 入口。首次 enrollment 仍依赖可信取得的邀请和可信前端代码，身份锚点不能使恶意前端变可信。
 6. 用两个独立 Owner 验证各自邀请、切换、收发、撤销与重连。停止 A 不应影响 B；Relay 重启使邀请失效但不删除 Owner 数据。检查日志不含 token、reference、密文和私钥。
 

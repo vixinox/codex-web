@@ -1,13 +1,11 @@
-const LOCAL_RELAY_URL = 'ws://127.0.0.1:8787/ws'
+import { DEFAULT_REMOTE_DEPLOYMENT } from '@codex-web/protocol/deployment'
 
 /**
  * The Relay endpoint is deployment configuration. It is deliberately not read from a
  * bootstrap URL or QR payload, where it would become an untrusted routing input.
  */
 export function remoteRelayUrl(): string {
-  const configured = import.meta.env.CODEX_REMOTE_RELAY_URL?.trim()
-  const value = configured || (import.meta.env.DEV ? LOCAL_RELAY_URL : '')
-  if (!value) throw new Error('Remote Relay URL is not configured.')
+  const value = DEFAULT_REMOTE_DEPLOYMENT.relayUrl
   let parsed: URL
   try {
     parsed = new URL(value)

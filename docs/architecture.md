@@ -60,6 +60,7 @@ flowchart LR
 | Conversation change 历史 | Owner Server SQLite `conversation_events` | 保存有界、类型化的 change，不保存原始 JSON-RPC。 |
 | Thread transcript | Codex Home | 由 Codex App Server 管理；不在 Owner SQLite 中保存原始 transcript。 |
 | Codex runtime 安装与版本状态 | Owner 管理的 runtime 目录 | Server 管理安装、校验和切换；与 Codex Home transcript 分开。 |
+| Owner 远程目标配置 | Owner 数据目录 `remote-settings.json` | 缺文件使用前后端共享的项目默认部署；本机 Connection 页面管理覆盖或显式禁用，重启生效；远程只读。 |
 | Relay 连接与路由 | Relay 进程内存 | 重启断开远程连接；不作为业务数据或离线事件存储。 |
 | 远程连接 profile 与设备私钥 | 浏览器本地安全存储 | session 按当前浏览器 profile 保存并受保护。 |
 | Thread 的 UI 消费状态 | App Thread session | 来自 snapshot/change；是界面投影，不取代 Server/Codex 权威数据。 |
