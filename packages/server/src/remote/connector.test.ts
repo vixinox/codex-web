@@ -1,3 +1,4 @@
+import { serverConfig } from '../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -27,7 +28,6 @@ import {
 } from '@codex-web/protocol/relay'
 import { encodeOwnerFrame, parseOwnerFrame, type OwnerFrame } from '@codex-web/protocol/owner'
 
-import type { ServerConfig } from '../config.js'
 import type { OwnerMethodDefinition } from '../owner/session-runtime.js'
 import { OwnerConnector } from './connector.js'
 import { RemoteTrustStore } from './trust-store.js'
@@ -82,13 +82,14 @@ function flushInbound() {
 function encryptedSequences(socket: FakeSocket, connectionId: string) {
   return sentPayloads(socket, connectionId)
     .filter((frame) => frame.type === 'encrypted')
-    .map((frame) => (frame as Extract<RelayFrame, { type: 'encrypted' }>).sequence)
+    .map((frame) => frame.sequence)
 }
 
 async function waitFor(predicate: () => boolean, description: string) {
   const deadline = Date.now() + 2_000
   while (!predicate()) {
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${description}.`)
+    // oxlint-disable-next-line no-await-in-loop -- Preserve encrypted record order and yield between bounded readiness checks.
     await flushInbound()
   }
 }
@@ -118,6 +119,7 @@ async function decryptOwnerFrames(clientKey: SessionKey, payloads: RelayFrame[])
   const frames: { owner: OwnerFrame | null; relay: RelayFrame | null }[] = []
   for (const frame of payloads) {
     if (frame.type !== 'encrypted') continue
+    // oxlint-disable-next-line no-await-in-loop -- Preserve encrypted record order and yield between bounded readiness checks.
     const text = await decryptPayload(clientKey, frame)
     const owner = parseOwnerFrame(text)
     frames.push({
@@ -128,7 +130,7 @@ async function decryptOwnerFrames(clientKey: SessionKey, payloads: RelayFrame[])
   return frames
 }
 
-function methodRegistry(connector: OwnerConnector, submittedFactors: string[]) {
+function methodRegistry(connector: OwnerConnector, _submittedFactors: string[]) {
   const methods: [string, OwnerMethodDefinition][] = [
     ['owner.status', { access: 'authenticated', handle: () => ({ status: 'ready' }) }],
     [
@@ -241,7 +243,7 @@ async function createHarness(
     }),
   )
   await waitFor(() => socket.sent.length === 1, 'the relay attach frame')
-  const attach = parseRelayFrame(socket.sent[0]!)
+  const attach = parseRelayFrame(socket.sent[0])
   if (attach?.type !== 'relay.attach' || attach.role !== 'owner')
     throw new Error('Expected relay owner attach.')
   const identity = await connector.trust.identity()
@@ -345,15 +347,15 @@ async function withHarness(fn: (harness: Harness) => Promise<void>, enrollmentCa
   // Every dial gets its own socket, like the real relay client: a closed socket is never reused.
   const sockets: FakeSocket[] = []
   const connector = new OwnerConnector(
-    {
+    serverConfig({
       remoteRelayUrl: RELAY_URL,
       dataRoot,
-    } as ServerConfig,
+    }),
     new RemoteTrustStore(dataRoot),
     () => {
       const socket = new FakeSocket()
       sockets.push(socket)
-      return socket as never
+      return socket
     },
     { intervalMs: 10, staleTimeoutMs: 100 },
   )
@@ -366,7 +368,7 @@ async function withHarness(fn: (harness: Harness) => Promise<void>, enrollmentCa
   }
 }
 
-test('keeps the relay owner connection alive while pong responses arrive', async (t) => {
+void test('keeps the relay owner connection alive while pong responses arrive', async (_t) => {
   await withHarness(async ({ socket }) => {
     await new Promise((resolve) => setTimeout(resolve, 250))
     assert.ok(socket.pingCount >= 4)
@@ -374,7 +376,7 @@ test('keeps the relay owner connection alive while pong responses arrive', async
   })
 })
 
-test('rejects repeated challenges instead of replacing an authenticated socket identity', async () => {
+void test('rejects repeated challenges instead of replacing an authenticated socket identity', async () => {
   await withHarness(async ({ connector, socket }) => {
     socket.deliver(
       encodeRelayFrame({
@@ -390,12 +392,12 @@ test('rejects repeated challenges instead of replacing an authenticated socket i
   })
 })
 
-test('late close callbacks from an old socket cannot tear down its replacement', async () => {
+void test('late close callbacks from an old socket cannot tear down its replacement', async () => {
   await withHarness(async ({ connector, socket, sockets }) => {
     const lateClose = socket.onclose!
     socket.close(1006, 'network_lost')
     await waitFor(() => sockets.length === 2, 'relay reconnect')
-    const replacement = sockets[1]!
+    const replacement = sockets[1]
     replacement.onopen?.()
     replacement.deliver(
       encodeRelayFrame({
@@ -406,7 +408,7 @@ test('late close callbacks from an old socket cannot tear down its replacement',
       }),
     )
     await waitFor(() => replacement.sent.length === 1, 'replacement attach')
-    const attachment = parseRelayFrame(replacement.sent[0]!)
+    const attachment = parseRelayFrame(replacement.sent[0])
     assert.ok(attachment?.type === 'relay.attach' && attachment.role === 'owner')
     replacement.deliver(
       encodeRelayFrame({
@@ -430,7 +432,7 @@ test('late close callbacks from an old socket cannot tear down its replacement',
   })
 })
 
-test('an unsupported relay version stops reconnecting and reports a coordinated upgrade', async () => {
+void test('an unsupported relay version stops reconnecting and reports a coordinated upgrade', async () => {
   await withHarness(async ({ connector, socket, sockets }) => {
     socket.deliver(JSON.stringify({ type: 'relay.challenge', version: 1 }))
     await waitFor(() => socket.closed, 'protocol version rejection')
@@ -441,14 +443,14 @@ test('an unsupported relay version stops reconnecting and reports a coordinated 
   })
 })
 
-test('admits a registered device, confirms the session key, and carries Owner frames both ways', async () => {
+void test('admits a registered device, confirms the session key, and carries Owner frames both ways', async () => {
   await withHarness(async (harness) => {
     const { socket, connector, clientKeys, clientKey } = harness
 
     const confirmation = (
       await decryptOwnerFrames(clientKey, sentPayloads(socket, 'client-connection'))
     )[0]?.relay
-    if (!isHandshakeOkFrame(confirmation ?? null))
+    if (!confirmation || !isHandshakeOkFrame(confirmation))
       throw new Error('Expected an encrypted handshake.ok.')
     assert.equal(confirmation.clientPublicKey, clientKeys.publicKey)
     assert.equal(confirmation.nodeId, harness.nodeId)
@@ -499,10 +501,10 @@ test('admits a registered device, confirms the session key, and carries Owner fr
 
     const devices = await connector.listDevices()
     assert.equal(devices.length, 1)
-    assert.equal(devices[0]!.id, harness.deviceId)
-    assert.equal(devices[0]!.lastSeenAt !== null, true)
+    assert.equal(devices[0].id, harness.deviceId)
+    assert.equal(devices[0].lastSeenAt !== null, true)
 
-    assert.equal(await connector.revokeDevice(devices[0]!.id), true)
+    assert.equal(await connector.revokeDevice(devices[0].id), true)
     assert.deepEqual(await connector.listDevices(), [])
     const closeFrame = (
       await decryptOwnerFrames(clientKey, sentPayloads(socket, 'client-connection'))
@@ -513,7 +515,7 @@ test('admits a registered device, confirms the session key, and carries Owner fr
   })
 })
 
-test('enrollment promotes the E2EE candidate after the redeem response', async () => {
+void test('enrollment promotes the E2EE candidate after the redeem response', async () => {
   await withHarness(async (harness) => {
     const { socket, clientKey, connector, clientKeys } = harness
 
@@ -549,7 +551,7 @@ test('enrollment promotes the E2EE candidate after the redeem response', async (
   }, true)
 })
 
-test('rejects a second handshake on an established connection', async () => {
+void test('rejects a second handshake on an established connection', async () => {
   await withHarness(async (harness) => {
     const { socket, connector, clientKey } = harness
 
@@ -579,7 +581,9 @@ test('rejects a second handshake on an established connection', async () => {
       frames.map((frame) => frame?.type),
       ['relay.forward'],
     )
-    const closeFrame = parseRelayFrame((frames[0] as { payload: string }).payload)
+    assert.equal(frames[0]?.type, 'relay.forward')
+    if (frames[0]?.type !== 'relay.forward') throw new Error('Expected forwarding frame')
+    const closeFrame = parseRelayFrame(frames[0].payload)
     if (closeFrame?.type !== 'connection.close')
       throw new Error('Expected the owner to close the routing slot.')
     assert.ok(isCloseWithCode(closeFrame, 'duplicate_handshake'))
@@ -606,20 +610,20 @@ test('rejects a second handshake on an established connection', async () => {
   })
 })
 
-test('requires the relay device binding before admitting a handshake', async () => {
+void test('requires the relay device binding before admitting a handshake', async () => {
   const dataRoot = await mkdtemp(join(tmpdir(), 'codex-web-connector-'))
   let connector: OwnerConnector | undefined
   try {
     const socket = new FakeSocket()
     connector = new OwnerConnector(
-      {
+      serverConfig({
         remoteRelayUrl: RELAY_URL,
         dataRoot,
-      } as ServerConfig,
+      }),
       new RemoteTrustStore(dataRoot),
-      () => socket as never,
+      () => socket,
     )
-    connector.configureRemoteSessions(methodRegistry(), async () => ({
+    connector.configureRemoteSessions(new Map(), async () => ({
       ownerId: 'owner-1',
       sessionId: 'session-1',
     }))
@@ -634,8 +638,9 @@ test('requires the relay device binding before admitting a handshake', async () 
       }),
     )
     await waitFor(() => socket.sent.length === 1, 'the relay attach frame')
-    const attach = parseRelayFrame(socket.sent[0]!)
-    if (attach?.type !== 'relay.attach') throw new Error('Expected relay attach.')
+    const attach = parseRelayFrame(socket.sent[0])
+    if (attach?.type !== 'relay.attach' || attach.role !== 'owner')
+      throw new Error('Expected relay attach.')
     socket.deliver(
       encodeRelayFrame({
         type: 'relay.ready',
@@ -648,7 +653,7 @@ test('requires the relay device binding before admitting a handshake', async () 
     )
     await waitFor(() => connector!.isConnected(), 'the relay to become ready')
     socket.deliver(
-      encodeRelayFrame({
+      JSON.stringify({
         type: 'relay.client.connected',
         version: RELAY_PROTOCOL_VERSION,
         nodeId: attach.identity.nodeId,
@@ -665,7 +670,7 @@ test('requires the relay device binding before admitting a handshake', async () 
   }
 })
 
-test('drops an admitted remote frame once the relay reports the client disconnected', async () => {
+void test('drops an admitted remote frame once the relay reports the client disconnected', async () => {
   await withHarness(async (harness) => {
     const { socket, clientKey } = harness
 
@@ -726,7 +731,7 @@ test('drops an admitted remote frame once the relay reports the client disconnec
   })
 })
 
-test('rejects a handshake from a rotated trust epoch as an unauthorized client', async () => {
+void test('rejects a handshake from a rotated trust epoch as an unauthorized client', async () => {
   await withHarness(async (harness) => {
     const { socket, clientKeys, trustEpoch } = harness
     const staleEpoch = trustEpoch + 1
@@ -782,7 +787,7 @@ test('rejects a handshake from a rotated trust epoch as an unauthorized client',
   })
 })
 
-test('a handshake paused during authorization cannot reopen a device removed in the meantime', async () => {
+void test('a handshake paused during authorization cannot reopen a device removed in the meantime', async () => {
   await withHarness(async (harness) => {
     const { connector, socket, clientKeys } = harness
     let release!: () => void

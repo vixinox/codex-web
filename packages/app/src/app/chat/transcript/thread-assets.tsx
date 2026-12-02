@@ -77,7 +77,7 @@ export const ThreadAssets = React.memo(function ThreadAssets({
 
   React.useLayoutEffect(() => {
     const assets = assetsRef.current
-    if (!assets) return
+    if (!assets) return undefined
     let parent: HTMLElement | null = assets.parentElement
     while (parent) {
       const overflowY = window.getComputedStyle(parent).overflowY
@@ -89,7 +89,7 @@ export const ThreadAssets = React.memo(function ThreadAssets({
         break
       parent = parent.parentElement
     }
-    if (!parent) return
+    if (!parent) return undefined
     scrollParentRef.current = parent
     const updateScrollLock = () => {
       scrollLockedRef.current = isAtBottom(parent)
@@ -267,7 +267,7 @@ const ThreadTurn = React.memo(function ThreadTurn({
   const finalPlan = turn.plan?.final ? turn.plan : undefined
   React.useLayoutEffect(() => {
     const content = planContentRef.current
-    if (!content) return
+    if (!content) return undefined
     const updateHeight = () => setPlanContentHeight(content.scrollHeight + 13)
     updateHeight()
     const resizeObserver = new ResizeObserver(updateHeight)

@@ -9,7 +9,7 @@ import {
   sourceRateKey,
 } from './source-address.js'
 
-test('parses and matches IPv4 and IPv6 ranges without treating malformed input as a match', () => {
+void test('parses and matches IPv4 and IPv6 ranges without treating malformed input as a match', () => {
   const v4 = parseIpRange('192.0.2.0/24')
   const v6 = parseIpRange('2001:db8::/32')
   assert.ok(v4)
@@ -21,13 +21,13 @@ test('parses and matches IPv4 and IPv6 ranges without treating malformed input a
   assert.equal(parseIpRange('bad/24'), null)
 })
 
-test('normalizes mapped IPv4 and aggregates IPv6 source keys to /64', () => {
+void test('normalizes mapped IPv4 and aggregates IPv6 source keys to /64', () => {
   assert.equal(normalizeAddress('::ffff:192.0.2.4'), '192.0.2.4')
   assert.equal(sourceRateKey('2001:db8:1:2::1'), sourceRateKey('2001:db8:1:2::ffff'))
   assert.notEqual(sourceRateKey('2001:db8:1:3::1'), sourceRateKey('2001:db8:1:2::1'))
 })
 
-test('only trusts a bounded single forwarded chain from configured proxy peers', () => {
+void test('only trusts a bounded single forwarded chain from configured proxy peers', () => {
   const trusted = [parseIpRange('127.0.0.1/32')!]
   assert.equal(resolveRequestSource('203.0.113.2', ['198.51.100.1'], trusted), '203.0.113.2')
   assert.equal(

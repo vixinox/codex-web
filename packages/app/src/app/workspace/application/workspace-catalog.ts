@@ -159,7 +159,7 @@ export function createWorkspaceCatalog(
     void dependencies.threads
       .list(null, controller.signal)
       .then((items) => {
-        if (rootRequest !== controller) return
+        if (rootRequest !== controller) return undefined
         updateSourceModel((current) =>
           current.status === 'ready'
             ? {
@@ -172,6 +172,8 @@ export function createWorkspaceCatalog(
             : current,
         )
         if (options.clearOperationId !== undefined) clearOperation(options.clearOperationId)
+
+        return undefined
       })
       .catch((error: unknown) => {
         if (isAbortError(error)) return
@@ -213,7 +215,7 @@ export function createWorkspaceCatalog(
     void dependencies.threads
       .list(projectId, controller.signal)
       .then((items) => {
-        if (threadRequests.get(projectId) !== controller) return
+        if (threadRequests.get(projectId) !== controller) return undefined
         updateSourceModel((current) =>
           mapProject(current, projectId, (project) => ({
             ...project,
@@ -228,6 +230,8 @@ export function createWorkspaceCatalog(
           })),
         )
         if (options.clearOperationId !== undefined) clearOperation(options.clearOperationId)
+
+        return undefined
       })
       .catch((error: unknown) => {
         if (isAbortError(error)) return
@@ -262,7 +266,7 @@ export function createWorkspaceCatalog(
     void dependencies.projects
       .list(controller.signal)
       .then((projects) => {
-        if (projectRequest !== controller) return
+        if (projectRequest !== controller) return undefined
         const nextProjects: WorkspaceProject[] = projects.map(({ id, name }) => ({
           id,
           name,
@@ -275,6 +279,8 @@ export function createWorkspaceCatalog(
         }))
         loadRootThreads()
         for (const project of nextProjects) loadThreads(project.id)
+
+        return undefined
       })
       .catch((error: unknown) => {
         if (isAbortError(error) || projectRequest !== controller) return
@@ -492,11 +498,15 @@ function isAbortError(error: unknown) {
 }
 
 function isCodexUnavailable(error: unknown) {
-  const candidate = error as { code?: unknown; status?: unknown }
+  const candidate = isRecord(error) ? error : {}
   return (
     candidate?.code === 'owner.runtime.unavailable' ||
     candidate?.code === 'owner.runtime.start-required' ||
     candidate?.status === 409 ||
     candidate?.status === 502
   )
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

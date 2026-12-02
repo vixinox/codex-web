@@ -23,7 +23,7 @@ function archive(entries: Array<{ name: string; content: string; type?: string }
   return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]))
 }
 
-test('runtime package extraction preserves required files and integrity rejects later tampering', async (context) => {
+void test('runtime package extraction preserves required files and integrity rejects later tampering', async (context) => {
   const root = await mkdtemp(join(tmpdir(), 'codex-runtime-package-'))
   context.after(() => rm(root, { recursive: true, force: true }))
   const target = targetFor('win32', 'x64')
@@ -63,7 +63,7 @@ test('runtime package extraction preserves required files and integrity rejects 
   assert.equal(await runtime.validEntry(entry), false)
 })
 
-test('runtime extraction rejects traversal and link entries before writing outside the package', async (context) => {
+void test('runtime extraction rejects traversal and link entries before writing outside the package', async (context) => {
   const root = await mkdtemp(join(tmpdir(), 'codex-runtime-archive-'))
   context.after(() => rm(root, { recursive: true, force: true }))
   const destination = join(root, 'package')
@@ -74,7 +74,9 @@ test('runtime extraction rejects traversal and link entries before writing outsi
     { name: 'link', content: '', type: '2' },
   ]) {
     const source = join(root, 'release.tar.gz')
+    // oxlint-disable-next-line no-await-in-loop -- Each malicious archive probe reuses the destination and must finish before replacement.
     await writeFile(source, archive([entry]))
+    // oxlint-disable-next-line no-await-in-loop -- Each malicious archive probe reuses the destination and must finish before replacement.
     await assert.rejects(
       runtime.extractPackage(source, destination),
       /unsafe entry|unsupported entry type/,

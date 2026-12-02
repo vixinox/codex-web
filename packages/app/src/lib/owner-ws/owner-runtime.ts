@@ -345,6 +345,7 @@ export function createOwnerRuntime(
 
   const request = <T>(method: string, params?: unknown, options: RequestOptions = {}) => {
     const requestId = `owner-${++nextId}`
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Request payload typing is chosen by the caller; the transport validates only the Owner frame envelope.
     return new Promise<unknown>((resolve, reject) => {
       if (!socket || socket.readyState !== OPEN || state !== 'connected') {
         reject(new OwnerConnectionError('Owner connection is not ready'))
@@ -405,7 +406,7 @@ export function createOwnerRuntime(
     }) as Promise<T>
   }
 
-  const openStream = (request: StreamRequest, handlers: StreamHandlers): StreamHandle => {
+  const openStream = (pendingRequest: StreamRequest, handlers: StreamHandlers): StreamHandle => {
     const requestId = `owner-${++nextId}`
     let streamId: string | null = null
     const timer = setTimeout(() => {
@@ -423,7 +424,7 @@ export function createOwnerRuntime(
       handlers.onError?.(
         new OwnerLocalRequestError(AppLocalErrorCode.ownerRequestTimeout, 'The stream timed out.'),
       )
-    }, request.options?.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+    }, pendingRequest.options?.timeoutMs ?? DEFAULT_TIMEOUT_MS)
     const placeholder: ActiveStream = {
       requestId,
       timer,
@@ -444,16 +445,17 @@ export function createOwnerRuntime(
       return handle
     }
     const onAbort = () => (streamId ? cancelStream(streamId) : cancelRequest(requestId))
-    request.options?.signal?.addEventListener('abort', onAbort, { once: true })
-    placeholder.abortCleanup = () => request.options?.signal?.removeEventListener('abort', onAbort)
+    pendingRequest.options?.signal?.addEventListener('abort', onAbort, { once: true })
+    placeholder.abortCleanup = () =>
+      pendingRequest.options?.signal?.removeEventListener('abort', onAbort)
     streams.set(requestId, placeholder)
     try {
       socket.send(
         encodeOwnerFrame({
           type: 'request',
           requestId,
-          method: request.method,
-          ...(request.params === undefined ? {} : { params: request.params }),
+          method: pendingRequest.method,
+          ...(pendingRequest.params === undefined ? {} : { params: pendingRequest.params }),
         }),
       )
     } catch {

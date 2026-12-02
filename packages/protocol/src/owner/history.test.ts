@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { isThreadHistoryState, isThreadHistoryItemsPage } from './history.js'
 
-test('history metadata rejects duplicate identity and false directory completion', () => {
+void test('history metadata rejects duplicate identity and false directory completion', () => {
   const turn = {
     id: 'turn',
     status: 'completed',
@@ -22,7 +22,7 @@ test('history metadata rejects duplicate identity and false directory completion
   assert.equal(isThreadHistoryState({ ...state, turns: [turn, turn] }), false)
 })
 
-test('item fragments cannot smuggle content from a different Turn', () => {
+void test('item fragments cannot smuggle content from a different Turn', () => {
   const fragment = { turns: {}, messages: {}, activities: {}, interactions: {}, agentLinks: {} }
   const page = {
     threadId: 'thread',

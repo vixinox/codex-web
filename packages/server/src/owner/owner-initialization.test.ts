@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ensureOwnerInitialized } from './owner-initialization.js'
 
-test('initializes one Owner without terminal credentials or second-factor setup', async () => {
+void test('initializes one Owner without terminal credentials or second-factor setup', async () => {
   let ownerId: string | null = null
   let creations = 0
   const workspace = {

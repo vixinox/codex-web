@@ -45,8 +45,12 @@ export async function acquireOwnerInstanceLock(dataRoot: string): Promise<OwnerI
     } catch (error) {
       // eslint-disable-next-line no-await-in-loop
       await rm(stagingPath, { recursive: true, force: true })
-      // eslint-disable-next-line no-await-in-loop
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST' && !(await pathExists(lockPath)))
+      if (
+        (error && typeof error === 'object' && 'code' in error ? error.code : undefined) !==
+          'EEXIST' &&
+        // oxlint-disable-next-line no-await-in-loop -- Reclaim only after the preceding lock attempt and filesystem check.
+        !(await pathExists(lockPath))
+      )
         throw error
       // eslint-disable-next-line no-await-in-loop
       if (!(await reclaimStaleLock(lockPath))) throw new OwnerInstanceAlreadyRunningError()
@@ -61,7 +65,10 @@ async function pathExists(path: string) {
     await stat(path)
     return true
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    if (
+      (error && typeof error === 'object' && 'code' in error ? error.code : undefined) === 'ENOENT'
+    )
+      return false
     throw error
   }
 }
@@ -74,8 +81,14 @@ async function reclaimStaleLock(lockPath: string) {
   try {
     await rename(lockPath, stalePath)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+    if (
+      (error && typeof error === 'object' && 'code' in error ? error.code : undefined) === 'ENOENT'
+    )
+      return true
+    if (
+      (error && typeof error === 'object' && 'code' in error ? error.code : undefined) === 'EEXIST'
+    )
+      return false
     throw error
   }
   await rm(stalePath, { recursive: true, force: true })
@@ -88,11 +101,14 @@ async function readOwner(lockPath: string): Promise<LockOwner | null> {
     if (
       value &&
       typeof value === 'object' &&
-      Number.isSafeInteger((value as LockOwner).pid) &&
-      (value as LockOwner).pid > 0 &&
-      typeof (value as LockOwner).token === 'string'
+      'pid' in value &&
+      typeof value.pid === 'number' &&
+      Number.isSafeInteger(value.pid) &&
+      value.pid > 0 &&
+      'token' in value &&
+      typeof value.token === 'string'
     )
-      return value as LockOwner
+      return { pid: value.pid, token: value.token }
   } catch {
     return null
   }
@@ -103,7 +119,10 @@ async function isLockStillInitializing(lockPath: string) {
   try {
     return Date.now() - (await stat(lockPath)).mtimeMs < INITIALIZING_LOCK_MAX_AGE_MS
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    if (
+      (error && typeof error === 'object' && 'code' in error ? error.code : undefined) === 'ENOENT'
+    )
+      return false
     throw error
   }
 }
@@ -113,7 +132,9 @@ function isProcessRunning(pid: number) {
     process.kill(pid, 0)
     return true
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
+    return (
+      (error && typeof error === 'object' && 'code' in error ? error.code : undefined) === 'EPERM'
+    )
   }
 }
 

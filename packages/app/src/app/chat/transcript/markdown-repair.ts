@@ -6,7 +6,7 @@ export function repairInterruptedCodeFence(text: string) {
   for (const line of lines) {
     const match = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(line)
     if (!match) continue
-    const marker = match[2][0] as '`' | '~'
+    const marker = match[2][0] === '~' ? '~' : '`'
     const length = match[2].length
     const suffix = match[3]
 

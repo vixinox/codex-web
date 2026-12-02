@@ -27,7 +27,8 @@ export function applyOptimisticOperations(
       case 'create':
         return model.projects.some(({ id }) => id === operation.project.id)
           ? model
-          : { ...model, projects: [...model.projects, operation.project] }
+          : // oxlint-disable-next-line oxc/no-accumulating-spread -- Each optimistic operation creates an immutable public snapshot; mutating the prior model would corrupt consumers.
+            { ...model, projects: [...model.projects, operation.project] }
       case 'rename':
         return mapProject(model, operation.projectId, (project) => ({
           ...project,
@@ -39,6 +40,8 @@ export function applyOptimisticOperations(
       case 'archive':
         return removeThread(model, operation.projectId, operation.threadId)
     }
+
+    throw new Error('Unreachable discriminant')
   }, sourceModel)
 }
 

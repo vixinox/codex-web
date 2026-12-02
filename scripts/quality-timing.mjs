@@ -14,6 +14,10 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
 
+/** @typedef {{baselineMs:number,absoluteLimitMs:number,samplesMs?:number[]}} TimingBaseline */
+/** @typedef {{exitCode:number,durationMs:number,error?:Error,signal?:NodeJS.Signals|null}} ProcessResult */
+/** @typedef {ProcessResult & {name:string,command:string,timing?:ReturnType<typeof evaluateTiming>}} CommandResult */
+/** @type {Record<string,string>} */
 export const COMMANDS = {
   lint: 'pnpm lint',
   typecheck: 'pnpm typecheck',
@@ -28,6 +32,7 @@ const REPORT_ROOT = join(ROOT, '.quality', 'reports')
 const HISTORY_LIMIT = 20
 const SAMPLE_COUNT = 3
 
+/** @param {string | undefined} value */
 export function parseCommandNames(value) {
   const names = (value ?? Object.keys(COMMANDS).join(','))
     .split(',')
@@ -38,6 +43,7 @@ export function parseCommandNames(value) {
   return [...new Set(names)]
 }
 
+/** @returns {Record<string,string|number>} */
 export function currentEnvironment() {
   return {
     node: process.version,
@@ -52,10 +58,12 @@ export function currentEnvironment() {
   }
 }
 
+/** @param {Record<string,string|number>} expected @param {Record<string,string|number>} [actual] */
 export function environmentMatches(expected, actual = currentEnvironment()) {
   return Object.keys(expected).every((key) => expected[key] === actual[key])
 }
 
+/** @param {number} sampleMs @param {TimingBaseline} baseline */
 export function evaluateTiming(sampleMs, baseline) {
   const absolute = sampleMs > baseline.absoluteLimitMs
   const relative = sampleMs > baseline.baselineMs * 1.5 && sampleMs - baseline.baselineMs >= 5_000
@@ -68,11 +76,13 @@ export function evaluateTiming(sampleMs, baseline) {
   }
 }
 
+/** @param {string | undefined} reason */
 export function requireCalibrationReason(reason) {
   if (!reason?.trim()) throw new Error('Calibration requires --reason <text>')
   return reason.trim()
 }
 
+/** @param {string} path @param {unknown} baseline */
 export function persistBaseline(path, baseline) {
   mkdirSync(dirname(path), { recursive: true })
   const temporaryPath = `${path}.${process.pid}.tmp`
@@ -85,6 +95,7 @@ export function persistBaseline(path, baseline) {
   }
 }
 
+/** @param {string} reportRoot @param {{mode:string,[key:string]:unknown}} report @param {number} [timestamp] */
 export function persistReportHistory(reportRoot, report, timestamp = Date.now()) {
   mkdirSync(reportRoot, { recursive: true })
   writeFileSync(join(reportRoot, 'latest.json'), `${JSON.stringify(report, null, 2)}\n`)
@@ -100,16 +111,19 @@ export function persistReportHistory(reportRoot, report, timestamp = Date.now())
     rmSync(join(reportRoot, oldReport), { force: true })
 }
 
+/** @param {number} ms */
 export function formatDuration(ms) {
   return `${(ms / 1000).toFixed(2)}s`
 }
 
+/** @param {string} command */
 function commandParts(command) {
   return process.platform === 'win32'
     ? { executable: 'cmd.exe', args: ['/d', '/s', '/c', command] }
     : { executable: 'pnpm', args: command.slice(5).split(' ') }
 }
 
+/** @param {string} executable @param {string[]} args @param {import("node:child_process").SpawnOptions} [options] @returns {Promise<ProcessResult>} */
 export function runProcess(executable, args, options = {}) {
   return new Promise((resolve) => {
     const started = performance.now()
@@ -129,6 +143,7 @@ export function runProcess(executable, args, options = {}) {
   })
 }
 
+/** @param {string} name @returns {Promise<CommandResult>} */
 async function runCommand(name) {
   const { executable, args } = commandParts(COMMANDS[name])
   process.stdout.write(`\n[quality] ${COMMANDS[name]}\n`)
@@ -152,10 +167,14 @@ function readBaseline() {
     }
     return baseline
   } catch (error) {
-    throw new Error(`Invalid quality timing baseline: ${error.message}`)
+    throw new Error(
+      `Invalid quality timing baseline: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    )
   }
 }
 
+/** @param {CommandResult[]} results @param {string} mode @param {Record<string,string|number>} environment */
 function writeReport(results, mode, environment) {
   const report = {
     schemaVersion: 1,
@@ -170,8 +189,10 @@ function writeReport(results, mode, environment) {
   persistReportHistory(REPORT_ROOT, report)
 }
 
+/** @param {string[]} argv */
 function parseArgs(argv) {
-  const args = { mode: 'report', commands: undefined, reason: undefined }
+  /** @type {{mode:string,commands?:string,reason?:string}} */
+  const args = { mode: 'report' }
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index]
     if (value === '--mode') args.mode = argv[++index]
@@ -184,18 +205,22 @@ function parseArgs(argv) {
   return args
 }
 
+/** @param {string | undefined} reason */
 async function calibrate(reason) {
   const calibrationReason = requireCalibrationReason(reason)
   const environment = currentEnvironment()
   const results = []
+  /** @type {Record<string,TimingBaseline>} */
   const commands = {}
   for (const name of Object.keys(COMMANDS)) {
     process.stdout.write(`[quality] warming ${name}\n`)
+    // oxlint-disable-next-line no-await-in-loop -- Timing samples must run serially to avoid resource contention between measurements.
     const warmup = await runCommand(name)
     results.push(warmup)
     if (warmup.exitCode !== 0) throw new Error(`Cannot calibrate ${name}: warmup failed`)
     const samples = []
     for (let index = 0; index < SAMPLE_COUNT; index += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- Timing samples must run serially to avoid resource contention between measurements.
       const result = await runCommand(name)
       results.push(result)
       if (result.exitCode !== 0) throw new Error(`Cannot calibrate ${name}: sample failed`)
@@ -224,7 +249,10 @@ async function calibrate(reason) {
 async function main() {
   const args = parseArgs(process.argv.slice(2))
   const names = parseCommandNames(args.commands)
-  if (args.mode === 'calibrate') return calibrate(args.reason)
+  if (args.mode === 'calibrate') {
+    await calibrate(args.reason)
+    return 0
+  }
 
   const baseline = readBaseline()
   const environment = currentEnvironment()
@@ -241,6 +269,7 @@ async function main() {
   const results = []
   let exitCode = 0
   for (const name of names) {
+    // oxlint-disable-next-line no-await-in-loop -- Timing samples must run serially to avoid resource contention between measurements.
     const result = await runCommand(name)
     let timing
     if (timingEnabled && baseline.commands[name]) {
@@ -266,7 +295,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   main()
     .then((exitCode) => (process.exitCode = exitCode))
     .catch((error) => {
-      process.stderr.write(`[quality] ${error.message}\n`)
+      process.stderr.write(`[quality] ${error instanceof Error ? error.message : String(error)}\n`)
       process.exitCode = 1
     })
 }

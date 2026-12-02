@@ -26,7 +26,7 @@ const parseList = <T>(name: string, parse: (item: string) => T | null): T[] => {
   const values = raw.split(',').map((item) => item.trim())
   const parsed = values.map(parse)
   if (parsed.some((value) => value === null)) throw new Error(`${name} contains an invalid entry`)
-  return parsed as T[]
+  return parsed.filter((value): value is T => value !== null)
 }
 const port = parseInteger('RELAY_PORT', 8787, 1, 65_535)
 const hostname = process.env.RELAY_HOST ?? '127.0.0.1'

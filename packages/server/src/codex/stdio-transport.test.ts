@@ -8,12 +8,15 @@ function exited(pid: number) {
     process.kill(pid, 0)
     return false
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return true
+    if (
+      (error && typeof error === 'object' && 'code' in error ? error.code : undefined) === 'ESRCH'
+    )
+      return true
     throw error
   }
 }
 
-test('stop is idempotent and awaits an EOF-cooperating process', async (context) => {
+void test('stop is idempotent and awaits an EOF-cooperating process', async (context) => {
   const transport = new CodexStdioTransport({
     executable: process.execPath,
     args: [
@@ -23,7 +26,11 @@ test('stop is idempotent and awaits an EOF-cooperating process', async (context)
   })
   context.after(() => transport.stop())
   const pid = await new Promise<number>((resolve) =>
-    transport.onMessage((message) => resolve(message.pid as number)),
+    transport.onMessage((message) => {
+      assert.equal(typeof message.pid, 'number')
+      if (typeof message.pid !== 'number') throw new Error('Expected pid')
+      resolve(message.pid)
+    }),
   )
   const first = transport.stop()
   assert.equal(first, transport.stop())
@@ -31,7 +38,7 @@ test('stop is idempotent and awaits an EOF-cooperating process', async (context)
   assert.equal(exited(pid), true)
 })
 
-test('stop removes descendants even when their launcher exits on EOF', async (context) => {
+void test('stop removes descendants even when their launcher exits on EOF', async (context) => {
   const script = `const {spawn}=require('node:child_process');const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});process.stdin.resume();process.stdin.on('end',()=>process.exit(0));console.log(JSON.stringify({pid:process.pid,child:child.pid}));`
   const transport = new CodexStdioTransport(
     { executable: process.execPath, args: ['-e', script] },
@@ -39,14 +46,18 @@ test('stop removes descendants even when their launcher exits on EOF', async (co
   )
   context.after(() => transport.stop())
   const pids = await new Promise<{ pid: number; child: number }>((resolve) =>
-    transport.onMessage((message) => resolve(message as { pid: number; child: number })),
+    transport.onMessage((message) => {
+      if (typeof message.pid !== 'number' || typeof message.child !== 'number')
+        throw new Error('Expected process ids')
+      resolve({ pid: message.pid, child: message.child })
+    }),
   )
   await transport.stop()
   assert.equal(exited(pids.pid), true)
   assert.equal(exited(pids.child), true)
 })
 
-test('stop force-kills a process that ignores stdin EOF', async (context) => {
+void test('stop force-kills a process that ignores stdin EOF', async (context) => {
   const transport = new CodexStdioTransport(
     {
       executable: process.execPath,
@@ -59,13 +70,17 @@ test('stop force-kills a process that ignores stdin EOF', async (context) => {
   )
   context.after(() => transport.stop())
   const pid = await new Promise<number>((resolve) =>
-    transport.onMessage((message) => resolve(message.pid as number)),
+    transport.onMessage((message) => {
+      assert.equal(typeof message.pid, 'number')
+      if (typeof message.pid !== 'number') throw new Error('Expected pid')
+      resolve(message.pid)
+    }),
   )
   await transport.stop()
   assert.equal(exited(pid), true)
 })
 
-test('oversized response fails only its RPC while the next response is delivered', async (context) => {
+void test('oversized response fails only its RPC while the next response is delivered', async (context) => {
   const script = `require('node:readline').createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);console.log(JSON.stringify({id:m.id,result:m.method==='large'?'x'.repeat(500):'ok'}))});`
   const transport = new CodexStdioTransport(
     { executable: process.execPath, args: ['-e', script] },
@@ -77,7 +92,7 @@ test('oversized response fails only its RPC while the next response is delivered
   assert.equal(await client.request('small'), 'ok')
 })
 
-test('oversized notifications and server requests close the session and reject pending calls', async (context) => {
+void test('oversized notifications and server requests close the session and reject pending calls', async (context) => {
   for (const frame of [
     { method: 'item/started', params: { delta: 'x'.repeat(500) } },
     { id: 'server', method: 'request', params: { data: 'x'.repeat(500) } },
@@ -89,12 +104,14 @@ test('oversized notifications and server requests close the session and reject p
     )
     const client = new CodexRpcClient(transport)
     context.after(() => client.stop())
+    // oxlint-disable-next-line no-await-in-loop -- Finish and close each subprocess framing probe before starting the next one.
     await assert.rejects(client.request('waiting'), /frame exceeds/)
+    // oxlint-disable-next-line no-await-in-loop -- Finish and close each subprocess framing probe before starting the next one.
     await client.stop()
   }
 })
 
-test('spawn failure rejects initialization and stop without leaking a pending process', async () => {
+void test('spawn failure rejects initialization and stop without leaking a pending process', async () => {
   const transport = new CodexStdioTransport({
     executable: 'codex-fixture-executable-does-not-exist',
     args: [],

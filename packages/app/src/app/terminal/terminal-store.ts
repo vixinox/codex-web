@@ -172,6 +172,7 @@ export function writeTerminal(entry: BrowserTerminal, value: string) {
   }
   entry.inputBytes += bytes.length
   for (let offset = 0; offset < bytes.length; offset += 16 * 1024) {
+    const chunkSize = Math.min(16 * 1024, bytes.length - offset)
     const deltaBase64 = btoa(String.fromCharCode(...bytes.subarray(offset, offset + 16 * 1024)))
     entry.input = entry.input
       .then(async () => {
@@ -183,7 +184,7 @@ export function writeTerminal(entry: BrowserTerminal, value: string) {
         publish(entry, 'failed', 'Terminal input could not be delivered. It was not retried.')
       })
       .finally(() => {
-        entry.inputBytes -= Math.min(16 * 1024, bytes.length - offset)
+        entry.inputBytes -= chunkSize
       })
   }
 }

@@ -23,14 +23,16 @@ const apiKey = requiredEnv('TEST_API_KEY')
 const model = requiredEnv('TEST_MODEL')
 const reasoningEffort = requiredEnv('TEST_MODEL_REASONING_EFFORT')
 const manifestPath = path.join(root, '.data/codex/runtime/manifest.json')
-const manifest = existsSync(manifestPath)
-  ? (JSON.parse(await readFile(manifestPath, 'utf8')) as {
-      active?: { executablePath?: string; version?: string }
-    })
+const manifest: unknown = existsSync(manifestPath)
+  ? JSON.parse(await readFile(manifestPath, 'utf8'))
   : {}
+const active = isRecord(manifest) && isRecord(manifest.active) ? manifest.active : {}
 const executable =
-  process.env.APP_SERVER_CAPTURE_EXECUTABLE?.trim() || manifest.active?.executablePath
-const version = process.env.APP_SERVER_CAPTURE_VERSION?.trim() || manifest.active?.version
+  process.env.APP_SERVER_CAPTURE_EXECUTABLE?.trim() ||
+  (typeof active.executablePath === 'string' ? active.executablePath : undefined)
+const version =
+  process.env.APP_SERVER_CAPTURE_VERSION?.trim() ||
+  (typeof active.version === 'string' ? active.version : undefined)
 if (!executable || !version || !existsSync(executable))
   throw new Error('Verified App Server runtime is unavailable')
 
@@ -74,9 +76,15 @@ const pending = new Map<
 const requestMethods = new Map<number, string>()
 const eventListeners = new Set<(message: RpcMessage) => void>()
 const requestListeners = new Set<(message: RpcMessage) => void>()
-const childArgs = process.env.APP_SERVER_CAPTURE_ARGS_JSON
-  ? (JSON.parse(process.env.APP_SERVER_CAPTURE_ARGS_JSON) as string[])
+const rawChildArgs: unknown = process.env.APP_SERVER_CAPTURE_ARGS_JSON
+  ? JSON.parse(process.env.APP_SERVER_CAPTURE_ARGS_JSON)
   : ['--listen', 'stdio://']
+if (
+  !Array.isArray(rawChildArgs) ||
+  !rawChildArgs.every((value: unknown) => typeof value === 'string')
+)
+  throw new Error('Invalid capture arguments')
+const childArgs = rawChildArgs
 const child: ChildProcessWithoutNullStreams = spawn(executable, childArgs, {
   cwd: workspace,
   env: sanitizedChildEnv(home),
@@ -141,8 +149,8 @@ createInterface({ input: child.stdout }).on('line', (line) => {
   let message: RpcMessage
   try {
     const parsed: unknown = JSON.parse(line)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
-    message = parsed as RpcMessage
+    if (!isRecord(parsed)) return
+    message = parsed
   } catch {
     return
   }
@@ -154,10 +162,10 @@ createInterface({ input: child.stdout }).on('line', (line) => {
     const responseMethod = typeof id === 'number' ? requestMethods.get(id) : undefined
     if (responseMethod !== 'account/login/start') record('server-response', message, responseMethod)
     const entry = typeof id === 'number' ? pending.get(id) : undefined
-    if (entry) {
-      pending.delete(id as number)
+    if (entry && typeof id === 'number') {
+      pending.delete(id)
       clearTimeout(entry.timer)
-      requestMethods.delete(id as number)
+      requestMethods.delete(id)
       if ('error' in message)
         entry.reject(new Error(`App Server request failed: ${responseMethod ?? 'unknown method'}`))
       else entry.resolve(message.result)
@@ -288,13 +296,18 @@ async function main() {
   send({ method: 'initialized', params: {} })
   await request('account/login/start', { type: 'apiKey', apiKey })
   await request('account/read', {})
-  const threadResult = (await request('thread/start', {
+  const threadResult = await request('thread/start', {
     model,
     cwd: workspace,
     approvalPolicy: 'on-request',
     sandboxPolicy: { type: 'workspaceWrite' },
-  })) as { thread?: { id?: string } }
-  const threadId = threadResult.thread?.id
+  })
+  const threadId =
+    isRecord(threadResult) &&
+    isRecord(threadResult.thread) &&
+    typeof threadResult.thread.id === 'string'
+      ? threadResult.thread.id
+      : undefined
   if (!threadId) throw new Error('App Server did not return a thread id')
   scenarios.push({ name: 'ordinary-streaming-chat', status: 'not-observed', methods: [] })
   await runTurn(
@@ -351,7 +364,7 @@ async function main() {
   const read = await request('thread/read', { threadId, includeTurns: true })
   record('capture-annotation', {
     scenario: 'thread-read-snapshot',
-    hasTurns: Boolean((read as { thread?: { turns?: unknown[] } })?.thread?.turns),
+    hasTurns: isRecord(read) && isRecord(read.thread) && Array.isArray(read.thread.turns),
   })
   scenarios.push({ name: 'thread-read-snapshot', status: 'observed', methods: ['thread/read'] })
   await request('thread/resume', { threadId, cwd: workspace, model })
@@ -443,4 +456,8 @@ try {
   if (child.exitCode === null && child.signalCode === null)
     await new Promise<void>((resolve) => child.once('exit', () => resolve()))
   await rm(home, { recursive: true, force: true })
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

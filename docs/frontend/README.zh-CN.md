@@ -33,6 +33,8 @@ Relay URL 对标准部署来自受信任的应用 profile。自定义 Relay 只�
 
 `Test connection` 只执行 Relay 可达、Owner 在线、E2EE handshake、设备授权和 session 状态检查，不登记设备、不替代 Passkey、不批准新设备。
 
+Passkey 参数由浏览器原生 `PublicKeyCredential.parseRequestOptionsFromJSON` / `parseCreationOptionsFromJSON` 解码，使用该功能的浏览器须支持这两个 API。
+
 ## 一次性登录链接
 
 一次性登录链接可由 Owner 本机、CLI 或已认证设备生成，原 /app/enroll 地址直接渲染既有 LoginScreen，不提供独立 enrollment 页面；加载、失败和重试都在登录页展示。链接只在远程 App origin 消费；localhost 收到旧链接时进入本机工作台，不兑换远程 grant。浏览器按邀请中的 `(relayUrl, nodeId)` 选择已配对 profile；保留匹配节点的设备密钥与 Owner identity pin，无匹配记录才生成独立密钥。Owner 根据 E2EE 公钥登记或复用设备，返回配对凭据和新 session。既有重复 profile 不自动删除。

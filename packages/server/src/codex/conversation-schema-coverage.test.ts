@@ -17,12 +17,13 @@ type CoverageCatalog = {
 
 const repo = new URL('../../../../', import.meta.url)
 const vendor = new URL('docs/vendor/codex-app-server/0.167.0/', repo)
-const coverage = JSON.parse(
+const coverage: CoverageCatalog = JSON.parse(
   readFileSync(new URL('./fixtures/conversation-schema-coverage.json', import.meta.url), 'utf8'),
-) as CoverageCatalog
+)
 
 function readSchema(file: string): VendorSchema {
-  return JSON.parse(readFileSync(new URL(file, vendor), 'utf8')) as VendorSchema
+  const value: VendorSchema = JSON.parse(readFileSync(new URL(file, vendor), 'utf8'))
+  return value
 }
 
 function schemaNames(schema: VendorSchema | undefined, discriminator: 'type' | 'method') {
@@ -84,7 +85,7 @@ for (const { name, schema, discriminator, documented } of [
     documented: coverage.serverRequests,
   },
 ] as const) {
-  test(`0.167.0 ${name}: coverage catalog accounts for every schema member once`, () => {
+  void test(`0.167.0 ${name}: coverage catalog accounts for every schema member once`, () => {
     const official = schemaNames(schema, discriminator)
     assert.equal(new Set(documented).size, documented.length, `Duplicate ${name} catalog entry`)
     assert.equal(

@@ -147,7 +147,7 @@ export class RelayRouter {
     ) {
       return this.rejectAttach(TelemetryErrorCode.relayAttachInvalidFrame, attachment)
     }
-    const epoch = trustEpoch as number
+    const epoch = trustEpoch
     const existingNode = this.nodes.get(attachment.nodeId)
     const existingOwner = existingNode?.owner
     if (this.sessions.size >= (this.options.maxConnections ?? DEFAULT_MAX_CONNECTIONS))

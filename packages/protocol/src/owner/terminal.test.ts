@@ -3,7 +3,7 @@ import test from 'node:test'
 import { isTerminalStreamEvent } from './terminal.js'
 import { parseOwnerFrame } from './index.js'
 
-test('terminal stream accepts ordered byte output and explicit exit only', () => {
+void test('terminal stream accepts ordered byte output and explicit exit only', () => {
   assert.equal(
     parseOwnerFrame(
       JSON.stringify({

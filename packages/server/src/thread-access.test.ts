@@ -10,7 +10,7 @@ const workspace = {
   listProjectLocations: async () => [{ id: 'project-id', path: 'C:/test/demo' }],
 }
 
-test('authorizes a project thread and passes read options to Codex', async () => {
+void test('authorizes a project thread and passes read options to Codex', async () => {
   const requests: Array<{ method: string; params?: Record<string, unknown> }> = []
   const access = createThreadAccess({
     workspace,
@@ -38,7 +38,7 @@ test('authorizes a project thread and passes read options to Codex', async () =>
   ])
 })
 
-test('rejects a root access for a project-owned thread', async () => {
+void test('rejects a root access for a project-owned thread', async () => {
   const access = createThreadAccess({
     workspace,
     codex: {
@@ -54,7 +54,7 @@ test('rejects a root access for a project-owned thread', async () => {
   assert.deepEqual(result, { kind: 'not_found' })
 })
 
-test('returns start-required without a ready client', async () => {
+void test('returns start-required without a ready client', async () => {
   const access = createThreadAccess({
     workspace,
     codex: {

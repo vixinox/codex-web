@@ -36,7 +36,7 @@ export function ConfigurationSection({ runtime }: { runtime: CodexRuntimeControl
   const displayError = runtimeStarted ? error : 'Start Codex to view and edit configuration.'
 
   React.useEffect(() => {
-    if (!runtimeStarted) return
+    if (!runtimeStarted) return undefined
     const controller = new AbortController()
     void ownerSettings.configuration
       .read(controller.signal)

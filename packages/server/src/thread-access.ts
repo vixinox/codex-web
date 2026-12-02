@@ -33,7 +33,12 @@ export type ThreadAccessResult =
   | { kind: 'invalid_projection' }
 
 export type ThreadAccessDependencies = {
-  workspace: Pick<WorkspaceService, 'getProject' | 'listProjectLocations' | 'getUserRoot'>
+  workspace: Pick<WorkspaceService, 'listProjectLocations' | 'getUserRoot'> & {
+    getProject(
+      userId: string,
+      projectId: string,
+    ): Promise<Awaited<ReturnType<WorkspaceService['getProject']>> | undefined>
+  }
   codex: {
     getReady: (userId: string) => Promise<ThreadClient>
   }
@@ -42,8 +47,9 @@ export type ThreadAccessDependencies = {
 function threadCwd(value: unknown) {
   return value !== null &&
     typeof value === 'object' &&
-    typeof (value as { cwd?: unknown }).cwd === 'string'
-    ? (value as { cwd: string }).cwd
+    'cwd' in value &&
+    typeof value.cwd === 'string'
+    ? value.cwd
     : null
 }
 
@@ -70,16 +76,18 @@ export function createThreadAccess(dependencies: ThreadAccessDependencies) {
           request.userId,
         )) as ProjectLocation[]
         const shouldRead = request.mode === 'read' || request.projectId === undefined
-        const rawThread = shouldRead
-          ? (
-              (await client.request(
-                'thread/read',
-                { threadId: request.threadId, includeTurns: request.includeTurns ?? false },
-                request.signal,
-                request.onReadResponse,
-              )) as { thread?: unknown }
-            ).thread
+        const readResult = shouldRead
+          ? await client.request(
+              'thread/read',
+              { threadId: request.threadId, includeTurns: request.includeTurns ?? false },
+              request.signal,
+              request.onReadResponse,
+            )
           : undefined
+        const rawThread =
+          readResult && typeof readResult === 'object' && 'thread' in readResult
+            ? readResult.thread
+            : undefined
         const actualProjectId = shouldRead
           ? projectIdForThread(rawThread, createProjectPathIndex(projects))
           : (request.projectId ?? null)

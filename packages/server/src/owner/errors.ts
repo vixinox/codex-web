@@ -110,7 +110,10 @@ const SAFE_ERROR_MESSAGES: Partial<Record<OwnerPublicErrorCode, string>> = {
 
 export function mapOwnerErrorCode(code: string): OwnerPublicErrorCode {
   if (isOwnerPublicErrorCode(code)) return code
-  return LEGACY_OWNER_ERROR_CODES[code as LegacyOwnerErrorCode] ?? 'owner.internal.unavailable'
+  return (
+    Object.entries(LEGACY_OWNER_ERROR_CODES).find(([key]) => key === code)?.[1] ??
+    'owner.internal.unavailable'
+  )
 }
 
 export class OwnerMethodError extends DiagnosticError {

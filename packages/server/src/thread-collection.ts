@@ -1,4 +1,4 @@
-import type { WorkspaceService } from './workspace.js'
+import type { ThreadAccessDependencies } from './thread-access.js'
 import { createProjectPathIndex, projectIdForThread, toThreadSummary } from './thread-contract.js'
 import { pathIsWithin, type ThreadClient } from './thread-ownership.js'
 
@@ -17,7 +17,7 @@ export type ThreadCollectionResult =
   | { kind: 'codex_unavailable'; error: unknown }
 
 export type ThreadCollectionDependencies = {
-  workspace: Pick<WorkspaceService, 'getProject' | 'listProjectLocations' | 'getUserRoot'>
+  workspace: ThreadAccessDependencies['workspace']
   codex: { getReady: (userId: string) => Promise<ThreadClient> }
 }
 
@@ -41,14 +41,13 @@ export function createThreadCollection(dependencies: ThreadCollectionDependencie
           }),
           dependencies.workspace.listProjectLocations(request.userId),
         ])
-        const response = result as { data?: unknown; nextCursor?: unknown }
+        const response = isRecord(result) ? result : {}
         const projectPaths = createProjectPathIndex(projects)
         const userRoot = dependencies.workspace.getUserRoot(request.userId)
         const data = Array.isArray(response.data)
           ? response.data.flatMap((thread) => {
               const projectId = projectIdForThread(thread, projectPaths)
-              const cwd =
-                thread && typeof thread === 'object' ? (thread as { cwd?: unknown }).cwd : undefined
+              const cwd = isRecord(thread) ? thread.cwd : undefined
               const allowed = request.projectId
                 ? projectId === request.projectId
                 : pathIsWithin(cwd, userRoot) && (request.archived || projectId === null)
@@ -67,4 +66,8 @@ export function createThreadCollection(dependencies: ThreadCollectionDependencie
       }
     },
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

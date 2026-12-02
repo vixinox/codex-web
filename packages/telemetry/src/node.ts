@@ -29,7 +29,7 @@ export function createPinoLogger(
 }
 
 function writePino(pino: PinoLike, record: LogRecord) {
-  const child = pino.child(record.fields as Record<string, unknown>)
+  const child = pino.child(record.fields)
   const fields: Record<string, unknown> = { timestamp: record.timestamp }
   if (record.error) fields.err = record.error
   child[record.level](fields, record.event)
@@ -38,7 +38,7 @@ function writePino(pino: PinoLike, record: LogRecord) {
 export function createNodeLogger(
   options: { level?: LogLevel; fields?: LogFields; isTTY?: boolean } = {},
 ): Logger {
-  const isTTY = options.isTTY ?? Boolean(process.stdout.isTTY)
+  const isTTY = options.isTTY ?? process.stdout.isTTY
   return createLogger({
     level: options.level ?? parseLogLevel(process.env.LOG_LEVEL),
     fields: options.fields,

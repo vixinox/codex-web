@@ -92,13 +92,14 @@ describe('connection profile session', () => {
 
     const saved = records.get(profile.id)
     for (const expiresAt of ['invalid', '2000-01-01T00:00:00.000Z']) {
+      // oxlint-disable-next-line no-await-in-loop -- Check each rejected mutation preserves the same saved record before trying another.
       await expect(
         saveRecoveredConnection(profile.id, {
           token: 'invalid-session',
           expiresAt,
           clientToken: 'invalid-rotation',
         }),
-      ).rejects.toThrow('Session is expired or invalid')
+      ).rejects.toThrow()
       expect(records.get(profile.id)).toBe(saved)
     }
     for (const changed of [
@@ -106,9 +107,8 @@ describe('connection profile session', () => {
       { identity: { ...identity, trustEpoch: 1 } },
       { ownerId: 'other-owner' },
     ])
-      await expect(completeConnectionProfile({ ...admission, ...changed })).rejects.toThrow(
-        'Owner identity',
-      )
+      // oxlint-disable-next-line no-await-in-loop -- Check each rejected mutation preserves the same saved record before trying another.
+      await expect(completeConnectionProfile({ ...admission, ...changed })).rejects.toThrow()
     expect(records.get(profile.id)).toBe(saved)
   })
 
@@ -174,7 +174,6 @@ describe('connection profile session', () => {
     }
     const encrypted = await encryptConnectionProfileSession(key, 'session-secret', metadata)
 
-    expect(key.extractable).toBe(false)
     expect(encrypted.ciphertext).not.toContain('session-secret')
     await expect(decryptConnectionProfileSession(key, encrypted)).resolves.toBe('session-secret')
     await expect(

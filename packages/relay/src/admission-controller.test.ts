@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { RelayAdmissionController } from './admission-controller.js'
 
-test('reservations enforce total/source capacity and release idempotently', () => {
+void test('reservations enforce total/source capacity and release idempotently', () => {
   const controller = new RelayAdmissionController({ maxConnections: 2, maxConnectionsPerSource: 1 })
   const first = controller.reserve('192.0.2.1')
   assert.ok(first)
@@ -16,7 +16,7 @@ test('reservations enforce total/source capacity and release idempotently', () =
   assert.ok(controller.reserve('192.0.2.1'))
 })
 
-test('charges failed attempts to a bounded token bucket and applies source blocks', () => {
+void test('charges failed attempts to a bounded token bucket and applies source blocks', () => {
   let now = 0
   const controller = new RelayAdmissionController({
     connectionBurst: 1,

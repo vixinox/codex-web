@@ -12,6 +12,23 @@ export type SourceEventId = Brand<string, 'SourceEventId'>
 export type DeliveryEventId = Brand<string, 'DeliveryEventId'>
 export type RuntimeRequestId = Brand<string | number, 'RuntimeRequestId'>
 
+// Branding changes only the static identity. Wire validation belongs to the caller.
+function brandId<T extends string | number, Name extends string>(value: T): Brand<T, Name> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Nominal IDs add no runtime structure to a validated primitive.
+  return value as Brand<T, Name>
+}
+export const toConversationId = (value: string): ConversationId => brandId(value)
+export const toTurnId = (value: string): TurnId => brandId(value)
+export const toMessageId = (value: string): MessageId => brandId(value)
+export const toMessagePartId = (value: string): MessagePartId => brandId(value)
+export const toActivityId = (value: string): ActivityId => brandId(value)
+export const toInteractionId = (value: string): InteractionId => brandId(value)
+export const toAgentId = (value: string): AgentId => brandId(value)
+export const toSourceId = (value: string): SourceId => brandId(value)
+export const toSourceEventId = (value: string): SourceEventId => brandId(value)
+export const toDeliveryEventId = (value: string): DeliveryEventId => brandId(value)
+export const toRuntimeRequestId = (value: string | number): RuntimeRequestId => brandId(value)
+
 export type EventIdentity = {
   sourceId: SourceId
   sourceEventId: SourceEventId

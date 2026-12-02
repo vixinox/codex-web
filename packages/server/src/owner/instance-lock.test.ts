@@ -6,7 +6,7 @@ import test from 'node:test'
 
 import { acquireOwnerInstanceLock, OwnerInstanceAlreadyRunningError } from './instance-lock.js'
 
-test('Owner instance lock prevents a second writer and releases for the next process', async () => {
+void test('Owner instance lock prevents a second writer and releases for the next process', async () => {
   const dataRoot = await mkdtemp(join(tmpdir(), 'owner-instance-lock-'))
   try {
     const first = await acquireOwnerInstanceLock(dataRoot)
@@ -19,7 +19,7 @@ test('Owner instance lock prevents a second writer and releases for the next pro
   }
 })
 
-test('Owner instance lock can recover a lock left by a dead process', async () => {
+void test('Owner instance lock can recover a lock left by a dead process', async () => {
   const dataRoot = await mkdtemp(join(tmpdir(), 'owner-instance-lock-stale-'))
   try {
     const lockPath = join(dataRoot, 'owner-instance.lock')

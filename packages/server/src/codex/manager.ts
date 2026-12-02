@@ -389,16 +389,17 @@ export class CodexManager implements CodexOwnerPort {
           this.activeClients.set(userId, client)
           client.onEvent((message) => {
             if (this.activeClients.get(userId) !== client) return
-            const params = message.params as
-              | { threadId?: string; status?: { type?: string } }
-              | undefined
+            const params = isRecord(message.params) ? message.params : undefined
             if (
               message.method === 'thread/closed' ||
               message.method === 'thread/archived' ||
               message.method === 'thread/deleted' ||
-              (message.method === 'thread/status/changed' && params?.status?.type === 'notLoaded')
+              (message.method === 'thread/status/changed' &&
+                isRecord(params?.status) &&
+                params.status.type === 'notLoaded')
             ) {
-              if (params?.threadId) this.loadedThreads.invalidate(client, params.threadId)
+              if (typeof params?.threadId === 'string')
+                this.loadedThreads.invalidate(client, params.threadId)
             }
           })
           client.onClose(() => {
@@ -439,4 +440,8 @@ export class CodexManager implements CodexOwnerPort {
       this.startProcess(userId, projectId, credentialId),
     )
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

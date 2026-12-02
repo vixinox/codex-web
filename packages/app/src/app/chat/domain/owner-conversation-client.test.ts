@@ -1,9 +1,9 @@
-import type { ConversationId } from '@codex-web/conversation'
+import { toConversationId } from '@codex-web/conversation'
 import type { StreamHandlers, StreamRequest } from '@/lib/owner-ws/owner-runtime'
 import { describe, expect, it, vi } from 'vitest'
 import { createOwnerConversationClient } from './owner-conversation-client'
 
-const conversationId = 'thread-1' as ConversationId
+const conversationId = toConversationId('thread-1')
 const createdAt = '2026-01-01T00:00:00.000Z'
 
 function readResult(epoch: string, sequence: number, id = conversationId) {

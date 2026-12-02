@@ -32,9 +32,13 @@ function detectionSample(text: string) {
 function hasEditorLanguage(raw: string | undefined) {
   if (!raw) return false
   try {
-    const value = JSON.parse(raw) as { version?: unknown; mode?: unknown }
+    const value: unknown = JSON.parse(raw)
     return (
+      value !== null &&
+      typeof value === 'object' &&
+      'version' in value &&
       value.version === 1 &&
+      'mode' in value &&
       typeof value.mode === 'string' &&
       value.mode.length > 0 &&
       value.mode.toLowerCase() !== 'plaintext'

@@ -1,5 +1,4 @@
 import type { ComposerPreferences } from '@/app/chat/composer/state/composer-store'
-import type { ChatEffort, ChatModel } from '@/app/chat/model/composer-types'
 
 export type ChatSelection = ComposerPreferences
 
@@ -22,7 +21,8 @@ function readSelection(key: string): ChatSelection {
   try {
     const raw = localStorage.getItem(key)
     if (!raw) return { ...DEFAULT_SELECTION }
-    const value = JSON.parse(raw) as Record<string, unknown>
+    const valueRaw: unknown = JSON.parse(raw)
+    const value = isRecord(valueRaw) ? valueRaw : {}
     if (
       typeof value.model !== 'string' ||
       !value.model ||
@@ -31,8 +31,8 @@ function readSelection(key: string): ChatSelection {
     )
       return { ...DEFAULT_SELECTION }
     return {
-      model: value.model as ChatModel,
-      effort: value.effort as ChatEffort,
+      model: value.model,
+      effort: value.effort,
       collaborationMode: value.collaborationMode === 'plan' ? 'plan' : 'default',
     }
   } catch {
@@ -67,4 +67,8 @@ export function writeThreadSelection(
   projectId?: string | null,
 ) {
   writeSelection(selectionKey(userId, `thread:${threadId}`, projectId), selection)
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

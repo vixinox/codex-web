@@ -11,11 +11,15 @@ export type ProductEvent =
 export function trackProductEvent(event: ProductEvent) {
   try {
     const stored = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? '{}')
-    const counts = stored && typeof stored === 'object' ? (stored as Record<string, unknown>) : {}
+    const counts = stored && typeof stored === 'object' ? (isRecord(stored) ? stored : {}) : {}
     const current = typeof counts[event] === 'number' ? counts[event] : 0
     counts[event] = current + 1
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(counts))
   } catch {
     // Metrics are best effort and must never affect the product flow.
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

@@ -1,17 +1,19 @@
 import type { CodexOwnerClient } from './owner-port.js'
 
+type ResumeClient = Pick<CodexOwnerClient, 'request'>
+
 type ThreadLoad = { loaded: boolean; pending?: Promise<void> }
 
 /** Manager-owned load state is scoped to one connection, including in-flight resumes. */
 export class ThreadLoading {
-  private readonly clients = new WeakMap<CodexOwnerClient, Map<string, ThreadLoad>>()
+  private readonly clients = new WeakMap<ResumeClient, Map<string, ThreadLoad>>()
   private readonly resumeTimeoutMs: number
 
   constructor(resumeTimeoutMs = 30_000) {
     this.resumeTimeoutMs = resumeTimeoutMs
   }
 
-  private threads(client: CodexOwnerClient) {
+  private threads(client: ResumeClient) {
     let threads = this.clients.get(client)
     if (!threads) {
       threads = new Map()
@@ -20,19 +22,19 @@ export class ThreadLoading {
     return threads
   }
 
-  mark(client: CodexOwnerClient, threadId: string) {
+  mark(client: ResumeClient, threadId: string) {
     this.threads(client).set(threadId, { loaded: true })
   }
 
-  invalidate(client: CodexOwnerClient, threadId: string) {
+  invalidate(client: ResumeClient, threadId: string) {
     this.clients.get(client)?.delete(threadId)
   }
 
-  clear(client: CodexOwnerClient) {
+  clear(client: ResumeClient) {
     this.clients.delete(client)
   }
 
-  async ensure(client: CodexOwnerClient, threadId: string, signal?: AbortSignal) {
+  async ensure(client: ResumeClient, threadId: string, signal?: AbortSignal) {
     signal?.throwIfAborted()
     const threads = this.threads(client)
     let entry = threads.get(threadId)

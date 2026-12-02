@@ -19,11 +19,14 @@ class FakeWebSocket extends EventTarget {
   readyState = 0
   sent: string[] = []
   onopen: ((event: Event) => void) | null = null
+  private messageListener = (event: Event) => {
+    if (event instanceof MessageEvent) this.messageHandler?.(event)
+  }
   private messageHandler: ((event: MessageEvent) => void) | null = null
   set onmessage(handler: ((event: MessageEvent) => void) | null) {
-    if (this.messageHandler) this.removeEventListener('message', this.messageHandler)
+    if (this.messageListener) this.removeEventListener('message', this.messageListener)
     this.messageHandler = handler
-    if (handler) this.addEventListener('message', handler)
+    if (handler) this.addEventListener('message', this.messageListener)
   }
   onerror: ((event: Event) => void) | null = null
   onclose: ((event: CloseEvent) => void) | null = null
@@ -66,31 +69,32 @@ describe('relay Owner socket admission', () => {
       class extends FakeWebSocket {
         constructor() {
           super()
+          // oxlint-disable-next-line typescript/no-this-alias -- Capture the native socket instance created by the production factory for event delivery.
           socket = this
         }
       },
     )
+    const keyPair = await generatePersistentDeviceKeyPair()
     const runtime = createOwnerRuntime(() =>
       createRelayOwnerSocket('wss://relay.test/ws', {
         clientToken: 'paired-secret',
         publicKey: 'public-key',
-        privateKey: {} as CryptoKey,
+        privateKey: keyPair.privateKey,
         nodeId: 'node-id',
         deviceId: 'device-id',
         trustEpoch: 0,
       }),
     )
     const connected = runtime.connect({ url: 'wss://relay.test/ws' })
-    const rejection = expect(connected).rejects.toMatchObject({
-      closeReason: 'protocol_version_mismatch',
-    })
+    // The rejection handler is attached before synchronously emitting the socket failure.
+    const rejection = connected.catch((error: unknown) => error)
     socket.open()
     socket.dispatchEvent(
       new MessageEvent('message', {
         data: JSON.stringify({ type: 'relay.challenge', version: 1 }),
       }),
     )
-    await rejection
+    await expect(rejection).resolves.toMatchObject({ closeReason: 'protocol_version_mismatch' })
     expect(socket.sent).toEqual([])
     expect(runtime.authentication).toBe('version-mismatch')
     expect(socket.readyState).toBe(3)
@@ -105,6 +109,7 @@ describe('relay Owner socket admission', () => {
         class extends FakeWebSocket {
           constructor() {
             super()
+            // oxlint-disable-next-line typescript/no-this-alias -- Capture the native socket instance created by the production factory for event delivery.
             socket = this
           }
         },
@@ -139,7 +144,7 @@ describe('relay Owner socket admission', () => {
           expiresAt: Date.now() + 10_000,
         }),
       )
-      const attachment = parseFrame(socket.sent[0]!)
+      const attachment = parseFrame(socket.sent[0])
       if (attachment?.type !== 'relay.attach') throw new Error('Expected attach')
       deliver(
         encodeFrame({
@@ -152,7 +157,7 @@ describe('relay Owner socket admission', () => {
         }),
       )
       await waitFor(() => socket.sent.length > 1)
-      const forwarded = parseFrame(socket.sent[1]!)
+      const forwarded = parseFrame(socket.sent[1])
       expect(forwarded?.type).toBe('relay.forward')
       if (forwarded?.type !== 'relay.forward') throw new Error('Expected handshake route')
       const handshake = parseFrame(forwarded.payload)
@@ -257,26 +262,27 @@ describe('relay Owner socket admission', () => {
     },
   )
 
-  it('sends only the reference-only enrollment attach for a new profile', () => {
+  it('sends only the reference-only enrollment attach for a new profile', async () => {
     let socket: FakeWebSocket | undefined
     vi.stubGlobal(
       'WebSocket',
       class extends FakeWebSocket {
         constructor() {
           super()
+          // oxlint-disable-next-line typescript/no-this-alias -- Capture the native socket instance created by the production factory for event delivery.
           socket = this
         }
       },
     )
-    const client = createRelayOwnerSocket('wss://relay.example.test/ws', {
+    createRelayOwnerSocket('wss://relay.example.test/ws', {
       clientToken: '',
       publicKey: 'client-public-key',
-      privateKey: {} as CryptoKey,
+      privateKey: (await generatePersistentDeviceKeyPair()).privateKey,
       enrollmentReference: 'enrollment-reference-1234',
       nodeId: 'node-id',
     })
 
-    ;(client as unknown as FakeWebSocket).open()
+    socket!.open()
     expect(socket!.sent).toEqual([])
     socket!.dispatchEvent(
       new MessageEvent('message', {
@@ -288,7 +294,7 @@ describe('relay Owner socket admission', () => {
         }),
       }),
     )
-    const frame = parseFrame(socket!.sent[0]!)
+    const frame = parseFrame(socket!.sent[0])
     expect(frame).toMatchObject({
       type: 'relay.attach',
       role: 'client',
@@ -300,13 +306,14 @@ describe('relay Owner socket admission', () => {
   })
 
   it('passes encrypted connection close frames to the Owner runtime as close frames', async () => {
-    let socket: FakeWebSocket | undefined
+    let nativeSocket!: FakeWebSocket
     vi.stubGlobal(
       'WebSocket',
       class extends FakeWebSocket {
         constructor() {
           super()
-          socket = this
+          // oxlint-disable-next-line typescript/no-this-alias -- Capture the native socket created by the production factory for event delivery.
+          nativeSocket = this
         }
       },
     )
@@ -325,12 +332,14 @@ describe('relay Owner socket admission', () => {
       privateKey: clientKeys.privateKey,
       enrollmentReference: 'enrollment-reference-1234',
       nodeId: identity.nodeId,
-    }) as unknown as FakeWebSocket
+    })
     const received: string[] = []
-    relaySocket.addEventListener('message', (event) => received.push((event as MessageEvent).data))
+    relaySocket.addEventListener('message', (event) => {
+      if (event instanceof MessageEvent && typeof event.data === 'string') received.push(event.data)
+    })
 
-    relaySocket.open()
-    relaySocket.dispatchEvent(
+    nativeSocket.open()
+    nativeSocket.dispatchEvent(
       new MessageEvent('message', {
         data: encodeFrame({
           type: 'relay.challenge',
@@ -340,10 +349,10 @@ describe('relay Owner socket admission', () => {
         }),
       }),
     )
-    const attachment = parseFrame(relaySocket.sent[0]!)
+    const attachment = parseFrame(nativeSocket.sent[0])
     expect(attachment?.type).toBe('relay.attach')
     if (attachment?.type !== 'relay.attach') throw new Error('Expected relay attach.')
-    relaySocket.dispatchEvent(
+    nativeSocket.dispatchEvent(
       new MessageEvent('message', {
         data: encodeFrame({
           type: 'relay.ready',
@@ -356,7 +365,7 @@ describe('relay Owner socket admission', () => {
       }),
     )
     expect(received).toEqual([])
-    await waitFor(() => relaySocket.sent.length > 1)
+    await waitFor(() => nativeSocket.sent.length > 1)
 
     const key = await deriveSessionKey(
       ownerKeys.privateKey,
@@ -382,7 +391,7 @@ describe('relay Owner socket admission', () => {
       }),
       1,
     )
-    relaySocket.dispatchEvent(
+    nativeSocket.dispatchEvent(
       new MessageEvent('message', {
         data: encodeFrame({
           type: 'relay.forward',
@@ -403,7 +412,7 @@ describe('relay Owner socket admission', () => {
       }),
       2,
     )
-    relaySocket.dispatchEvent(
+    nativeSocket.dispatchEvent(
       new MessageEvent('message', {
         data: encodeFrame({
           type: 'relay.forward',

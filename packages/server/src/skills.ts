@@ -60,7 +60,7 @@ function toNativeSkill(value: unknown): NativeSkill | null {
     !name ||
     !skillPath ||
     !path.isAbsolute(skillPath) ||
-    !['user', 'repo', 'system', 'admin'].includes(String(scope))
+    (scope !== 'user' && scope !== 'repo' && scope !== 'system' && scope !== 'admin')
   )
     return null
   const interfaceValue = isRecord(value.interface)
@@ -79,7 +79,7 @@ function toNativeSkill(value: unknown): NativeSkill | null {
     name,
     description,
     path: skillPath,
-    scope: scope as NativeSkill['scope'],
+    scope: scope,
     enabled,
     interface: interfaceValue,
     shortDescription:

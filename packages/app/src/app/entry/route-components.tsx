@@ -40,9 +40,9 @@ export function RootRoute() {
 
 export function CandidateRoute() {
   const location = useLocation()
-  const routeState = location.state as {
-    connectionProfileId?: unknown
-  } | null
+  const rawState: unknown = location.state
+  const routeState =
+    rawState && typeof rawState === 'object' && 'connectionProfileId' in rawState ? rawState : null
   const local = ownerTargetKind(window.location.origin) === 'local'
   const profileId = local
     ? undefined

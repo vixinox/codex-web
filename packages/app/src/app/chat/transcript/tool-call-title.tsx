@@ -19,10 +19,10 @@ export function ToolCallTitle({
   const ref = React.useRef<HTMLSpanElement>(null)
   React.useLayoutEffect(() => {
     const root = ref.current
-    if (!root || !animation || animation.seen.has(id)) return
+    if (!root || !animation || animation.seen.has(id)) return undefined
     if (!animation.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       animation.seen.add(id)
-      return
+      return undefined
     }
     root.classList.add('tool-call-title-pending')
     // Collapsible panels may keep hidden children mounted. Animate only when shown.

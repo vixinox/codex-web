@@ -69,6 +69,7 @@ class SkillNode extends TextNode {
   constructor(skill: ComposerSkill, key?: NodeKey) {
     super(`$${skill.name}`, key)
     this.__skill = skill
+    // oxlint-disable-next-line no-underscore-dangle -- Lexical TextNode stores its token mode in the inherited __mode field.
     this.__mode = 1
   }
   exportJSON(): SerializedSkill {

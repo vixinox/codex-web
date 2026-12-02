@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import { createServerLogger } from './logger.js'
 
-test('server logger rejects invalid LOG_LEVEL without exposing the configured value', () => {
+void test('server logger rejects invalid LOG_LEVEL without exposing the configured value', () => {
   const previous = process.env.LOG_LEVEL
   process.env.LOG_LEVEL = 'secret-token-value'
   try {
@@ -22,7 +22,7 @@ test('server logger rejects invalid LOG_LEVEL without exposing the configured va
   }
 })
 
-test('server logger defaults to info when LOG_LEVEL is absent', () => {
+void test('server logger defaults to info when LOG_LEVEL is absent', () => {
   const previous = process.env.LOG_LEVEL
   delete process.env.LOG_LEVEL
   try {

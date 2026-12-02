@@ -31,7 +31,7 @@ export function createWorkspaceService(
     async createOwner(ownerId: string) {
       await db.insert(owner).values({ id: ownerId, runtimeInitializedAt: new Date() })
     },
-    async getOnlyOwnerId() {
+    async getOnlyOwnerId(): Promise<string | null> {
       const [existing] = await db.select({ id: owner.id }).from(owner).limit(1)
       return existing?.id ?? null
     },
@@ -55,7 +55,10 @@ export function createWorkspaceService(
         .from(project)
         .where(eq(project.ownerId, userId))
     },
-    async getProject(userId: string, projectId: string) {
+    async getProject(
+      userId: string,
+      projectId: string,
+    ): Promise<{ id: string; path: string; name: string } | undefined> {
       const [record] = await db
         .select({ id: project.id, path: project.path, name: project.name })
         .from(project)
@@ -78,7 +81,10 @@ export function createWorkspaceService(
         // A deleted Project intentionally leaves its directory behind. Reuse it
         // when the logical Project is recreated, while still rejecting paths
         // outside the user's controlled root through the constructed path.
-        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+        if (
+          (error && typeof error === 'object' && 'code' in error ? error.code : undefined) ===
+          'EEXIST'
+        ) {
           const existingPath = path.resolve(projectPath)
           if (path.dirname(existingPath) !== path.resolve(root))
             throw new Error('Invalid project path', { cause: error })

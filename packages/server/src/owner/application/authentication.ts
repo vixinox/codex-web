@@ -56,7 +56,7 @@ export function createAuthenticationOperations(dependencies: Dependencies) {
       if (typeof input.challengeId !== 'string' || !isRecord(input.response))
         throw new OwnerMethodError('INVALID_PARAMS')
       try {
-        const result = await authDomain.register(input.challengeId, input.response as never, {
+        const result = await authDomain.register(input.challengeId, input.response, {
           ...authBinding(context),
           origin: options.appOrigin!,
           rpId: options.rpId!,
@@ -97,7 +97,7 @@ export function createAuthenticationOperations(dependencies: Dependencies) {
       try {
         const session = await authDomain.authenticate(
           input.challengeId,
-          input.response as never,
+          input.response,
           {
             ...authBinding(context),
             origin: options.appOrigin!,

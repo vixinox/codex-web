@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { isConversationChange } from './conversation.js'
 
-test('validates explicit MCP activity details and rejects arbitrary runtime objects', () => {
+void test('validates explicit MCP activity details and rejects arbitrary runtime objects', () => {
   const activity = {
     id: 'call',
     turnId: 'turn',

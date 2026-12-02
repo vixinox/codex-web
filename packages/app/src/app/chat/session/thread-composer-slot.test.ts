@@ -3,7 +3,17 @@ import { describe, expect, it } from 'vitest'
 import type { ComposerViewModel } from '@/app/chat/model/composer-types'
 import { buildThreadComposerSlot } from './presentation/thread-composer-slot'
 
-const composer = (error: string | null = null) => ({ error }) as ComposerViewModel
+const composer = (error: string | null = null): ComposerViewModel => ({
+  error,
+  draft: '',
+  model: 'synthetic',
+  effort: 'medium',
+  collaborationMode: 'default',
+  submitting: false,
+  working: false,
+  skills: { status: 'ready', items: [] },
+  selectedSkills: [],
+})
 
 const plan = {
   steps: [],

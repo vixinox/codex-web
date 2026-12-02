@@ -1,7 +1,8 @@
+import { WSContext } from 'hono/ws'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { RelayRouter } from './relay-router.js'
-import { createRelayApp } from './app.js'
+import { createRelayApp, type RelayUpgrade } from './app.js'
 import { RelayAdmissionController } from './admission-controller.js'
 import { RELAY_PROTOCOL_VERSION } from '@codex-web/protocol/relay'
 
@@ -9,15 +10,15 @@ function createApp() {
   return createRelayApp(
     new RelayRouter({}),
     {
-      upgradeWebSocket: (() => async () => new Response()) as never,
-      websocket: {} as never,
+      upgradeWebSocket: () => async () => new Response(),
+      websocket: {},
     },
     undefined,
     { admission: new RelayAdmissionController() },
   )
 }
 
-test('health exposes only protocol version and active connection count', async () => {
+void test('health exposes only protocol version and active connection count', async () => {
   const { app } = createApp()
   const response = await app.request('/healthz')
   assert.equal(response.status, 200)
@@ -28,26 +29,24 @@ test('health exposes only protocol version and active connection count', async (
   })
 })
 
-test('websocket upgrade fails closed when Bun request peer information is unavailable', async () => {
+void test('websocket upgrade fails closed when Bun request peer information is unavailable', async () => {
   const { app, admission } = createApp()
   const response = await app.request('/ws')
   assert.equal(response.status, 403)
   assert.equal(admission.totalConnections, 0)
 })
 
-test('reserves source capacity before upgrade, sends challenge on open, and releases after close', async () => {
+void test('reserves source capacity before upgrade, sends challenge on open, and releases after close', async () => {
   let events: import('hono/ws').WSEvents | undefined
   const admission = new RelayAdmissionController({ maxConnections: 1 })
   const { app } = createRelayApp(
     new RelayRouter({}),
     {
-      upgradeWebSocket: ((factory: (context: never) => unknown) => {
-        return (async (context: never) => {
-          events = factory(context) as import('hono/ws').WSEvents
-          return new Response('upgraded')
-        }) as never
-      }) as never,
-      websocket: {} as never,
+      upgradeWebSocket: (factory) => async (context) => {
+        events = factory(context)
+        return new Response('upgraded')
+      },
+      websocket: {},
     },
     undefined,
     { admission },
@@ -58,26 +57,30 @@ test('reserves source capacity before upgrade, sends challenge on open, and rele
   assert.equal(response.status, 200)
   assert.equal(admission.totalConnections, 1)
   const sent: string[] = []
-  const ws = { send: (value: string) => sent.push(value), close: () => undefined, raw: {} }
-  events!.onOpen?.(new Event('open'), ws as never)
+  const ws = new WSContext({
+    send: (value) => {
+      if (typeof value !== 'string') throw new Error('Expected text')
+      sent.push(value)
+    },
+    close: () => undefined,
+    readyState: 1,
+  })
+  events!.onOpen?.(new Event('open'), ws)
   assert.match(sent[0] ?? '', /"type":"relay.challenge"/u)
-  events!.onClose?.(new CloseEvent('close'), ws as never)
+  events!.onClose?.(new CloseEvent('close'), ws)
   assert.equal(admission.totalConnections, 0)
 })
 
-function appWithUpgrade(
-  admission: RelayAdmissionController,
-  upgrade: (factory: (context: never) => unknown) => unknown,
-) {
+function appWithUpgrade(admission: RelayAdmissionController, upgrade: RelayUpgrade) {
   return createRelayApp(
     new RelayRouter({}),
-    { upgradeWebSocket: upgrade as never, websocket: {} as never },
+    { upgradeWebSocket: upgrade, websocket: {} },
     undefined,
     { admission },
   )
 }
 
-test('source blocks, source rate, and capacity retain separate safe HTTP statuses', async () => {
+void test('source blocks, source rate, and capacity retain separate safe HTTP statuses', async () => {
   const admission = new RelayAdmissionController({
     connectionBurst: 1,
     maxConnections: 1,
@@ -92,7 +95,7 @@ test('source blocks, source rate, and capacity retain separate safe HTTP statuse
   assert.equal((await app.fetch(request(), peer('192.0.2.3'))).status, 503)
 })
 
-test('failed upgrade releases its reservation immediately', async () => {
+void test('failed upgrade releases its reservation immediately', async () => {
   const admission = new RelayAdmissionController({})
   const { app } = appWithUpgrade(admission, () => async () => {
     throw new Error('synthetic upgrade failure')
@@ -105,30 +108,32 @@ test('failed upgrade releases its reservation immediately', async () => {
   assert.equal(admission.pendingConnections, 0)
 })
 
-test('version rejection fences and releases a pending socket before native close callback', async () => {
+void test('version rejection fences and releases a pending socket before native close callback', async () => {
   const admission = new RelayAdmissionController({})
   let events: import('hono/ws').WSEvents | undefined
-  const { app } = appWithUpgrade(admission, (factory) => async (c: never) => {
-    events = factory(c) as import('hono/ws').WSEvents
+  const { app } = appWithUpgrade(admission, (factory) => async (c) => {
+    events = factory(c)
     return new Response('upgraded')
   })
   await app.fetch(new Request('http://relay.test/ws'), {
     requestIP: () => ({ address: '192.0.2.1' }),
   })
   const closed: Array<[number, string]> = []
-  const ws = {
+  const ws = new WSContext({
     send: () => undefined,
-    close: (code: number, reason: string) => closed.push([code, reason]),
-    raw: {},
-  }
-  events!.onOpen?.(new Event('open'), ws as never)
+    close: (code = 1000, reason = '') => {
+      closed.push([code, reason])
+    },
+    readyState: 1,
+  })
+  events!.onOpen?.(new Event('open'), ws)
   assert.equal(admission.pendingConnections, 1)
-  await events!.onMessage?.(
-    { data: JSON.stringify({ type: 'relay.attach', version: 1 }) } as MessageEvent,
-    ws as never,
+  events!.onMessage?.(
+    new MessageEvent('message', { data: JSON.stringify({ type: 'relay.attach', version: 1 }) }),
+    ws,
   )
   assert.deepEqual(closed, [[1002, 'protocol_version_mismatch']])
   assert.equal(admission.totalConnections, 0)
-  events!.onClose?.(new CloseEvent('close'), ws as never)
+  events!.onClose?.(new CloseEvent('close'), ws)
   assert.equal(admission.totalConnections, 0)
 })

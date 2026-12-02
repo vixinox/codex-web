@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { findWindowsShell } from './shell.js'
 
-test('Windows shell discovery skips the WindowsApps PowerShell alias', async () => {
+void test('Windows shell discovery skips the WindowsApps PowerShell alias', async () => {
   const shell = await findWindowsShell(
     async (name) =>
       name === 'pwsh.exe'
@@ -17,7 +17,7 @@ test('Windows shell discovery skips the WindowsApps PowerShell alias', async () 
   assert.deepEqual(shell, ['C:\\Program Files\\PowerShell\\7\\pwsh.exe', '-NoLogo'])
 })
 
-test('Windows shell discovery preserves PowerShell executables bundled outside its app alias', async () => {
+void test('Windows shell discovery preserves PowerShell executables bundled outside its app alias', async () => {
   const executable =
     'C:\\Program Files\\WindowsApps\\OpenAI.CodexRuntime\\dependencies\\native\\powershell\\pwsh.exe'
   const shell = await findWindowsShell(
@@ -28,7 +28,7 @@ test('Windows shell discovery preserves PowerShell executables bundled outside i
   assert.deepEqual(shell, [executable, '-NoLogo'])
 })
 
-test('Windows shell discovery ignores aliases reached through canonical paths', async () => {
+void test('Windows shell discovery ignores aliases reached through canonical paths', async () => {
   const alias = 'C:\\Tools\\pwsh.exe'
   const systemPowerShell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
   const shell = await findWindowsShell(
@@ -40,7 +40,7 @@ test('Windows shell discovery ignores aliases reached through canonical paths', 
   assert.deepEqual(shell, [systemPowerShell, '-NoLogo'])
 })
 
-test('Windows shell discovery continues past inaccessible candidates and preserves PATH order', async () => {
+void test('Windows shell discovery continues past inaccessible candidates and preserves PATH order', async () => {
   const shell = await findWindowsShell(
     async () => ['C:\\missing\\pwsh.exe', 'C:\\portable\\pwsh.exe', 'C:\\other\\pwsh.exe'],
     async (candidate) => (candidate.includes('missing') ? undefined : candidate),
@@ -50,7 +50,7 @@ test('Windows shell discovery continues past inaccessible candidates and preserv
   assert.deepEqual(shell, ['C:\\portable\\pwsh.exe', '-NoLogo'])
 })
 
-test('Windows shell discovery uses the fixed system fallback if PATH lookup fails', async () => {
+void test('Windows shell discovery uses the fixed system fallback if PATH lookup fails', async () => {
   const systemPowerShell = 'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
   const shell = await findWindowsShell(
     async () => {

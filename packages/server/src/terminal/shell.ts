@@ -31,17 +31,20 @@ export async function findWindowsShell(
   for (const name of ['pwsh.exe', 'powershell.exe']) {
     let candidates: string[]
     try {
+      // oxlint-disable-next-line no-await-in-loop -- Executable candidates have priority order; stop at the first usable shell.
       candidates = await findOnPath(name)
     } catch {
       candidates = []
     }
     for (const candidate of candidates) {
       if (isWindowsAppsPowerShellAlias(candidate)) continue
+      // oxlint-disable-next-line no-await-in-loop -- Executable candidates have priority order; stop at the first usable shell.
       const resolved = await resolveExecutable(candidate)
       if (resolved && !isWindowsAppsPowerShellAlias(resolved)) return [resolved, '-NoLogo']
     }
   }
   for (const candidate of fallbacks) {
+    // oxlint-disable-next-line no-await-in-loop -- Executable candidates have priority order; stop at the first usable shell.
     const resolved = await resolveExecutable(candidate)
     if (resolved && !isWindowsAppsPowerShellAlias(resolved)) return [resolved, '-NoLogo']
   }

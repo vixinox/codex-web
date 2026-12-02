@@ -6,19 +6,19 @@ export function parseIpRange(value: string): IpRange | null {
   const [address, rawPrefix, extra] = value.split('/')
   if (extra !== undefined || !address || rawPrefix === '') return null
   const family = isIP(address)
-  if (!family) return null
+  if (family !== 4 && family !== 6) return null
   const bits = family === 4 ? 32 : 128
   const prefix = rawPrefix === undefined ? bits : Number(rawPrefix)
   if (!Number.isInteger(prefix) || prefix < 0 || prefix > bits) return null
   const parsed = parseAddress(address, family)
   if (parsed === null) return null
   const mask = prefix === 0 ? 0n : ((1n << BigInt(prefix)) - 1n) << BigInt(bits - prefix)
-  return { family: family as 4 | 6, prefix, value: parsed & mask }
+  return { family: family, prefix, value: parsed & mask }
 }
 
 export function normalizeAddress(value: string): string | null {
   const family = isIP(value)
-  if (!family) return null
+  if (family !== 4 && family !== 6) return null
   const parsed = parseAddress(value, family)
   if (parsed === null) return null
   if (family === 6 && parsed >> 32n === 0xffffn)
@@ -65,7 +65,7 @@ export function resolveRequestSource(
   if (!peer) return null
   if (!addressInRanges(peer, trustedProxies)) return peer
   if (forwardedFor.length !== 1) return null
-  const chain = forwardedFor[0]!.split(',').map((part) => normalizeAddress(part.trim()))
+  const chain = forwardedFor[0].split(',').map((part) => normalizeAddress(part.trim()))
   if (!chain.length || chain.length > 16 || chain.some((address) => !address)) return null
   let candidate = peer
   for (let index = chain.length - 1; index >= 0; index--) {

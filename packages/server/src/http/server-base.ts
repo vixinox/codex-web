@@ -1,6 +1,5 @@
 import sensible from '@fastify/sensible'
-import Fastify from 'fastify'
-import type { FastifyBaseLogger } from 'fastify'
+import Fastify, { type FastifyBaseLogger } from 'fastify'
 
 import { getFastifyLogger, getServerLogger } from '../logger.js'
 import { OwnerMethodError, projectOwnerError } from '../owner/errors.js'
@@ -13,8 +12,9 @@ export async function createHttpServer(
   } = {},
 ) {
   const logger = options.logger ?? getServerLogger()
+  const loggerInstance: FastifyBaseLogger = getFastifyLogger()
   const app = Fastify({
-    loggerInstance: getFastifyLogger() as unknown as FastifyBaseLogger,
+    loggerInstance,
     logController: new Fastify.LogController({ disableRequestLogging: true }),
   })
   const requestStartedAt = new WeakMap<object, number>()
@@ -26,19 +26,21 @@ export async function createHttpServer(
   if (options.enforceOriginChecks) {
     const trustedOrigins = new Set(options.trustedOrigins ?? [])
     app.addHook('onRequest', async (request, reply) => {
-      if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) return
+      if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) return undefined
       const origin = request.headers.origin
       if (typeof origin !== 'string' || !trustedOrigins.has(origin))
         return reply
           .status(403)
           .send({ error: projectOwnerError(new OwnerMethodError('WEBAUTHN_ORIGIN_NOT_ALLOWED')) })
+
+      return undefined
     })
   }
   app.addHook('onResponse', async (request, reply) => {
     const route = request.routeOptions.url ?? '/unknown'
     const elapsed = performance.now() - (requestStartedAt.get(request) ?? performance.now())
     const fields = {
-      requestId: String(request.id).slice(0, 128),
+      requestId: request.id.slice(0, 128),
       method: request.method,
       route: sanitizeRoute(route),
       status: reply.statusCode,
@@ -54,8 +56,11 @@ export async function createHttpServer(
         ? (error as { statusCode?: unknown }).statusCode
         : undefined
     const status =
-      Number.isInteger(statusCode) && (statusCode as number) >= 400 && (statusCode as number) < 500
-        ? (statusCode as number)
+      typeof statusCode === 'number' &&
+      Number.isInteger(statusCode) &&
+      statusCode >= 400 &&
+      statusCode < 500
+        ? statusCode
         : 500
     const dto = projectOwnerError(
       new OwnerMethodError(
@@ -66,7 +71,7 @@ export async function createHttpServer(
     if (status >= 500) {
       errorLoggedRequests.add(request)
       logger.error('http.request.failed', {
-        requestId: String(request.id).slice(0, 128),
+        requestId: request.id.slice(0, 128),
         method: request.method,
         route: sanitizeRoute(request.routeOptions.url ?? '/unknown'),
         status,

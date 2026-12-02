@@ -37,7 +37,8 @@ function parseCurrentSelection(
   if (storedValue === null) return undefined
 
   try {
-    const candidate = JSON.parse(storedValue) as Record<string, unknown>
+    const candidateRaw: unknown = JSON.parse(storedValue)
+    const candidate = isRecord(candidateRaw) ? candidateRaw : {}
     if (
       typeof candidate.lightThemeId === 'string' &&
       typeof candidate.darkThemeId === 'string' &&
@@ -61,4 +62,8 @@ function parseCurrentSelection(
 
 function isThemeMode(value: unknown): value is ThemeMode {
   return value === 'light' || value === 'dark' || value === 'system'
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

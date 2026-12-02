@@ -23,7 +23,7 @@ const validEvent = {
   payload: { threadId: 'thread-1', turnId: 'turn-1', itemId: 'item-1', delta: 'hello' },
 }
 
-test('validates Conversation changes before accepting their Owner envelope', () => {
+void test('validates Conversation changes before accepting their Owner envelope', () => {
   const change = {
     type: 'conversation.updated',
     conversationId: 'thread-1',
@@ -43,7 +43,7 @@ test('validates Conversation changes before accepting their Owner envelope', () 
   assert.equal(parseDomainEventEnvelope({ ...event, payload: { change, raw: {} } }).ok, false)
 })
 
-test('validates nested Conversation snapshot members and their map identities', () => {
+void test('validates nested Conversation snapshot members and their map identities', () => {
   const turn = { id: 'turn-1', status: 'inProgress', messageIds: [], activityIds: [] }
   const snapshot = {
     id: 'thread-1',
@@ -65,7 +65,7 @@ test('validates nested Conversation snapshot members and their map identities', 
   )
 })
 
-test('round trips hello without a version and request frames', () => {
+void test('round trips hello without a version and request frames', () => {
   const hello = {
     type: 'hello' as const,
 
@@ -84,7 +84,7 @@ test('round trips hello without a version and request frames', () => {
   assert.deepEqual(parseOwnerFrame(encodeOwnerFrame(request)), { ok: true, frame: request })
 })
 
-test('rejects malformed JSON, unsupported fields, unknown frames, and missing fields', () => {
+void test('rejects malformed JSON, unsupported fields, unknown frames, and missing fields', () => {
   assert.deepEqual(parseOwnerFrame('{'), {
     ok: false,
     error: { code: 'INVALID_JSON', message: 'Frame is not valid JSON.' },
@@ -103,7 +103,7 @@ test('rejects malformed JSON, unsupported fields, unknown frames, and missing fi
   )
 })
 
-test('requires owner identity only on authenticated ready frames', () => {
+void test('requires owner identity only on authenticated ready frames', () => {
   const ready = {
     type: 'ready',
     connectionId: 'connection-1',
@@ -122,7 +122,7 @@ test('requires owner identity only on authenticated ready frames', () => {
   })
 })
 
-test('parses only complete domain event envelopes', () => {
+void test('parses only complete domain event envelopes', () => {
   assert.deepEqual(parseDomainEventEnvelope(validEvent), { ok: true, event: validEvent })
   for (const event of [
     { ...validEvent, unexpected: true },
@@ -145,7 +145,7 @@ test('parses only complete domain event envelopes', () => {
   })
 })
 
-test('validates stream cursors against event identity', () => {
+void test('validates stream cursors against event identity', () => {
   const stream = { cursor: { epoch: 'epoch-1', sequence: 7 }, event: validEvent }
   assert.deepEqual(parseOwnerStreamEvent(stream), { ok: true, value: stream })
   assert.deepEqual(
@@ -161,7 +161,7 @@ test('validates stream cursors against event identity', () => {
   assert.equal(parseOwnerStreamEvent({ ...stream, cursor: { epoch: '', sequence: 7 } }).ok, false)
 })
 
-test('validates Owner stream.event payloads as domain or reset events', () => {
+void test('validates Owner stream.event payloads as domain or reset events', () => {
   const frame = {
     type: 'stream.event' as const,
     streamId: 'stream-1',
@@ -205,12 +205,12 @@ test('validates Owner stream.event payloads as domain or reset events', () => {
   )
 })
 
-test('rejects non-text and over-limit frames', () => {
+void test('rejects non-text and over-limit frames', () => {
   assert.equal(parseOwnerFrame(new Uint8Array([123])).ok, false)
   assert.equal(parseOwnerFrame(' '.repeat(OWNER_MAX_FRAME_BYTES + 1)).ok, false)
 })
 
-test('validates mutually exclusive response outcomes and single cancellation target', () => {
+void test('validates mutually exclusive response outcomes and single cancellation target', () => {
   assert.equal(
     parseOwnerFrame(
       JSON.stringify({ type: 'response', requestId: 'r1', result: {}, error: { code: 'X' } }),
@@ -225,7 +225,7 @@ test('validates mutually exclusive response outcomes and single cancellation tar
   assert.equal(parseOwnerFrame(JSON.stringify({ type: 'response', requestId: 'r1' })).ok, false)
 })
 
-test('response errors use safe Owner DTOs and reject Relay or malformed errors', () => {
+void test('response errors use safe Owner DTOs and reject Relay or malformed errors', () => {
   const parseError = (error: unknown) =>
     parseOwnerFrame(JSON.stringify({ type: 'response', requestId: 'r1', error }))
   const valid = {
@@ -249,7 +249,7 @@ test('response errors use safe Owner DTOs and reject Relay or malformed errors',
   }
 })
 
-test('frame parser issues stay separate from business DTOs and never echo input', () => {
+void test('frame parser issues stay separate from business DTOs and never echo input', () => {
   const parsed = parseOwnerFrame('{"type":"request","params":{"token":"never-echo"}')
   assert.equal(parsed.ok, false)
   if (!parsed.ok) {
@@ -258,7 +258,7 @@ test('frame parser issues stay separate from business DTOs and never echo input'
   }
 })
 
-test('accepts detailed Owner errors while rejecting arbitrary error objects', () => {
+void test('accepts detailed Owner errors while rejecting arbitrary error objects', () => {
   const error = {
     code: 'owner.runtime.unavailable',
     retryable: true,

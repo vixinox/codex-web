@@ -18,8 +18,8 @@ export type CodexProcessOptions = {
 export function parseJsonRpcLine(line: string): JsonRpcMessage | undefined {
   try {
     const value: unknown = JSON.parse(line)
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-    return value as JsonRpcMessage
+    if (!isRecord(value)) return undefined
+    return value
   } catch {
     return undefined
   }
@@ -140,4 +140,8 @@ export class CodexStdioTransport {
       log.warn('codex.process.cleanup-failed')
     }
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

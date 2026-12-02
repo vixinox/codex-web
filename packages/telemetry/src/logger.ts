@@ -64,7 +64,13 @@ const SENSITIVE_KEY =
 export function parseLogLevel(value: string | undefined): LogLevel {
   if (value === undefined || value.trim() === '') return 'info'
   const normalized = value.trim().toLowerCase()
-  if (LOG_LEVELS.includes(normalized as LogLevel)) return normalized as LogLevel
+  if (
+    normalized === 'debug' ||
+    normalized === 'info' ||
+    normalized === 'warn' ||
+    normalized === 'error'
+  )
+    return normalized
   throw new Error(`Invalid LOG_LEVEL: ${sanitizeText(normalized)}`)
 }
 

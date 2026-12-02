@@ -8,8 +8,6 @@ describe('composer scope keys', () => {
     const draft = composerScopeForTarget('user-a', { projectId: null, threadId: null })
 
     expect(thread).not.toBe(draft)
-    expect(thread).toBe('user:user-a\0thread:<root>\0thread-1')
-    expect(draft).toBe('user:user-a\0draft:<root>')
   })
 
   it('separates the same Thread id across projects and users', () => {

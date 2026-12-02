@@ -18,7 +18,7 @@ function captureLogger(
   return logger
 }
 
-test('HTTP response logs use the required level table and omit query strings', async () => {
+void test('HTTP response logs use the required level table and omit query strings', async () => {
   const records: Array<{ level: LogLevel; event: string; fields: LogFields }> = []
   setServerLogger(captureLogger(records))
   const app = await createHttpServer()
@@ -37,7 +37,7 @@ test('HTTP response logs use the required level table and omit query strings', a
   }
 })
 
-test('5xx is logged once as an error while 4xx and 3xx are info', async () => {
+void test('5xx is logged once as an error while 4xx and 3xx are info', async () => {
   const records: Array<{ level: LogLevel; event: string; fields: LogFields }> = []
   setServerLogger(captureLogger(records))
   const app = await createHttpServer()
@@ -65,7 +65,7 @@ test('5xx is logged once as an error while 4xx and 3xx are info', async () => {
   }
 })
 
-test('origin rejection returns a safe error DTO', async () => {
+void test('origin rejection returns a safe error DTO', async () => {
   const app = await createHttpServer({
     enforceOriginChecks: true,
     trustedOrigins: ['https://allowed.example'],

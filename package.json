@@ -13,9 +13,9 @@
     "manage": "pnpm --filter @codex-web/server manage",
     "build": "pnpm --recursive --if-present build",
     "preview": "pnpm --filter @codex-web/app preview",
-    "typecheck": "pnpm --recursive --if-present typecheck",
-    "lint": "oxlint . --quiet --max-warnings=10000",
-    "lint:architecture": "oxlint packages/server/src --config .oxlintrc.architecture.json --quiet --max-warnings=10000",
+    "typecheck": "pnpm --recursive --if-present typecheck && pnpm typecheck:tools",
+    "lint": "oxlint . --max-warnings=0 --report-unused-disable-directives-severity error",
+    "lint:architecture": "oxlint packages/server/src --config .oxlintrc.architecture.json --max-warnings=0",
     "lint:staged": "node scripts/lint-staged-warnings.mjs",
     "quality:report": "node scripts/quality-timing.mjs --mode report",
     "quality:check": "node scripts/quality-timing.mjs --mode check --commands lint,typecheck,test",
@@ -31,7 +31,8 @@
     "test:relay": "pnpm --filter @codex-web/relay test",
     "test:conversation": "pnpm --filter @codex-web/conversation test",
     "test:telemetry": "pnpm --filter @codex-web/telemetry test",
-    "test:frontend": "pnpm --filter @codex-web/app test"
+    "test:frontend": "pnpm --filter @codex-web/app test",
+    "typecheck:tools": "pnpm --filter @codex-web/server exec tsc --noEmit -p ../../tsconfig.tools.json"
   },
   "devDependencies": {
     "oxfmt": "0.64.0",

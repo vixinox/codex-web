@@ -25,12 +25,13 @@ import {
   parseEnrollmentUrl,
 } from './crypto.js'
 
-test('persistent device keys are non-exportable', async () => {
+void test('persistent device keys are non-exportable', async () => {
   const pair = await generatePersistentDeviceKeyPair()
-  assert.equal((pair.privateKey as CryptoKey).extractable, false)
+  assert.ok('extractable' in pair.privateKey)
+  assert.equal(pair.privateKey.extractable, false)
 })
 
-test('v2 identities, attach proofs, and paired tokens bind to the intended owner and socket', async () => {
+void test('v2 identities, attach proofs, and paired tokens bind to the intended owner and socket', async () => {
   const owner = await generateSigningKeyPair()
   const serialized = await serializeSigningKeyPair(owner)
   assert.equal(await validateSigningKeyPair(serialized), true)
@@ -70,11 +71,12 @@ test('v2 identities, attach proofs, and paired tokens bind to the intended owner
   )
 })
 
-test('identity verification validates the ECDH key and strict runtime shape, not just the signature', async () => {
+void test('identity verification validates the ECDH key and strict runtime shape, not just the signature', async () => {
   const owner = await generateSigningKeyPair()
   const ownerPublicKey = (await serializeKeyPair(await generateKeyPair())).publicKey
   const identity = await createOwnerIdentity(owner.privateKey, { ownerPublicKey, trustEpoch: 0 })
   assert.equal(await verifyOwnerIdentity({ ...identity, trustEpoch: -1 }), false)
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Deliberately invalid encoder input verifies fail-closed runtime validation beyond typed callers.
   assert.equal(await verifyOwnerIdentity({ ...identity, extra: true } as never), false)
   const jwk = JSON.parse(ownerPublicKey)
   await assert.rejects(importPublicKey(JSON.stringify({ ...jwk, d: 'A'.repeat(43) })))
@@ -87,7 +89,7 @@ test('identity verification validates the ECDH key and strict runtime shape, not
   )
 })
 
-test('enrollment URLs bind exactly one node and reference in a fragment', () => {
+void test('enrollment URLs bind exactly one node and reference in a fragment', () => {
   const reference = Buffer.alloc(18, 7).toString('base64url')
   const nodeId = Buffer.alloc(32, 8).toString('base64url')
   const url = buildEnrollmentUrl('https://app.test', reference, nodeId, 'connection')
@@ -110,7 +112,7 @@ test('enrollment URLs bind exactly one node and reference in a fragment', () => 
     assert.equal(parseEnrollmentUrl(invalid, 'https://app.test'), null)
 })
 
-test('v2 session context fences each socket and validates stored key-pair correspondence', async () => {
+void test('v2 session context fences each socket and validates stored key-pair correspondence', async () => {
   const keys = await serializeKeyPair(await generateKeyPair())
   assert.equal(await validateEcdhKeyPair(keys), true)
   const mismatched = await serializeKeyPair(await generateKeyPair())
@@ -183,7 +185,7 @@ async function clientSessionKey(handle: Exchange, context = handle.context) {
   )
 }
 
-test('derives a shared channel and authenticates encrypted payloads', async () => {
+void test('derives a shared channel and authenticates encrypted payloads', async () => {
   const handle = await exchange()
   const owner = await ownerSessionKey(handle)
   const client = await clientSessionKey(handle)
@@ -197,7 +199,7 @@ test('derives a shared channel and authenticates encrypted payloads', async () =
   await assert.rejects(() => decryptPayload(wrongContextKey, frame))
 })
 
-test('only interoperates when both peers derive with the same context', async () => {
+void test('only interoperates when both peers derive with the same context', async () => {
   const handle = await exchange()
   const owner = await ownerSessionKey(handle)
   const client = await clientSessionKey(handle)
@@ -217,15 +219,18 @@ test('only interoperates when both peers derive with the same context', async ()
 
   for (const [field, context] of Object.entries(mismatches)) {
     assert.notEqual(context, handle.context, `${field}: the drifted context must differ`)
+    // oxlint-disable-next-line no-await-in-loop -- Verify each context/key rejection independently before advancing the shared encrypted sequence.
     await assert.rejects(
-      () => decryptPayload(clientSessionKey(handle, context), confirmation),
+      async () => decryptPayload(await clientSessionKey(handle, context), confirmation),
       /operation|decrypt|tag|authenticat/iu,
       `a different ${field} must not decrypt the Owner key confirmation`,
     )
     // The reverse direction must not decrypt either: the binding is not one-sided.
+    // oxlint-disable-next-line no-await-in-loop -- Verify each context/key rejection independently before advancing the shared encrypted sequence.
     const record = await encryptPayload(client, JSON.stringify({ deviceId: 'd-1' }), 1)
+    // oxlint-disable-next-line no-await-in-loop -- Verify each context/key rejection independently before advancing the shared encrypted sequence.
     await assert.rejects(
-      () => decryptPayload(ownerSessionKey(handle, context), record),
+      async () => decryptPayload(await ownerSessionKey(handle, context), record),
       /operation|decrypt|tag|authenticat/iu,
       `a different ${field} must not decrypt client records`,
     )
@@ -237,7 +242,7 @@ test('only interoperates when both peers derive with the same context', async ()
   assert.equal(await decryptPayload(client, confirmation), JSON.stringify({ type: 'handshake.ok' }))
 })
 
-test('binds the AAD to the sequence rather than only the IV', async () => {
+void test('binds the AAD to the sequence rather than only the IV', async () => {
   const handle = await exchange()
   const client = await clientSessionKey(handle)
   const plaintext = JSON.stringify({ ok: true })
@@ -252,6 +257,7 @@ test('binds the AAD to the sequence rather than only the IV', async () => {
       { iv: replay.iv, ciphertext: replay.ciphertext },
       { iv: frame.iv, ciphertext: frame.ciphertext },
     )
+    // oxlint-disable-next-line no-await-in-loop -- Verify each context/key rejection independently before advancing the shared encrypted sequence.
     await assert.rejects(
       () => decryptPayload(client, replay),
       /operation|decrypt|tag|authenticat/iu,
@@ -276,7 +282,7 @@ test('binds the AAD to the sequence rather than only the IV', async () => {
  * whichever call refuses the key must reject, and when the import succeeds `deriveSessionKey` must
  * reject with `Invalid peer public key` because the shared secret is all zeros.
  */
-test('rejects an all-zero shared secret from an invalid peer public key', async () => {
+void test('rejects an all-zero shared secret from an invalid peer public key', async () => {
   const handle = await exchange()
   const privateKey = await importPrivateKey(handle.ownerSerialized.privateKey)
   const zero = Buffer.alloc(32).toString('base64url')
@@ -311,6 +317,7 @@ test('rejects an all-zero shared secret from an invalid peer public key', async 
   for (const { label, peerPublicKey: importAttempt } of infinityEncodings) {
     let peerPublicKey: CryptoKey
     try {
+      // oxlint-disable-next-line no-await-in-loop -- Verify each context/key rejection independently before advancing the shared encrypted sequence.
       peerPublicKey = await importAttempt
     } catch (error) {
       // Import-time rejection: the invalid point never reaches the derivation. This is the branch
@@ -318,6 +325,7 @@ test('rejects an all-zero shared secret from an invalid peer public key', async 
       assert.ok(error instanceof Error, `${label}: importKey must throw an Error`)
       continue
     }
+    // oxlint-disable-next-line no-await-in-loop -- Verify each context/key rejection independently before advancing the shared encrypted sequence.
     await assert.rejects(
       () => deriveSessionKey(privateKey, peerPublicKey),
       /Invalid peer public key/u,
@@ -327,7 +335,7 @@ test('rejects an all-zero shared secret from an invalid peer public key', async 
 
   // Force the other branch: stand in for a runtime that accepts the invalid point and returns the
   // all-zero shared secret, then restore the real primitive.
-  const subtle = crypto.subtle as unknown as { deriveBits: SubtleCrypto['deriveBits'] }
+  const subtle = crypto.subtle
   const realDeriveBits = subtle.deriveBits.bind(crypto.subtle)
   const peerPublicKey = await importPublicKey(handle.clientSerialized.publicKey)
   subtle.deriveBits = async () => new Uint8Array(32).buffer

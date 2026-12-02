@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { workspaceEvent } from './domain-events.js'
 
-test('routes workspace notifications once and retains their original content', () => {
+void test('routes workspace notifications once and retains their original content', () => {
   for (const method of [
     'skills/changed',
     'project/changed',
@@ -20,7 +20,7 @@ test('routes workspace notifications once and retains their original content', (
   }
 })
 
-test('does not duplicate Conversation notifications or create raw extension events', () => {
+void test('does not duplicate Conversation notifications or create raw extension events', () => {
   assert.equal(
     workspaceEvent({ method: 'item/agentMessage/delta', params: { threadId: 'thread-1' } }),
     undefined,

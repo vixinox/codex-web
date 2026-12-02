@@ -1,9 +1,9 @@
-import type {
-  ConversationId,
-  InteractionId,
-  MessagePartId,
-  TurnId,
-  ConversationCommand,
+import type { ConversationCommand } from '@codex-web/conversation'
+import {
+  toConversationId,
+  toMessagePartId,
+  toTurnId,
+  toInteractionId,
 } from '@codex-web/conversation'
 import { getOwnerBridge } from '@/lib/bridge/owner-runtime'
 import type {
@@ -19,10 +19,7 @@ type OwnerTurnStart = Extract<ConversationCommand, { type: 'turn.start' }> &
 
 export const ownerThreadDomainAdapter: ThreadClient = {
   async listThreads(projectId) {
-    const value = await getOwnerBridge().request<unknown>(
-      'threads.list',
-      projectId ? { projectId } : {},
-    )
+    const value = await getOwnerBridge().request('threads.list', projectId ? { projectId } : {})
     const threads = isRecord(value) && Array.isArray(value.data) ? value.data : value
     return Array.isArray(threads) ? threads.filter(isThreadSummary) : []
   },
@@ -36,8 +33,8 @@ export const ownerThreadDomainAdapter: ThreadClient = {
     const { text, ...options } = input
     const command: OwnerTurnStart = {
       type: 'turn.start',
-      conversationId: threadId as ConversationId,
-      input: [{ type: 'text', id: 'user-text' as MessagePartId, text }],
+      conversationId: toConversationId(threadId),
+      input: [{ type: 'text', id: toMessagePartId('user-text'), text }],
       ...options,
     }
     return getOwnerBridge().request<StartedTurn>('conversation.command', command, {
@@ -61,23 +58,23 @@ export const ownerThreadDomainAdapter: ThreadClient = {
   async cancelTurn(threadId, turnId) {
     const command: ConversationCommand = {
       type: 'turn.cancel',
-      conversationId: threadId as ConversationId,
-      turnId: turnId as TurnId,
+      conversationId: toConversationId(threadId),
+      turnId: toTurnId(turnId),
     }
     await getOwnerBridge().request('conversation.command', command, { mutation: true })
   },
   async compactThread(threadId) {
     const command: ConversationCommand = {
       type: 'conversation.compact',
-      conversationId: threadId as ConversationId,
+      conversationId: toConversationId(threadId),
     }
     await getOwnerBridge().request('conversation.command', command, { mutation: true })
   },
   async answerUserInput(threadId, interactionId, answers) {
     const command: ConversationCommand = {
       type: 'interaction.respond',
-      conversationId: threadId as ConversationId,
-      interactionId: interactionId as InteractionId,
+      conversationId: toConversationId(threadId),
+      interactionId: toInteractionId(String(interactionId)),
       outcome: {
         kind: 'answers',
         answers: Object.fromEntries(

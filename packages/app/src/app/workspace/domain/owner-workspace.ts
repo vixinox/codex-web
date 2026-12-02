@@ -14,10 +14,10 @@ export type WorkspaceSkill = {
 export const ownerWorkspace = {
   projects: {
     list: async (signal?: AbortSignal): Promise<readonly ProjectSummary[]> => {
-      const result = await getOwnerBridge().request<unknown>('projects.list', undefined, { signal })
-      if (Array.isArray(result)) return result as ProjectSummary[]
+      const result = await getOwnerBridge().request('projects.list', undefined, { signal })
+      if (Array.isArray(result)) return result.filter(isProjectSummary)
       if (isRecord(result) && Array.isArray(result.projects))
-        return result.projects as ProjectSummary[]
+        return result.projects.filter(isProjectSummary)
       throw new Error('Project list response is invalid.')
     },
     create: (name: string) =>
@@ -38,18 +38,19 @@ export const ownerWorkspace = {
       let cursor: string | undefined
       const seenCursors = new Set<string>()
       do {
-        const result = await getOwnerBridge().request<unknown>(
+        // oxlint-disable-next-line no-await-in-loop -- The next page requires the cursor returned by the preceding page.
+        const result = await getOwnerBridge().request(
           'threads.list',
           { projectId, archived, limit: 100, ...(cursor ? { cursor } : {}) },
           { signal },
         )
         if (Array.isArray(result)) {
-          threads.push(...(result as ThreadSummary[]))
+          threads.push(...result.filter(isThreadSummary))
           break
         }
         if (!isRecord(result) || !Array.isArray(result.data))
           throw new Error('Thread list response is invalid.')
-        threads.push(...(result.data as ThreadSummary[]))
+        threads.push(...result.data.filter(isThreadSummary))
         cursor = typeof result.nextCursor === 'string' ? result.nextCursor : undefined
         if (cursor && seenCursors.has(cursor)) throw new Error('Thread list cursor repeated.')
         if (cursor) seenCursors.add(cursor)
@@ -93,4 +94,18 @@ export const ownerWorkspace = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isProjectSummary(value: unknown): value is ProjectSummary {
+  return isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string'
+}
+function isThreadSummary(value: unknown): value is ThreadSummary {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    (value.projectId === null || typeof value.projectId === 'string') &&
+    typeof value.title === 'string' &&
+    typeof value.updatedAt === 'number' &&
+    ['notLoaded', 'idle', 'systemError', 'active'].some((status) => status === value.status)
+  )
 }

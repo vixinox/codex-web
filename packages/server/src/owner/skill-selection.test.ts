@@ -15,7 +15,7 @@ const native: NativeSkill = {
   shortDescription: null,
 }
 
-test('skill selection is stable and rejects invalid, duplicate and excessive inputs', () => {
+void test('skill selection is stable and rejects invalid, duplicate and excessive inputs', () => {
   assert.deepEqual(parseSkills(undefined), [])
   assert.deepEqual(parseSkills([selected]), [selected])
   assert.equal(parseSkills([selected, selected]), null)
@@ -33,7 +33,7 @@ test('skill selection is stable and rejects invalid, duplicate and excessive inp
   })
 })
 
-test('resolves against the current cwd catalog without a handle cache or expiration', async () => {
+void test('resolves against the current cwd catalog without a handle cache or expiration', async () => {
   let available = [native]
   const calls: unknown[] = []
   const client = {

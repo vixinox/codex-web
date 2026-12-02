@@ -13,6 +13,11 @@ const execFile = promisify(execFileCallback)
 const API_URL = 'https://api.github.com/repos/openai/codex/releases/latest'
 const USER_AGENT = 'codex-web-app-server-schema-refresh'
 
+/** @typedef {{id:string,executable:string,archiveExecutable:string,cliAsset:string}} Target */
+/** @typedef {{name:string,browser_download_url:string,digest:string}} ReleaseAsset */
+/** @typedef {{draft?:boolean,prerelease?:boolean,tag_name?:string,assets?:ReleaseAsset[]}} Release */
+/** @typedef {{root:string,version:string,target:Target,cliAsset:ReleaseAsset,findExecutable?:typeof findCodexExecutable,run?:typeof runCodexTool,download?:typeof downloadAndHash,extract?:typeof extractCliArchive,fetchImpl?:typeof fetch,log?:(message:string)=>void}} GeneratorOptions */
+/** @type {Record<string,Target>} */
 const TARGETS = {
   'win32-x64': {
     id: 'windows-x64',
@@ -52,6 +57,7 @@ const TARGETS = {
   },
 }
 
+/** @param {string} [platform] @param {string} [architecture] */
 export function targetFor(platform = process.platform, architecture = process.arch) {
   const target = TARGETS[`${platform}-${architecture}`]
   if (!target)
@@ -61,6 +67,7 @@ export function targetFor(platform = process.platform, architecture = process.ar
   return target
 }
 
+/** @param {Release} release */
 export function parseReleaseVersion(release) {
   if (release?.draft || release?.prerelease)
     throw new Error('GitHub latest release must be a published stable release')
@@ -82,6 +89,7 @@ export async function fetchLatestRelease(fetchImpl = fetch) {
   return release
 }
 
+/** @param {Release} release @param {string} assetName @param {boolean} requireDigest */
 export function requireReleaseAsset(release, assetName, requireDigest) {
   const asset = release.assets?.find(({ name }) => name === assetName)
   if (!asset?.browser_download_url) throw new Error(`Latest stable release is missing ${assetName}`)
@@ -90,6 +98,7 @@ export function requireReleaseAsset(release, assetName, requireDigest) {
   return asset
 }
 
+/** @param {GeneratorOptions} options */
 export async function resolveGenerator({
   root,
   version,
@@ -170,6 +179,7 @@ export async function resolveGenerator({
   }
 }
 
+/** @param {string} executable @param {typeof runCodexTool} run */
 async function readCliVersion(executable, run) {
   const result = await run(executable, ['--version'], { timeoutMs: 30_000 })
   const match = /\bcodex(?:-cli)?\s+(\d+\.\d+\.\d+)\b/iu.exec(result.stdout)
@@ -177,6 +187,7 @@ async function readCliVersion(executable, run) {
   return match[1]
 }
 
+/** @param {string} archivePath @param {string} destination @param {string} archiveExecutable */
 async function extractCliArchive(archivePath, destination, archiveExecutable) {
   const listed = await execFile('tar', ['-tzf', archivePath], {
     timeout: 120_000,
@@ -197,7 +208,7 @@ async function extractCliArchive(archivePath, destination, archiveExecutable) {
   })
   if (executableMembers.length !== 1)
     throw new Error(
-      `Codex CLI archive must contain exactly one ${archiveExecutable} executable; found ${executableMembers.map(basename).join(', ') || 'none'}`,
+      `Codex CLI archive must contain exactly one ${archiveExecutable} executable; found ${executableMembers.map((file) => basename(file)).join(', ') || 'none'}`,
     )
   const member = executableMembers[0]
   await execFile(
@@ -222,13 +233,15 @@ async function extractCliArchive(archivePath, destination, archiveExecutable) {
 
 async function findCodexExecutable() {
   const name = process.platform === 'win32' ? 'codex.exe' : 'codex'
-  const candidates = process.env.PATH.split(delimiter)
+  const candidates = (process.env.PATH ?? '')
+    .split(delimiter)
     .filter(Boolean)
     .map((directory) => join(directory, name))
   const available = await Promise.all(candidates.map(fileExists))
   return candidates.find((_candidate, index) => available[index])
 }
 
+/** @param {string} executable @param {string[]} args @param {{env?:NodeJS.ProcessEnv,timeoutMs?:number}} [options] */
 export async function runCodexTool(executable, args, options = {}) {
   const { stdout, stderr } = await execFile(executable, args, {
     encoding: 'utf8',
@@ -239,6 +252,7 @@ export async function runCodexTool(executable, args, options = {}) {
   return { stdout, stderr }
 }
 
+/** @param {typeof fetch} fetchImpl @param {string} url @param {string} outputPath */
 async function downloadAndHash(fetchImpl, url, outputPath) {
   const response = await fetchImpl(url, {
     headers: { Accept: 'application/octet-stream', 'User-Agent': USER_AGENT },
@@ -247,6 +261,7 @@ async function downloadAndHash(fetchImpl, url, outputPath) {
   })
   if (!response.ok || !response.body)
     throw new Error(`Codex CLI archive download failed (${response.status})`)
+  const body = response.body
   const hash = createHash('sha256')
   const hashing = new Transform({
     transform(chunk, _encoding, callback) {
@@ -255,23 +270,40 @@ async function downloadAndHash(fetchImpl, url, outputPath) {
     },
   })
   await pipeline(
-    Readable.fromWeb(response.body),
+    Readable.from(
+      (async function* () {
+        const reader = body.getReader()
+        try {
+          while (true) {
+            // oxlint-disable-next-line no-await-in-loop -- Download chunks must retain order while pipeline applies backpressure.
+            const chunk = await reader.read()
+            if (chunk.done) return
+            yield chunk.value
+          }
+        } finally {
+          reader.releaseLock()
+        }
+      })(),
+    ),
     hashing,
     createWriteStream(outputPath, { flags: 'wx' }),
   )
   return hash.digest('hex')
 }
 
+/** @param {string} filePath */
 async function hashFile(filePath) {
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(filePath)) hash.update(chunk)
   return hash.digest('hex')
 }
 
+/** @param {string} filePath */
 async function readJson(filePath) {
   return JSON.parse(await readFile(filePath, 'utf8'))
 }
 
+/** @param {string} filePath */
 async function fileExists(filePath) {
   try {
     await access(filePath, constants.F_OK)

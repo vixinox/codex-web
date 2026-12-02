@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { RelayMetrics } from './metrics.js'
 import type { Logger } from '@codex-web/telemetry/logger'
 
-test('repeated rejects are sampled per reason while aggregate counts retain every rejection', () => {
+void test('repeated rejects are sampled per reason while aggregate counts retain every rejection', () => {
   let now = 0
   const records: unknown[] = []
   const sink: Logger = {

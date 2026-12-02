@@ -1,3 +1,4 @@
+import { toSourceId, toSourceEventId, toTurnId } from '@codex-web/conversation'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,9 +9,9 @@ import {
   applyChange,
   createConversationSnapshot,
   createConversationState,
-  type ConversationId,
   type EventIdentity,
 } from '@codex-web/conversation'
+import { toConversationId } from '@codex-web/conversation'
 import { isConversationChange, parseOwnerStreamEvent } from '@codex-web/protocol/owner'
 import { openEventStoreTestDatabase } from './event-store-test-fixture.js'
 import { conversationEvent, owner } from '../db/schema.js'
@@ -18,7 +19,7 @@ import { adaptCodexNotification } from './conversation-adapter.js'
 import { EventHub } from './event-hub.js'
 import { SqliteEventStore } from './event-store.js'
 
-test('replays typed Conversation changes through the Owner cursor after reopening SQLite', async () => {
+void test('replays typed Conversation changes through the Owner cursor after reopening SQLite', async () => {
   const dataRoot = mkdtempSync(path.join(tmpdir(), 'codex-conversation-delivery-'))
   const databasePath = path.join(dataRoot, 'owner.sqlite')
   let driver: ReturnType<typeof openEventStoreTestDatabase>['driver'] | undefined
@@ -27,10 +28,10 @@ test('replays typed Conversation changes through the Owner cursor after reopenin
     driver = database.driver
     database.db.insert(owner).values({ id: 'owner-conversation' }).run()
     const hub = new EventHub(new SqliteEventStore(database.db))
-    const threadId = 'thread-conversation' as ConversationId
+    const threadId = toConversationId('thread-conversation')
     const identity: EventIdentity = {
-      sourceId: 'test-adapter' as EventIdentity['sourceId'],
-      sourceEventId: 'test-change' as EventIdentity['sourceEventId'],
+      sourceId: toSourceId('test-adapter'),
+      sourceEventId: toSourceEventId('test-change'),
       receivedAt: '2026-01-01T00:00:00.000Z',
     }
     await hub.publishConversationChange('owner-conversation', threadId, {
@@ -39,21 +40,21 @@ test('replays typed Conversation changes through the Owner cursor after reopenin
       identity,
       title: 'Reopened conversation',
     })
-    const turnId = 'turn-conversation' as import('@codex-web/conversation').TurnId
+    const turnId = toTurnId('turn-conversation')
     await hub.publishConversationChange('owner-conversation', threadId, {
       type: 'turn.upserted',
-      identity: { ...identity, sourceEventId: 'test-start' as EventIdentity['sourceEventId'] },
+      identity: { ...identity, sourceEventId: toSourceEventId('test-start') },
       turn: { id: turnId, status: 'inProgress', messageIds: [], activityIds: [] },
     })
     await hub.publishConversationChange('owner-conversation', threadId, {
       type: 'turn.statusChanged',
-      identity: { ...identity, sourceEventId: 'test-finish' as EventIdentity['sourceEventId'] },
+      identity: { ...identity, sourceEventId: toSourceEventId('test-finish') },
       turnId,
       status: 'failed',
     })
     await hub.publishConversationChange('owner-conversation', threadId, {
       type: 'turn.statusChanged',
-      identity: { ...identity, sourceEventId: 'test-late' as EventIdentity['sourceEventId'] },
+      identity: { ...identity, sourceEventId: toSourceEventId('test-late') },
       turnId,
       status: 'inProgress',
     })
@@ -95,11 +96,12 @@ test('replays typed Conversation changes through the Owner cursor after reopenin
         { threadId, turnId, ...params },
         {
           ...identity,
-          sourceEventId: eventId as EventIdentity['sourceEventId'],
+          sourceEventId: toSourceEventId(eventId),
         },
       )
-      for (const change of changes) {
-        await restored.publishConversationChange('owner-conversation', threadId, change)
+      for (const changeEntry of changes) {
+        // oxlint-disable-next-line no-await-in-loop -- Persist conversation changes in application sequence before testing replay.
+        await restored.publishConversationChange('owner-conversation', threadId, changeEntry)
       }
     }
     const itemId = 'security-fixture'
@@ -145,10 +147,10 @@ test('replays typed Conversation changes through the Owner cursor after reopenin
     assert.ok(delivered.length > 0)
     const historyAfter = await restored.threadHistory('owner-conversation', threadId)
     let after = createConversationState(createConversationSnapshot(threadId))
-    for (const entry of historyAfter) {
-      const change = entry.message.payload.change
-      assert.ok(isConversationChange(change))
-      after = applyChange(after, change)
+    for (const entryEntry of historyAfter) {
+      const changeEntry = entryEntry.message.payload.change
+      assert.ok(isConversationChange(changeEntry))
+      after = applyChange(after, changeEntry)
     }
     assert.deepEqual(after.messages[itemId]?.parts, [
       {

@@ -1,3 +1,4 @@
+import type { EventEmitter } from 'node:events'
 import { WebSocket } from 'ws'
 import { DEFAULT_REMOTE_DEPLOYMENT } from '@codex-web/protocol/deployment'
 import {
@@ -16,9 +17,11 @@ export type RemoteHealthResult = {
   relayUrl?: string
 }
 
+type HealthSocket = Pick<EventEmitter, 'on' | 'off'> & { terminate(): void }
+
 type HealthDependencies = {
   fetch?: typeof fetch
-  createSocket?: (url: string) => WebSocket
+  createSocket?: (url: string) => HealthSocket
   timeoutMs?: number
 }
 
@@ -117,7 +120,8 @@ async function boundedBody(response: Response) {
 function probeRelay(
   url: string,
   signal: AbortSignal,
-  createSocket = (address: string) => new WebSocket(address, { maxPayload: 8192 }),
+  createSocket: (address: string) => HealthSocket = (address: string) =>
+    new WebSocket(address, { maxPayload: 8192 }),
 ) {
   return new Promise<void>((resolve, reject) => {
     const socket = createSocket(url)

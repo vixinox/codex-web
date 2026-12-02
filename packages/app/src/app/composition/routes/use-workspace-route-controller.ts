@@ -38,7 +38,14 @@ export function useWorkspaceRouteController(): WorkspaceRouteController {
   const pageTarget = decodeThreadPageTarget(location.pathname, location.search)
   const activeThreadId = selection?.threadId ?? null
   const newChatActive = !settingsActive && !selection
-  const settingsReturn = (location.state as { settingsReturn?: string } | null)?.settingsReturn
+  const routeState: unknown = location.state
+  const settingsReturn =
+    routeState &&
+    typeof routeState === 'object' &&
+    'settingsReturn' in routeState &&
+    typeof routeState.settingsReturn === 'string'
+      ? routeState.settingsReturn
+      : undefined
 
   const workspaceReturnRef = React.useRef<{ pathname: string; search: string } | null>(null)
   React.useEffect(() => {

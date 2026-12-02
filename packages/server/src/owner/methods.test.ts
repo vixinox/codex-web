@@ -1,11 +1,11 @@
+import { serviceFixture } from '../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import type { OwnerApplicationServices } from './application-services.js'
 import { createOwnerMethodRegistry } from './methods.js'
 
-test('exposes Owner security status to authenticated remote sessions', () => {
-  const registry = createOwnerMethodRegistry({} as OwnerApplicationServices)
+void test('exposes Owner security status to authenticated remote sessions', () => {
+  const registry = createOwnerMethodRegistry(serviceFixture({}))
   assert.equal(registry.get('owner.security.status')?.access, 'authenticated')
   assert.equal(registry.get('owner.enrollment.issue')?.access, 'authenticated')
   assert.equal(registry.get('owner.enrollment.status')?.access, 'authenticated')

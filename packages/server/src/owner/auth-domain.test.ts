@@ -1,3 +1,4 @@
+import { workspaceFixture, codexFixture } from '../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { isoCBOR } from '@simplewebauthn/server/helpers'
@@ -7,12 +8,12 @@ import path from 'node:path'
 import test from 'node:test'
 import type { ServerConfig } from '../config.js'
 import { createDatabase, prepareOwnerDatabase } from '../database.js'
-import { owner, ownerSession } from '../db/schema.js'
+import { owner } from '../db/schema.js'
 import { createOwnerAuthDomain, AuthDomainError } from './auth-domain.js'
 import { createOwnerApplicationServices } from './application-services.js'
 import type { OwnerAdmission, OwnerMethodContext } from './session-runtime.js'
 
-test('browser challenges round-trip through Passkey registration and authentication', async () => {
+void test('browser challenges round-trip through Passkey registration and authentication', async () => {
   const dataRoot = mkdtempSync(path.join(tmpdir(), 'codex-auth-passkey-'))
   let database: ReturnType<typeof createDatabase> | undefined
   try {
@@ -23,7 +24,7 @@ test('browser challenges round-trip through Passkey registration and authenticat
     const profile = { origin: 'https://app.example.test', rpId: 'app.example.test' }
     const domain = createOwnerAuthDomain(database.db, ownerId, undefined, undefined, profile)
     const services = createOwnerApplicationServices(
-      { database: database.db, ownerId, workspace: {} as never, codex: {} as never },
+      { database: database.db, ownerId, workspace: workspaceFixture({}), codex: codexFixture({}) },
       { trustedOrigins: [], appOrigin: profile.origin, rpId: profile.rpId },
     )
     {
@@ -38,7 +39,7 @@ test('browser challenges round-trip through Passkey registration and authenticat
       const { publicKey, privateKey } = generateKeyPairSync('ed25519')
       const jwk = publicKey.export({ format: 'jwk' })
       assert.ok(jwk.x)
-      const credentialId = Buffer.from(`${profile}-credential`)
+      const credentialId = Buffer.from(`${profile.rpId}-credential`)
       const id = credentialId.toString('base64url')
       const coseKey = isoCBOR.encode(
         new Map<number, number | Uint8Array>([
@@ -80,10 +81,10 @@ test('browser challenges round-trip through Passkey registration and authenticat
           ),
           attestationObject: Buffer.from(
             isoCBOR.encode(
-              new Map<string, string | Uint8Array | Map<string, never>>([
+              new Map<string, string | Uint8Array<ArrayBuffer> | Map<string, never>>([
                 ['fmt', 'none'],
-                ['authData', authData],
-                ['attStmt', new Map()],
+                ['authData', new Uint8Array(authData)],
+                ['attStmt', new Map<string, never>()],
               ]),
             ),
           ).toString('base64url'),
@@ -176,7 +177,7 @@ function config(dataRoot: string): ServerConfig {
   }
 }
 
-test('device removal revokes sessions bound to the remote device', async () => {
+void test('device removal revokes sessions bound to the remote device', async () => {
   const dataRoot = mkdtempSync(path.join(tmpdir(), 'codex-auth-session-'))
   try {
     prepareOwnerDatabase(config(dataRoot))
@@ -203,7 +204,7 @@ test('device removal revokes sessions bound to the remote device', async () => {
   }
 })
 
-test('requires a registered credential before creating authentication options', async () => {
+void test('requires a registered credential before creating authentication options', async () => {
   const dataRoot = mkdtempSync(path.join(tmpdir(), 'codex-auth-requires-passkey-'))
   let database: ReturnType<typeof createDatabase> | undefined
   try {
@@ -232,7 +233,7 @@ test('requires a registered credential before creating authentication options', 
   }
 })
 
-test('preserves registration verification causes for server diagnostics', async () => {
+void test('preserves registration verification causes for server diagnostics', async () => {
   const dataRoot = mkdtempSync(path.join(tmpdir(), 'codex-auth-registration-cause-'))
   let database: ReturnType<typeof createDatabase> | undefined
   try {
@@ -253,7 +254,7 @@ test('preserves registration verification causes for server diagnostics', async 
     const options = await domain.registerOptions(binding)
 
     await assert.rejects(
-      domain.register(options.challengeId, {} as never, binding),
+      domain.register(options.challengeId, {}, binding),
       (error: unknown) =>
         error instanceof AuthDomainError &&
         error.code === 'owner.auth.passkey-invalid' &&

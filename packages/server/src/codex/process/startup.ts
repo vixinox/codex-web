@@ -66,13 +66,13 @@ export async function startCodexProcess(input: StartupInput, userId: string, cre
     await startupRequest('account/login/start', () =>
       client.request('account/login/start', { type: 'apiKey', apiKey: credential.apiKey }),
     )
-    const account = (await startupRequest('account/read', () =>
-      client.request('account/read', {}),
-    )) as {
-      account?: { type?: unknown }
-      requiresOpenaiAuth?: unknown
-    }
-    if (account.account?.type !== 'apiKey' || account.requiresOpenaiAuth !== true) {
+    const account = await startupRequest('account/read', () => client.request('account/read', {}))
+    if (
+      !isRecord(account) ||
+      !isRecord(account.account) ||
+      account.account.type !== 'apiKey' ||
+      account.requiresOpenaiAuth !== true
+    ) {
       throw new Error('Codex API-key authentication verification failed')
     }
   } catch (error) {
@@ -140,4 +140,8 @@ async function startupRequest<T>(name: string, operation: () => Promise<T>): Pro
   } finally {
     if (timer) clearTimeout(timer)
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

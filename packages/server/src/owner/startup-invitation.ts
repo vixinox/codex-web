@@ -1,13 +1,13 @@
 import type { ServerConfig } from '../config.js'
 import type { OwnerConnector } from '../remote/connector.js'
 import { connectOwnerCli } from './cli-client.js'
-import { runOwnerCliCommand } from './cli.js'
+import { runOwnerCliCommand, type OwnerCliIO } from './cli.js'
 
 /** Show enrollment only in an interactive terminal; never send it to structured logs. */
 export async function showStartupInvitation(
   config: Pick<ServerConfig, 'dataRoot' | 'remoteRelayUrl'>,
   connector: Pick<OwnerConnector, 'waitUntilConnected'>,
-  io: Pick<typeof process, 'stdin' | 'stdout' | 'stderr'> = process,
+  io: OwnerCliIO = process,
   connect = connectOwnerCli,
 ) {
   if (!config.remoteRelayUrl || !io.stdout.isTTY || !io.stdin.isTTY) return

@@ -5,25 +5,38 @@ import { allThemes } from '../src/lib/theme/all-themes.ts'
 import { validateThemeInputs } from '../src/lib/theme/theme-input.ts'
 
 validateThemeInputs(allThemes)
+/** @type {Map<string, Color>} */
 const parsed = new Map()
-const parse = value => { if (!parsed.has(value)) parsed.set(value, new Color(value)); return parsed.get(value) }
+/** @param {string} value */
+const parse = value => { const found = parsed.get(value); if (found) return found; const color = new Color(value); parsed.set(value,color); return color }
+/** @param {string} a @param {string} b */
 const contrast = (a, b) => parse(a).contrastWCAG21(parse(b))
+/** @param {string} color */
 const luminance = color => parse(color).luminance
+/** @type {Map<string, string[]>} */
 const cache = new Map()
+/** @param {string} value @returns {`#${string}`} */
+function toHex(value) { return `#${parse(value).toString({format:"hex"}).slice(1)}` }
+
+/** @param {string[]} keys @returns {string[]} */
 function scale(keys) {
   const id = keys.join(',')
   if (!cache.has(id)) {
-    cache.set(id, createScale({ colorKeys: keys, colorSpace: 'LCH', swatches: 1024, fullScale: true }))
+    cache.set(id, createScale({ colorKeys: keys.map(key => toHex(key)), colorSpace: 'LCH', swatches: 1024, fullScale: true }))
   }
-  return cache.get(id)
+  return cache.get(id) ?? []
 }
 
+/** @type {Record<string, Record<string, string>>} */
 const result = {}
 for (const input of allThemes) {
   const dark = input.variant === 'dark'
+  /** @type {Record<string,string>} */
   const colors = {}
+  /** @type {[string,string,number][]} */
   const checks = []
   const neutral = scale([input.surface, input.ink])
+  /** @param {string} background @param {number} ratio @param {string[]} [palette] */
   function layer(background, ratio, palette = neutral) {
     const candidates = palette.filter(value => dark ? luminance(value) > luminance(background) : luminance(value) < luminance(background))
     const value = candidates.sort((a, b) => Math.abs(contrast(a, background) - ratio) - Math.abs(contrast(b, background) - ratio))[0]
@@ -39,6 +52,7 @@ for (const input of allThemes) {
   colors.pressed = layer(colors['surface-overlay'], 1.16)
   colors.selected = layer(colors['surface-overlay'], 1.24)
   const surfaces = ['canvas', 'surface', 'surface-subtle', 'surface-raised', 'surface-overlay', 'hover', 'pressed', 'selected']
+  /** @param {string} seed @param {string[]} backgrounds @param {number} minimum @param {string[]} [keys] */
   function foreground(seed, backgrounds, minimum, keys = [seed]) {
     const candidates = [seed, ...scale(keys)].filter(value => backgrounds.every(bg => contrast(value, bg) >= minimum))
     candidates.sort((a, b) => parse(seed).deltaEOK(parse(a)) - parse(seed).deltaEOK(parse(b)))
@@ -56,6 +70,7 @@ for (const input of allThemes) {
   colors['action-text'] = foreground(input.accent, backgrounds, 4.55)
   colors['focus-ring'] = foreground(input.accent, backgrounds, 3.05)
   colors.action = input.accent
+  /** @param {string} bg */
   const on = bg => contrast('#000000', bg) >= contrast('#ffffff', bg) ? '#000000' : '#ffffff'
   colors['text-on-accent'] = on(colors.action)
   // Keep a single foreground valid across all solid action states.
@@ -82,6 +97,7 @@ for (const input of allThemes) {
     for (const fg of ['border-strong', 'focus-ring']) checks.push([fg, surface, 3])
   }
   for (const bg of ['action', 'action-hover', 'action-pressed']) checks.push(['text-on-accent', bg, 4.5])
+  /** @type {[string,number][]} */
   const layerTargets = [['surface-subtle',1.08],['surface-raised',1.16],['surface-overlay',1.24]]
   for (const [role, target] of layerTargets) {
     if (Math.abs(contrast(colors[role], input.surface) - target) > 0.04) throw new Error(`${input.id}: unreachable ${role} target`)

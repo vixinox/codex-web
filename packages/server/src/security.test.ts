@@ -9,14 +9,14 @@ import {
   validateProviderConnection,
 } from './security.js'
 
-test('encrypts credentials with authenticated encryption', () => {
+void test('encrypts credentials with authenticated encryption', () => {
   const encrypted = encryptSecret('sk-secret-value', 'test-key-material')
   assert.notEqual(encrypted, 'sk-secret-value')
   assert.equal(decryptSecret(encrypted, 'test-key-material'), 'sk-secret-value')
   assert.throws(() => decryptSecret(encrypted, 'wrong-key'))
 })
 
-test('accepts outbound URLs without host or scheme allowlists', () => {
+void test('accepts outbound URLs without host or scheme allowlists', () => {
   assert.equal(validateOutboundUrl('https://api.example.com/'), 'https://api.example.com')
   assert.equal(validateOutboundUrl('http://evil.example.com'), 'http://evil.example.com')
   assert.equal(validateOutboundUrl('https://127.0.0.1'), 'https://127.0.0.1')
@@ -25,13 +25,13 @@ test('accepts outbound URLs without host or scheme allowlists', () => {
   assert.throws(() => validateOutboundUrl('https://user:password@api.example.com'))
 })
 
-test('accepts safe project directory names and rejects traversal', () => {
+void test('accepts safe project directory names and rejects traversal', () => {
   assert.equal(validateProjectName('demo-project_1'), 'demo-project_1')
   for (const name of ['..', '.', '../escape', 'nested/project', ''])
     assert.throws(() => validateProjectName(name))
 })
 
-test('validates provider credentials without following redirects', async () => {
+void test('validates provider credentials without following redirects', async () => {
   let request: { input: string | URL | Request; init?: RequestInit } | undefined
   await validateProviderConnection('https://api.example.com', 'secret', async (input, init) => {
     request = { input, init }

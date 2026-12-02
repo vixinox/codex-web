@@ -11,20 +11,26 @@ describe('chat model selection storage', () => {
   beforeEach(() => localStorage.clear())
 
   it('keeps the latest New Chat selection separate for each user', () => {
-    writeNewChatSelection('user-a', { model: 'gpt-5.6-terra', effort: 'high' })
+    writeNewChatSelection('user-a', {
+      model: 'gpt-5.6-terra',
+      effort: 'high',
+      collaborationMode: 'default',
+    })
 
-    expect(readNewChatSelection('user-a')).toMatchObject({ model: 'gpt-5.6-terra', effort: 'high' })
+    expect(readNewChatSelection('user-a')).toMatchObject({
+      model: 'gpt-5.6-terra',
+      effort: 'high',
+      collaborationMode: 'default',
+    })
     expect(readNewChatSelection('user-b')).toMatchObject({ model: '', effort: '' })
   })
 
-  it('restores the same New Chat selection independently of project', () => {
-    writeNewChatSelection('user-a', { model: 'gpt-5.5', effort: 'xhigh' })
-
-    expect(readNewChatSelection('user-a')).toMatchObject({ model: 'gpt-5.5', effort: 'xhigh' })
-  })
-
   it('keeps the last submitted selection separate for each Thread', () => {
-    writeThreadSelection('user-a', 'thread-1', { model: 'gpt-5.5', effort: 'xhigh' })
+    writeThreadSelection('user-a', 'thread-1', {
+      model: 'gpt-5.5',
+      effort: 'xhigh',
+      collaborationMode: 'default',
+    })
 
     expect(readThreadSelection('user-a', 'thread-1')).toMatchObject({
       model: 'gpt-5.5',
@@ -37,7 +43,7 @@ describe('chat model selection storage', () => {
   })
 
   it('falls back safely when stored values are invalid', () => {
-    localStorage.setItem('codex-web:chat-selection:v1:user-a:new', '{"model":"private"}')
+    localStorage.setItem('codex-web:chat-selection:v2:user-a:new', '{"model":"private"}')
 
     expect(readNewChatSelection('user-a')).toMatchObject({ model: '', effort: '' })
   })
@@ -50,6 +56,10 @@ describe('chat model selection storage', () => {
     })
 
     expect(readThreadSelection('user-a', 'thread-plan').collaborationMode).toBe('plan')
+    localStorage.setItem(
+      'codex-web:chat-selection:v2:user-a:thread:thread-old',
+      JSON.stringify({ model: 'model', effort: 'high' }),
+    )
     expect(readThreadSelection('user-a', 'thread-old').collaborationMode).toBe('default')
   })
 
@@ -57,7 +67,7 @@ describe('chat model selection storage', () => {
     writeThreadSelection(
       'user-a',
       'thread-1',
-      { model: 'gpt-5.6-terra', effort: 'high' },
+      { model: 'gpt-5.6-terra', effort: 'high', collaborationMode: 'default' },
       'project-a',
     )
 

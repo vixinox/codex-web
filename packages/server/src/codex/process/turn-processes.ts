@@ -58,13 +58,17 @@ export class TurnProcesses {
 
   observe(client: CodexRpcClient, method: unknown, params: Record<string, unknown>) {
     if (method === 'turn/completed') {
-      const turn = params.turn as { id?: string; status?: string } | undefined
-      if (typeof params.threadId === 'string' && turn?.id && turn.status === 'completed')
+      const turn = isRecord(params.turn) ? params.turn : undefined
+      if (
+        typeof params.threadId === 'string' &&
+        typeof turn?.id === 'string' &&
+        turn.status === 'completed'
+      )
         this.records(client).delete(JSON.stringify([params.threadId, turn.id]))
       return
     }
     if (method !== 'item/started' && method !== 'item/completed') return
-    const item = params.item as Record<string, unknown> | undefined
+    const item = isRecord(params.item) ? params.item : undefined
     if (
       item?.type !== 'commandExecution' ||
       typeof item.processId !== 'string' ||
@@ -122,4 +126,8 @@ export class TurnProcesses {
     record.cleanup = Promise.all([record.cleanup, cleanup]).then(() => undefined)
     return record.cleanup
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

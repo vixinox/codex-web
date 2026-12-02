@@ -11,13 +11,13 @@ import {
   type LogRecord,
 } from './logger.js'
 
-test('parseLogLevel defaults to info and accepts supported values', () => {
+void test('parseLogLevel defaults to info and accepts supported values', () => {
   assert.equal(parseLogLevel(undefined), 'info')
   assert.equal(parseLogLevel(' WARN '), 'warn')
   assert.throws(() => parseLogLevel('trace'), /Invalid LOG_LEVEL/)
 })
 
-test('logger filters by threshold and preserves child bindings', () => {
+void test('logger filters by threshold and preserves child bindings', () => {
   const records: LogRecord[] = []
   const logger = createLogger({ sink: (record) => records.push(record), level: 'warn' })
   logger.info('ignored')
@@ -28,7 +28,7 @@ test('logger filters by threshold and preserves child bindings', () => {
   assert.deepEqual(records[0]?.fields, { component: 'relay', role: 'client' })
 })
 
-test('sensitive fields and secret-like values are redacted', () => {
+void test('sensitive fields and secret-like values are redacted', () => {
   assert.deepEqual(
     sanitizeLogFields({
       apiKey: 'sk-secret',
@@ -39,7 +39,7 @@ test('sensitive fields and secret-like values are redacted', () => {
   )
 })
 
-test('TTY and collector formatters provide readable text and JSON Lines', () => {
+void test('TTY and collector formatters provide readable text and JSON Lines', () => {
   const record: LogRecord = {
     timestamp: '2026-11-05T00:00:00.000Z',
     level: 'info',
@@ -50,13 +50,14 @@ test('TTY and collector formatters provide readable text and JSON Lines', () => 
   assert.deepEqual(JSON.parse(formatJsonLine(record)), record)
 })
 
-test('runtime callers cannot add object values to log fields', () => {
+void test('runtime callers cannot add object values to log fields', () => {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Deliberately malformed runtime input verifies rejection beyond the static TypeScript contract.
   assert.deepEqual(sanitizeLogFields({ nested: { secret: 'value' } } as never), {
     nested: '[omitted]',
   })
 })
 
-test('sink failure is contained and invokes a fixed fallback without forwarding the error', () => {
+void test('sink failure is contained and invokes a fixed fallback without forwarding the error', () => {
   let fallbackCount = 0
   const logger = createLogger({
     level: 'info',
@@ -73,7 +74,7 @@ test('sink failure is contained and invokes a fixed fallback without forwarding 
   assert.equal(fallbackCount, 1)
 })
 
-test('error normalization is bounded, redacts causes, and omits stacks', () => {
+void test('error normalization is bounded, redacts causes, and omits stacks', () => {
   const error = new Error('Request failed', {
     cause: Object.assign(new Error('token=private-value in /home/user/project'), { code: 'EFAIL' }),
   })

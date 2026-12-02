@@ -1,3 +1,5 @@
+import { serviceFixture } from '../../test/quality-fixtures.js'
+import { methodContext } from '../../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,23 +9,22 @@ import { RemoteSettingsStore } from '../../remote/settings-store.js'
 import type { OwnerMethodContext } from '../session-runtime.js'
 import { createRemoteConfigurationOperations } from './remote-configuration.js'
 import { createOwnerMethodRegistry } from '../methods.js'
-import type { OwnerApplicationServices } from '../application-services.js'
 import { DEFAULT_REMOTE_DEPLOYMENT } from '@codex-web/protocol/deployment'
 
 const settings = { appOrigin: 'https://app.example.test', relayUrl: 'wss://relay.example.test/ws' }
 function context(kind: 'local' | 'relay', authenticated = true): OwnerMethodContext {
-  return {
+  return methodContext({
     owner: authenticated ? { ownerId: 'owner-a' } : null,
     transport: { kind },
-  } as OwnerMethodContext
+  })
 }
 
-test('local configuration persists pending values and only applies them after restart', async () => {
+void test('local configuration persists pending values and only applies them after restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'codex-remote-configuration-'))
   try {
     const store = new RemoteSettingsStore(root)
     const operations = createRemoteConfigurationOperations(store, { ...DEFAULT_REMOTE_DEPLOYMENT })
-    const registry = createOwnerMethodRegistry(operations as OwnerApplicationServices)
+    const registry = createOwnerMethodRegistry(serviceFixture(operations))
     const write = registry.get('owner.remote.configuration.write')!
     assert.equal(write.access, 'local')
     assert.equal(registry.get('owner.remote.configuration.read')?.access, 'authenticated')
@@ -53,7 +54,7 @@ test('local configuration persists pending values and only applies them after re
       active: settings,
       restartRequired: false,
     })
-    const restartedWrite = createOwnerMethodRegistry(restarted as OwnerApplicationServices).get(
+    const restartedWrite = createOwnerMethodRegistry(serviceFixture(restarted)).get(
       'owner.remote.configuration.write',
     )!
     assert.deepEqual(await restartedWrite.handle({ configuration: null }, context('local')), {
@@ -67,9 +68,9 @@ test('local configuration persists pending values and only applies them after re
   }
 })
 
-test('deployment checks are only available to authenticated local callers', async () => {
+void test('deployment checks are only available to authenticated local callers', async () => {
   const operations = createRemoteConfigurationOperations(undefined, null)
-  const registry = createOwnerMethodRegistry(operations as OwnerApplicationServices)
+  const registry = createOwnerMethodRegistry(serviceFixture(operations))
   assert.equal(registry.get('owner.remote.configuration.test')?.access, 'local')
   await assert.rejects(
     operations.remoteConfigurationTest(context('relay'), {

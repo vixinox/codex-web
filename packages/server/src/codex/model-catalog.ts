@@ -12,29 +12,25 @@ export function projectModelCatalog(
   allowedModels?: readonly string[],
   allowedEfforts?: readonly string[],
 ) {
-  const rows =
-    value && typeof value === 'object' && Array.isArray((value as { data?: unknown }).data)
-      ? (value as { data: unknown[] }).data
-      : []
+  const rows = isRecord(value) && Array.isArray(value.data) ? value.data : []
   const allowModel = allowedModels?.length ? new Set(allowedModels) : null
   const allowEffort = allowedEfforts?.length ? new Set(allowedEfforts) : null
   return rows.flatMap((row): RuntimeModel[] => {
-    if (!row || typeof row !== 'object') return []
-    const item = row as Record<string, unknown>
+    if (!isRecord(row)) return []
+    const item = row
     const id =
       typeof item.id === 'string' ? item.id : typeof item.model === 'string' ? item.model : ''
     if (!id || (allowModel && !allowModel.has(id))) return []
     const reasoningEfforts = Array.isArray(item.supportedReasoningEfforts)
       ? item.supportedReasoningEfforts.flatMap((entry) => {
-          if (!entry || typeof entry !== 'object') return []
-          const value = entry as Record<string, unknown>
-          const effort = typeof value.reasoningEffort === 'string' ? value.reasoningEffort : ''
+          if (!isRecord(entry)) return []
+          const effort = typeof entry.reasoningEffort === 'string' ? entry.reasoningEffort : ''
           return effort && (!allowEffort || allowEffort.has(effort))
             ? [
                 {
                   id: effort,
-                  ...(typeof value.description === 'string'
-                    ? { description: value.description }
+                  ...(typeof entry.description === 'string'
+                    ? { description: entry.description }
                     : {}),
                 },
               ]
@@ -59,4 +55,8 @@ export function projectModelCatalog(
       },
     ]
   })
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

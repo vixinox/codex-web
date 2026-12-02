@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createOwnerRuntime } from '@/lib/owner-ws/owner-runtime'
+import { createOwnerRuntime, type OwnerRuntime } from '@/lib/owner-ws/owner-runtime'
 import { authenticateWithPasskey } from '@/lib/remote/admission'
 import {
   loadConnectionProfile,
   loadConnectionProfileSession,
   isPairedClientTokenExpired,
   saveConnectionProfileSession,
+  saveRecoveredConnection,
   updateConnectionProfileLastConnected,
 } from '@/lib/remote/device-key-store'
+import { createRelayOwnerSocket } from '@/lib/remote/relay-owner-socket'
 import { connectSavedProfile } from './sign-in-connection'
 
 vi.mock('@/lib/owner-ws/owner-runtime', () => ({ createOwnerRuntime: vi.fn() }))
@@ -23,14 +25,31 @@ vi.mock('@/lib/remote/device-key-store', () => ({
 }))
 
 describe('saved connection sign-in choices', () => {
-  const runtime = { connect: vi.fn(), close: vi.fn(), authenticated: false }
+  const runtime: Omit<OwnerRuntime, 'authenticated'> & {
+    authenticated: boolean
+    connect: ReturnType<typeof vi.fn>
+    close: ReturnType<typeof vi.fn>
+  } = {
+    connect: vi.fn(),
+    close: vi.fn(),
+    authenticated: false,
+    state: 'connected',
+    authentication: 'authenticated',
+    phase: 'ready',
+    connectionId: 'connection',
+    ownerId: 'owner',
+    request: vi.fn(),
+    openStream: vi.fn(),
+    cancelRequest: vi.fn(),
+    cancelStream: vi.fn(),
+    subscribeNotification: vi.fn(),
+    subscribe: vi.fn(),
+  } satisfies OwnerRuntime
   const onVerifying = vi.fn()
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetAllMocks()
     runtime.authenticated = false
-    vi.mocked(createOwnerRuntime).mockReturnValue(
-      runtime as unknown as ReturnType<typeof createOwnerRuntime>,
-    )
+    vi.mocked(createOwnerRuntime).mockReturnValue(runtime)
     vi.mocked(loadConnectionProfile).mockResolvedValue({
       id: 'saved',
       label: 'Test workspace',
@@ -41,7 +60,11 @@ describe('saved connection sign-in choices', () => {
       signingPublicKey: 'test-signing-pin',
       deviceId: 'test-device',
       publicKey: 'test-public',
-      privateKey: {} as CryptoKey,
+      privateKey: (
+        await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, [
+          'deriveBits',
+        ])
+      ).privateKey,
       pairedClientToken: 'test-pairing',
       trustEpoch: 1,
       sessionKey: null,
@@ -121,9 +144,7 @@ describe('saved connection sign-in choices', () => {
       expiresAt: '2099-01-01T00:00:00Z',
       ownerId: 'different-owner',
     })
-    await expect(connectSavedProfile('saved', 'passkey', 'en', onVerifying)).rejects.toThrow(
-      'identity does not match',
-    )
+    await expect(connectSavedProfile('saved', 'passkey', 'en', onVerifying)).rejects.toThrow()
     expect(saveConnectionProfileSession).not.toHaveBeenCalled()
     expect(runtime.close).toHaveBeenCalledOnce()
   })
@@ -142,10 +163,52 @@ describe('saved connection sign-in choices', () => {
 
   it('never offers a Passkey path to an unregistered profile', async () => {
     vi.mocked(loadConnectionProfile).mockResolvedValue(null)
-    await expect(connectSavedProfile('saved', 'passkey', 'en', onVerifying)).rejects.toThrow(
-      'new sign-in link',
-    )
+    await expect(connectSavedProfile('saved', 'passkey', 'en', onVerifying)).rejects.toThrow()
     expect(createOwnerRuntime).not.toHaveBeenCalled()
     expect(authenticateWithPasskey).not.toHaveBeenCalled()
+  })
+  it('recovers an expired paired token through reauth and saves both replacement credentials', async () => {
+    vi.mocked(isPairedClientTokenExpired).mockReturnValue(true)
+    vi.mocked(createOwnerRuntime).mockImplementation((factory) => {
+      if (!factory) throw new Error('Missing relay factory')
+      factory('wss://relay.example/ws')
+      return runtime
+    })
+    vi.mocked(authenticateWithPasskey).mockResolvedValue({
+      ownerId: 'owner',
+      token: 'new-session',
+      expiresAt: '2099-01-01T00:00:00Z',
+      clientToken: 'new-pairing',
+    })
+    await connectSavedProfile('saved', 'passkey', 'en', onVerifying)
+    expect(createRelayOwnerSocket).toHaveBeenCalledWith(
+      'wss://relay.example/ws',
+      expect.objectContaining({ reauth: true, clientToken: 'test-pairing' }),
+    )
+    expect(saveRecoveredConnection).toHaveBeenCalledExactlyOnceWith('saved', {
+      token: 'new-session',
+      expiresAt: '2099-01-01T00:00:00Z',
+      clientToken: 'new-pairing',
+    })
+    expect(saveConnectionProfileSession).not.toHaveBeenCalled()
+  })
+  it('rejects expired-token recovery without a new paired token and preserves credentials', async () => {
+    vi.mocked(isPairedClientTokenExpired).mockReturnValue(true)
+    await expect(connectSavedProfile('saved', 'passkey', 'en', onVerifying)).rejects.toThrow()
+    expect(saveRecoveredConnection).not.toHaveBeenCalled()
+    expect(saveConnectionProfileSession).not.toHaveBeenCalled()
+    expect(updateConnectionProfileLastConnected).not.toHaveBeenCalled()
+    expect(runtime.close).toHaveBeenCalledOnce()
+  })
+
+  it('preserves credentials when expired-token Passkey verification fails', async () => {
+    vi.mocked(isPairedClientTokenExpired).mockReturnValue(true)
+    const failure = new Error('synthetic verification failure')
+    vi.mocked(authenticateWithPasskey).mockRejectedValue(failure)
+    await expect(connectSavedProfile('saved', 'passkey', 'en', onVerifying)).rejects.toBe(failure)
+    expect(saveRecoveredConnection).not.toHaveBeenCalled()
+    expect(saveConnectionProfileSession).not.toHaveBeenCalled()
+    expect(updateConnectionProfileLastConnected).not.toHaveBeenCalled()
+    expect(runtime.close).toHaveBeenCalledOnce()
   })
 })

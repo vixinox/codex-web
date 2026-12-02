@@ -1,29 +1,31 @@
 import {
   createConversationSnapshot,
-  type ConversationId,
-  type TurnId,
-  type MessageId,
-  type MessagePartId,
-  type ActivityId,
-  type InteractionId,
   type InteractionDetails,
-  type SourceId,
-  type SourceEventId,
   type Activity,
   type ConversationChange,
   type ConversationSnapshot,
 } from '@codex-web/conversation'
+import {
+  toConversationId,
+  toTurnId,
+  toMessageId,
+  toMessagePartId,
+  toActivityId,
+  toInteractionId,
+  toSourceId,
+  toSourceEventId,
+} from '@codex-web/conversation'
 import type { Scenario, ScenarioStep } from './replay'
 
-const cid = 'demo-conversation' as ConversationId
-const tid = 'demo-turn' as TurnId
-const mid = 'demo-answer' as MessageId
-const pid = 'demo-text' as MessagePartId
-const aid = 'demo-command' as ActivityId
-const secondAid = 'demo-command-2' as ActivityId
-const compactTurnId = 'demo-compaction-turn' as TurnId
-const compactActivityId = 'demo-compaction' as ActivityId
-const iid = 'demo-question' as InteractionId
+const cid = toConversationId('demo-conversation')
+const tid = toTurnId('demo-turn')
+const mid = toMessageId('demo-answer')
+const pid = toMessagePartId('demo-text')
+const aid = toActivityId('demo-command')
+const secondAid = toActivityId('demo-command-2')
+const compactTurnId = toTurnId('demo-compaction-turn')
+const compactActivityId = toActivityId('demo-compaction')
+const iid = toInteractionId('demo-question')
 const initial = (): ConversationSnapshot => ({
   ...createConversationSnapshot(cid),
   title: 'UI 场景工作台',
@@ -31,23 +33,23 @@ const initial = (): ConversationSnapshot => ({
     [tid]: {
       id: tid,
       status: 'inProgress',
-      messageIds: ['demo-user' as MessageId, mid],
+      messageIds: [toMessageId('demo-user'), mid],
       activityIds: [],
       itemOrder: [
-        { type: 'message', id: 'demo-user' as MessageId },
+        { type: 'message', id: toMessageId('demo-user') },
         { type: 'message', id: mid },
       ],
     },
   },
   messages: {
     'demo-user': {
-      id: 'demo-user' as MessageId,
+      id: toMessageId('demo-user'),
       turnId: tid,
       role: 'user',
       status: 'completed',
       parts: [
         {
-          id: 'user-text' as MessagePartId,
+          id: toMessagePartId('user-text'),
           type: 'text',
           text: '分析前端行为，展示本场景的结果。',
         },
@@ -62,19 +64,24 @@ const initial = (): ConversationSnapshot => ({
     },
   },
 })
-function sequence(changes: Omit<ConversationChange, 'identity'>[]): ScenarioStep[] {
+type ChangeInput = ConversationChange extends infer C
+  ? C extends ConversationChange
+    ? Omit<C, 'identity'>
+    : never
+  : never
+function sequence(changes: ChangeInput[]): ScenarioStep[] {
   return changes.map((change, index) => ({
     at: (index + 1) * 800,
     kind: 'change',
     change: {
       ...change,
       identity: {
-        sourceId: 'demo' as SourceId,
-        sourceEventId: `event-${index}` as SourceEventId,
+        sourceId: toSourceId('demo'),
+        sourceEventId: toSourceEventId(`event-${index}`),
         receivedAt: '2026-01-01T00:00:00Z',
         applicationSequence: index + 1,
       },
-    } as ConversationChange,
+    },
   }))
 }
 // Preserve discriminated input types rather than accepting arbitrary raw payloads.
@@ -160,20 +167,20 @@ function initialWithoutAssistant() {
 const assistantMessage = (id: string, partId: string, value: string) => ({
   type: 'message.upserted' as const,
   message: {
-    id: id as MessageId,
+    id: toMessageId(id),
     turnId: tid,
     role: 'assistant' as const,
     status: 'inProgress' as const,
-    parts: [{ id: partId as MessagePartId, type: 'text' as const, text: value }],
+    parts: [{ id: toMessagePartId(partId), type: 'text' as const, text: value }],
   },
 })
 const toolCall = (id: string, activity: Omit<Activity, 'id' | 'turnId'>) => ({
   type: 'activity.upserted' as const,
-  activity: { ...activity, id: id as ActivityId, turnId: tid },
+  activity: { ...activity, id: toActivityId(id), turnId: tid },
 })
 const toolStatus = (id: string, status: Activity['status']) => ({
   type: 'activity.statusChanged' as const,
-  activityId: id as ActivityId,
+  activityId: toActivityId(id),
   status,
 })
 export const scenarios: Scenario[] = [
@@ -272,7 +279,7 @@ export const scenarios: Scenario[] = [
         {
           type: 'activity.upserted',
           activity: {
-            id: 'file' as ActivityId,
+            id: toActivityId('file'),
             turnId: tid,
             kind: 'fileChange',
             status: 'completed',
@@ -312,7 +319,7 @@ export const scenarios: Scenario[] = [
         }),
         {
           type: 'activity.outputDelta',
-          activityId: 'batch-command-2' as ActivityId,
+          activityId: toActivityId('batch-command-2'),
           delta:
             'thread-assets.tsx: TranscriptCollapsibleContent\nthread-block.tsx: TranscriptCollapsibleContent',
         },
@@ -355,7 +362,7 @@ export const scenarios: Scenario[] = [
           link: {
             id: 'batch-agent-link-1',
             parentConversationId: cid,
-            activityId: 'batch-agent-1' as ActivityId,
+            activityId: toActivityId('batch-agent-1'),
             turnId: tid,
             task: '检查正文与工具分组顺序',
             status: 'running',
@@ -367,7 +374,7 @@ export const scenarios: Scenario[] = [
           link: {
             id: 'batch-agent-link-2',
             parentConversationId: cid,
-            activityId: 'batch-agent-2' as ActivityId,
+            activityId: toActivityId('batch-agent-2'),
             turnId: tid,
             task: '检查折叠区与动画状态',
             status: 'running',
@@ -433,7 +440,7 @@ export const scenarios: Scenario[] = [
           link: {
             id: 'batch-agent-link-2',
             parentConversationId: cid,
-            activityId: 'batch-agent-2' as ActivityId,
+            activityId: toActivityId('batch-agent-2'),
             turnId: tid,
             task: '检查折叠区与动画状态',
             status: 'completed',
@@ -445,7 +452,7 @@ export const scenarios: Scenario[] = [
           link: {
             id: 'batch-agent-link-1',
             parentConversationId: cid,
-            activityId: 'batch-agent-1' as ActivityId,
+            activityId: toActivityId('batch-agent-1'),
             turnId: tid,
             task: '检查正文与工具分组顺序',
             status: 'completed',
@@ -454,7 +461,7 @@ export const scenarios: Scenario[] = [
         toolStatus('batch-agent-1', 'completed'),
         {
           type: 'activity.outputDelta',
-          activityId: 'followup-command' as ActivityId,
+          activityId: toActivityId('followup-command'),
           delta: 'All matched files use the correct format.',
         },
         toolStatus('followup-command', 'completed'),
@@ -486,8 +493,8 @@ export const scenarios: Scenario[] = [
               status: 'inProgress',
             },
             identity: {
-              sourceId: 'demo' as SourceId,
-              sourceEventId: 'compaction-start' as SourceEventId,
+              sourceId: toSourceId('demo'),
+              sourceEventId: toSourceEventId('compaction-start'),
               receivedAt: '2026-01-01T00:00:00Z',
               applicationSequence: 1,
             },
@@ -506,8 +513,8 @@ export const scenarios: Scenario[] = [
               itemOrder: [],
             },
             identity: {
-              sourceId: 'demo' as SourceId,
-              sourceEventId: 'compaction-turn-start' as SourceEventId,
+              sourceId: toSourceId('demo'),
+              sourceEventId: toSourceEventId('compaction-turn-start'),
               receivedAt: '2026-01-01T00:00:00Z',
               applicationSequence: 2,
             },
@@ -521,8 +528,8 @@ export const scenarios: Scenario[] = [
             activityId: compactActivityId,
             status: 'completed',
             identity: {
-              sourceId: 'demo' as SourceId,
-              sourceEventId: 'compaction-complete' as SourceEventId,
+              sourceId: toSourceId('demo'),
+              sourceEventId: toSourceEventId('compaction-complete'),
               receivedAt: '2026-01-01T00:00:00Z',
               applicationSequence: 3,
             },
@@ -536,8 +543,8 @@ export const scenarios: Scenario[] = [
             turnId: compactTurnId,
             status: 'completed',
             identity: {
-              sourceId: 'demo' as SourceId,
-              sourceEventId: 'compaction-turn-complete' as SourceEventId,
+              sourceId: toSourceId('demo'),
+              sourceEventId: toSourceEventId('compaction-turn-complete'),
               receivedAt: '2026-01-01T00:00:00Z',
               applicationSequence: 4,
             },
@@ -551,9 +558,9 @@ export const scenarios: Scenario[] = [
       const turn = snapshot.turns[tid]
       if (turn) {
         turn.status = 'completed'
-        turn.messageIds = ['demo-user' as MessageId, mid]
+        turn.messageIds = [toMessageId('demo-user'), mid]
         turn.itemOrder = [
-          { type: 'message', id: 'demo-user' as MessageId },
+          { type: 'message', id: toMessageId('demo-user') },
           { type: 'message', id: mid },
         ]
       }
@@ -571,7 +578,7 @@ export const scenarios: Scenario[] = [
     '阻塞问卷',
     changes(
       question(true),
-      question(true, 'demo-question-2' as InteractionId, [
+      question(true, toInteractionId('demo-question-2'), [
         {
           id: 'priority',
           prompt: '本次检查更关注什么？',
@@ -598,7 +605,7 @@ export const scenarios: Scenario[] = [
           ],
         },
       ]),
-      question(true, 'demo-question-3' as InteractionId, [
+      question(true, toInteractionId('demo-question-3'), [
         {
           id: 'history',
           prompt: '已提交的问答记录应如何检查？',
@@ -637,6 +644,7 @@ export const scenarios: Scenario[] = [
         '三轮询问已完成：首轮 1 个问题，第二轮 2 个问题，第三轮 3 个问题。可展开问答记录核对每轮提交的答案。',
       ),
       end(),
+      // oxlint-disable-next-line oxc/no-map-spread -- Scenario timestamps are copied without mutating reusable change fixtures.
     ).map((step, index) => ({
       ...step,
       ...(index > 0 && index < 4
@@ -663,11 +671,11 @@ export const scenarios: Scenario[] = [
       },
       {
         type: 'interaction.opened',
-        interaction: { ...question(false).interaction, id: 'question-2' as InteractionId },
+        interaction: { ...question(false).interaction, id: toInteractionId('question-2') },
       },
       {
         type: 'interaction.cancelled',
-        interactionId: 'question-2' as InteractionId,
+        interactionId: toInteractionId('question-2'),
         status: 'expired',
       },
       text('保留两次问答记录。'),
@@ -751,6 +759,7 @@ export const scenarios: Scenario[] = [
           startedAt: 0,
         },
       },
+      // oxlint-disable-next-line oxc/no-map-spread -- Scenario Turn correlation is copied without mutating shared change fixtures.
       ...changes(text('已按 Turn ID 关联。'), end()).map((step) => ({
         ...step,
         at: step.at + 1500,
@@ -765,7 +774,7 @@ export const scenarios: Scenario[] = [
       {
         type: 'message.partAdded',
         messageId: mid,
-        part: { id: 'image' as MessagePartId, type: 'image', resourceId: 'demo-image' },
+        part: { id: toMessagePartId('image'), type: 'image', resourceId: 'demo-image' },
       },
       {
         type: 'activity.upserted',
@@ -817,9 +826,9 @@ function navigationSnapshot(count: number): ConversationSnapshot {
   const snapshot = createConversationSnapshot(cid)
   snapshot.title = 'Turn navigation'
   for (let index = 0; index < count; index += 1) {
-    const id = `round-${index}` as TurnId
-    const user = `${id}-user` as MessageId
-    const answer = `${id}-answer` as MessageId
+    const id = toTurnId(`round-${index}`)
+    const user = toMessageId(`${id}-user`)
+    const answer = toMessageId(`${id}-answer`)
     snapshot.turns[id] = { id, status: 'completed', messageIds: [user, answer], activityIds: [] }
     snapshot.messages[user] = {
       id: user,
@@ -828,7 +837,7 @@ function navigationSnapshot(count: number): ConversationSnapshot {
       status: 'completed',
       parts: [
         {
-          id: `${user}-text` as MessagePartId,
+          id: toMessagePartId(`${user}-text`),
           type: 'text',
           text: `第 ${index + 1} 轮：检查历史浏览与页面锚点。`,
         },
@@ -842,7 +851,7 @@ function navigationSnapshot(count: number): ConversationSnapshot {
       status: 'completed',
       parts: [
         {
-          id: `${answer}-text` as MessagePartId,
+          id: toMessagePartId(`${answer}-text`),
           type: 'text',
           text:
             `这是第 ${index + 1} 轮的回答。\n\n` +
@@ -858,7 +867,7 @@ function mcpSnapshot(): ConversationSnapshot {
   const snapshot = navigationSnapshot(3)
   const turn = Object.values(snapshot.turns)[0]
   for (let index = 0; index < 3; index += 1) {
-    const id = `mcp-${index}` as ActivityId
+    const id = toActivityId(`mcp-${index}`)
     snapshot.activities[id] = {
       id,
       turnId: turn.id,

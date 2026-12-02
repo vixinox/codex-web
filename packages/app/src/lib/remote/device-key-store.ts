@@ -492,22 +492,34 @@ function isConnectionProfileRecord(value: unknown): value is ConnectionProfileRe
 }
 
 function isNonExportableEcdhPrivateKey(value: unknown): value is CryptoKey {
-  return Boolean(
-    value &&
+  return (
+    value !== null &&
     typeof value === 'object' &&
-    (value as CryptoKey).extractable === false &&
-    (value as CryptoKey).type === 'private' &&
-    (value as CryptoKey).algorithm.name === 'ECDH',
+    'extractable' in value &&
+    value.extractable === false &&
+    'type' in value &&
+    value.type === 'private' &&
+    'algorithm' in value &&
+    value.algorithm !== null &&
+    typeof value.algorithm === 'object' &&
+    'name' in value.algorithm &&
+    value.algorithm.name === 'ECDH'
   )
 }
 
 function isAesSessionKey(value: unknown): value is CryptoKey {
-  return Boolean(
-    value &&
+  return (
+    value !== null &&
     typeof value === 'object' &&
-    (value as CryptoKey).extractable === false &&
-    (value as CryptoKey).type === 'secret' &&
-    (value as CryptoKey).algorithm.name === 'AES-GCM',
+    'extractable' in value &&
+    value.extractable === false &&
+    'type' in value &&
+    value.type === 'secret' &&
+    'algorithm' in value &&
+    value.algorithm !== null &&
+    typeof value.algorithm === 'object' &&
+    'name' in value.algorithm &&
+    value.algorithm.name === 'AES-GCM'
   )
 }
 
@@ -529,8 +541,8 @@ function isEncryptedProfileSession(value: unknown): value is EncryptedProfileSes
 }
 
 function getProfileId(value: unknown) {
-  return value && typeof value === 'object' && typeof (value as { id?: unknown }).id === 'string'
-    ? (value as { id: string }).id
+  return value && typeof value === 'object' && 'id' in value && typeof value.id === 'string'
+    ? value.id
     : ''
 }
 

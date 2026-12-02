@@ -222,7 +222,7 @@ function presentOwnerErrorSummary(error: unknown, locale: string): string {
     return localized(GENERIC_ERROR_COPY, locale)
   const copy =
     isKnownTelemetryErrorCode(error.code) && error.code.startsWith('owner.')
-      ? OWNER_ERROR_COPY[error.code as OwnerErrorCode]
+      ? Object.entries(OWNER_ERROR_COPY).find(([code]) => code === error.code)?.[1]
       : null
   if (!copy) return error.message ?? localized(GENERIC_ERROR_COPY, locale)
   if (error.code === TelemetryErrorCode.ownerEnrollmentTicketInvalid) {

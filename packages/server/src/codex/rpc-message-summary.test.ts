@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import { formatRpcMessageId, summarizeRpcShape } from './rpc-message-summary.js'
 
-test('summarizes structure and string lengths without including parameter values', () => {
+void test('summarizes structure and string lengths without including parameter values', () => {
   const summary = summarizeRpcShape({
     futureField: 'private chat body',
     nested: [{ delta: 'secret response text' }],
@@ -17,7 +17,7 @@ test('summarizes structure and string lengths without including parameter values
   assert.doesNotMatch(summary, /private chat body|secret response text|credential-value|Users/)
 })
 
-test('bounds deep, wide, and large array summaries', () => {
+void test('bounds deep, wide, and large array summaries', () => {
   const deep = { a: { b: { c: { d: { e: 'hidden' } } } } }
   const wide = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`field${index}`, true]))
   const array = Array.from({ length: 100 }, () => ({ value: 'text' }))
@@ -29,7 +29,7 @@ test('bounds deep, wide, and large array summaries', () => {
   assert.match(summarizeRpcShape(array), /length=100/)
 })
 
-test('formats request IDs without exposing string values', () => {
+void test('formats request IDs without exposing string values', () => {
   assert.equal(formatRpcMessageId(7), 'number:7')
   assert.match(formatRpcMessageId('request-secret'), /^string:length=14,fingerprint=/)
   assert.doesNotMatch(formatRpcMessageId('request-secret'), /request-secret/)

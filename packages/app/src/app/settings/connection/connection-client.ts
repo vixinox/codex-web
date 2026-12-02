@@ -121,26 +121,7 @@ function registrationToJson(credential: PublicKeyCredential) {
 function browserCreationOptions(
   options: PublicKeyCredentialCreationOptionsJSON,
 ): PublicKeyCredentialCreationOptions {
-  return {
-    ...options,
-    challenge: fromBase64Url(options.challenge),
-    user: { ...options.user, id: fromBase64Url(options.user.id) },
-    excludeCredentials: options.excludeCredentials?.map((item) => ({
-      type: 'public-key' as const,
-      id: fromBase64Url(item.id),
-      transports: item.transports?.filter(isAuthenticatorTransport),
-    })),
-  } as unknown as PublicKeyCredentialCreationOptions
-}
-
-function isAuthenticatorTransport(value: string): value is AuthenticatorTransport {
-  return ['ble', 'hybrid', 'internal', 'nfc', 'usb'].includes(value)
-}
-
-function fromBase64Url(value: string) {
-  const normalized = value.replace(/-/gu, '+').replace(/_/gu, '/')
-  const binary = atob(normalized + '='.repeat((4 - (normalized.length % 4)) % 4))
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0))
+  return PublicKeyCredential.parseCreationOptionsFromJSON(options)
 }
 
 function toBase64Url(bytes: Uint8Array) {

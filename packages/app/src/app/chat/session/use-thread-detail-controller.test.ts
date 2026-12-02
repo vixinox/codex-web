@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import { createConversationSnapshot, type ConversationId } from '@codex-web/conversation'
+import { createConversationSnapshot } from '@codex-web/conversation'
+import { toConversationId } from '@codex-web/conversation'
 import type { StreamHandlers } from '@/lib/owner-ws/owner-runtime'
 import type { ConversationClient } from '../domain/conversation-client'
 import { useThreadDetailController } from './controllers/use-thread-detail-controller'
@@ -116,7 +117,7 @@ it('opens, applies and replaces the production Conversation snapshot', async () 
 })
 
 it('shows loading on initial retry and retains the transcript on a stream failure', async () => {
-  const conversationId = 'retry-thread' as ConversationId
+  const conversationId = toConversationId('retry-thread')
   const watch = vi.fn<ConversationClient['watch']>().mockResolvedValue(undefined)
   const client = { watch }
   const mutations = { answerUserInput: vi.fn(), cancelTurn: vi.fn() }

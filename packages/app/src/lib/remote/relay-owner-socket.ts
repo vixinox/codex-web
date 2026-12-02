@@ -48,7 +48,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
     transportClosed = true
   })
 
-  socket.send = ((value: string) => {
+  socket.send = (value: string) => {
     if (failed || transportClosed) return
     const bytes = new TextEncoder().encode(value).byteLength
     if (queuedBytes + bytes > 1024 * 1024) {
@@ -86,7 +86,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
       .finally(() => {
         queuedBytes -= bytes
       })
-  }) as typeof socket.send
+  }
 
   socket.addEventListener('open', () => {
     // Relay sends a v2 challenge before accepting the single attach frame.
@@ -263,7 +263,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
         throw new Error('Owner identity does not match the saved connection.')
       const ownerKey = await importPublicKey(ownerPublicKey)
       if (failed || transportClosed || socket.readyState !== 1) return
-      key = (await deriveSessionKey(
+      key = await deriveSessionKey(
         target.privateKey,
         ownerKey,
         createSessionContext({
@@ -273,7 +273,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
           clientPublicKey: target.publicKey,
           connectionId: connectionId!,
         }),
-      )) as unknown as CryptoKey
+      )
       if (failed || transportClosed || socket.readyState !== 1) return
       originalSend(
         encodeFrame({

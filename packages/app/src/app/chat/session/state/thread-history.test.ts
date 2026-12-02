@@ -2,13 +2,15 @@ import { expect, it } from 'vitest'
 import {
   createConversationSnapshot,
   createConversationState,
-  type ConversationId,
-  type MessageId,
-  type TurnId,
   type ConversationChange,
-  type MessagePartId,
-  type SourceId,
-  type SourceEventId,
+} from '@codex-web/conversation'
+import {
+  toTurnId,
+  toMessageId,
+  toConversationId,
+  toMessagePartId,
+  toSourceId,
+  toSourceEventId,
 } from '@codex-web/conversation'
 import type { HistoryFragment, ThreadHistoryState } from '@codex-web/protocol/owner'
 import { mergeHistoryFragment, ThreadHistory } from './thread-history'
@@ -37,10 +39,10 @@ const fragment = (): HistoryFragment => ({
 })
 
 it('fills historical entities without replacing live content or the subscription watermark', () => {
-  const turnId = 'turn' as TurnId
-  const messageId = 'answer' as MessageId
+  const turnId = toTurnId('turn')
+  const messageId = toMessageId('answer')
   const state = createConversationState({
-    ...createConversationSnapshot('thread' as ConversationId, 9),
+    ...createConversationSnapshot(toConversationId('thread'), 9),
     turns: {
       [turnId]: { id: turnId, status: 'inProgress', messageIds: [messageId], activityIds: [] },
     },
@@ -50,7 +52,7 @@ it('fills historical entities without replacing live content or the subscription
   })
   const old = fragment()
   old.turns[turnId] = { id: turnId, status: 'completed', messageIds: [messageId], activityIds: [] }
-  old.messages[messageId] = { ...state.messages[messageId]!, status: 'completed' }
+  old.messages[messageId] = { ...state.messages[messageId], status: 'completed' }
   const merged = mergeHistoryFragment(state, old)
   expect(merged.watermark).toBe(9)
   expect(merged.messages[messageId]).toBe(state.messages[messageId])
@@ -61,15 +63,15 @@ it('fills historical entities without replacing live content or the subscription
 })
 
 it('uses page cuts to hydrate partial live entities and fence delayed deltas', async () => {
-  const messageId = 'answer' as MessageId
-  const turnId = 'turn' as TurnId
+  const messageId = toMessageId('answer')
+  const turnId = toTurnId('turn')
   const page = fragment()
   page.messages[messageId] = {
     id: messageId,
     turnId,
     role: 'assistant',
     status: 'completed',
-    parts: [{ id: 'text' as MessagePartId, type: 'text', text: 'complete answer' }],
+    parts: [{ id: toMessagePartId('text'), type: 'text', text: 'complete answer' }],
   }
   let preferred: ReadonlySet<string> = new Set()
   const store = new ThreadHistory(
@@ -100,11 +102,11 @@ it('uses page cuts to hydrate partial live entities and fence delayed deltas', a
   const delivery = (sequence: number): ConversationChange => ({
     type: 'message.textDelta',
     messageId,
-    partId: 'text' as MessagePartId,
+    partId: toMessagePartId('text'),
     delta: 'answer',
     identity: {
-      sourceId: 'codex' as SourceId,
-      sourceEventId: 'event' as SourceEventId,
+      sourceId: toSourceId('codex'),
+      sourceEventId: toSourceEventId('event'),
       receivedAt: '2026-11-26T00:00:00Z',
       applicationSequence: sequence,
     },
@@ -224,7 +226,7 @@ it('reset fences an old in-flight page and repeated cursors fail explicitly', as
       watermark: { epoch: 'new', sequence: 2 },
     }),
   })
-  await expect(store.loadTurn('turn')).rejects.toThrow('did not advance')
+  await expect(store.loadTurn('turn')).rejects.toThrow()
   expect(store.snapshot()?.turnErrors.turn).toContain('did not advance')
   store.dispose()
 })

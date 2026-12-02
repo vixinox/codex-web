@@ -40,7 +40,7 @@ export function MobileWorkspaceNavigation({
   }, [locationKey, open])
 
   React.useEffect(() => {
-    if (!open) return
+    if (!open) return undefined
     const onPopState = () => setOpen(false)
     window.addEventListener('popstate', onPopState)
     return () => {
@@ -49,7 +49,7 @@ export function MobileWorkspaceNavigation({
     }
   }, [open])
   React.useEffect(() => {
-    if (!open) return
+    if (!open) return undefined
     window.history.pushState({ mobileNavigation: true }, '')
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false)

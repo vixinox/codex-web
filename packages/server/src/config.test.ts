@@ -23,14 +23,14 @@ function withEnvironment(run: (dataRoot: string) => void) {
   }
 }
 
-test('rejects non-loopback server hosts', () => {
+void test('rejects non-loopback server hosts', () => {
   withEnvironment(() => {
     process.env.SERVER_HOST = '0.0.0.0'
     assert.throws(() => loadServerConfig(), /SERVER_HOST must remain loopback/)
   })
 })
 
-test('ignores removed Owner remote environment variables and uses the built-in deployment', () => {
+void test('ignores removed Owner remote environment variables and uses the built-in deployment', () => {
   withEnvironment(() => {
     process.env.CODEX_APP_ORIGIN = 'https://ignored.example.test'
     process.env.CODEX_REMOTE_RELAY_URL = 'wss://ignored.example.test/ws'
@@ -46,7 +46,7 @@ test('ignores removed Owner remote environment variables and uses the built-in d
   })
 })
 
-test('an explicit persisted disable remains local-only', () => {
+void test('an explicit persisted disable remains local-only', () => {
   withEnvironment((dataRoot) => {
     writeFileSync(
       join(dataRoot, 'remote-settings.json'),
@@ -59,7 +59,7 @@ test('an explicit persisted disable remains local-only', () => {
   })
 })
 
-test('loads persisted remote settings and derives the WebAuthn RP ID', () => {
+void test('loads persisted remote settings and derives the WebAuthn RP ID', () => {
   withEnvironment((dataRoot) => {
     writeFileSync(
       join(dataRoot, 'remote-settings.json'),
@@ -88,7 +88,7 @@ test('loads persisted remote settings and derives the WebAuthn RP ID', () => {
   })
 })
 
-test('rejects invalid persisted settings instead of trusting environment or silently disabling them', () => {
+void test('rejects invalid persisted settings instead of trusting environment or silently disabling them', () => {
   withEnvironment((dataRoot) => {
     writeFileSync(
       join(dataRoot, 'remote-settings.json'),

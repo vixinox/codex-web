@@ -48,13 +48,15 @@ export function verifyJsonRpc(executable: string, version: string, home: string)
         if (!line) continue
         let message: Record<string, unknown>
         try {
-          message = JSON.parse(line) as Record<string, unknown>
+          const parsed: unknown = JSON.parse(line)
+          if (!isRecord(parsed)) throw new Error('Invalid JSON-RPC message')
+          message = parsed
         } catch {
           finish(new Error('App Server protocol smoke test received non-JSON stdout'))
           return
         }
         if (message.id === 1) {
-          const result = message.result as Record<string, unknown> | undefined
+          const result = isRecord(message.result) ? message.result : undefined
           const userAgent = result?.userAgent
           if (typeof userAgent !== 'string' || !userAgent.includes(version)) {
             finish(new Error('App Server initialize response did not match the selected release'))
@@ -75,4 +77,8 @@ export function verifyJsonRpc(executable: string, version: string, home: string)
       })}\n`,
     )
   })
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

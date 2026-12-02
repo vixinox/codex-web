@@ -62,8 +62,7 @@ export type TelemetryErrorCode = KnownTelemetryErrorCode | (string & {})
 
 export function isKnownTelemetryErrorCode(value: unknown): value is KnownTelemetryErrorCode {
   return (
-    typeof value === 'string' &&
-    Object.values(TelemetryErrorCode).includes(value as KnownTelemetryErrorCode)
+    typeof value === 'string' && Object.values(TelemetryErrorCode).some((code) => code === value)
   )
 }
 

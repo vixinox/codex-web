@@ -4,12 +4,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test, { type TestContext } from 'node:test'
 
-import type {
-  ConversationChange,
-  ConversationId,
-  SourceEventId,
-  SourceId,
-} from '@codex-web/conversation'
+import type { ConversationChange } from '@codex-web/conversation'
+import { toConversationId, toSourceId, toSourceEventId } from '@codex-web/conversation'
 import type { DomainEventEnvelope } from '@codex-web/protocol/owner'
 
 import { openEventStoreTestDatabase } from './event-store-test-fixture.js'
@@ -35,11 +31,11 @@ function fixture(context: TestContext) {
 function event(id: number, conversationId = 'thread-a', applicationSequence = id) {
   const change: ConversationChange = {
     type: 'conversation.updated',
-    conversationId: conversationId as ConversationId,
+    conversationId: toConversationId(conversationId),
     status: 'active',
     identity: {
-      sourceId: 'synthetic-store-test' as SourceId,
-      sourceEventId: `source-${id}` as SourceEventId,
+      sourceId: toSourceId('synthetic-store-test'),
+      sourceEventId: toSourceEventId(`source-${id}`),
       receivedAt: createdAt,
       applicationSequence,
     },
@@ -55,12 +51,13 @@ function event(id: number, conversationId = 'thread-a', applicationSequence = id
   return { id, message }
 }
 
-test('stores only typed changes, retains each conversation, and reconstructs replay envelopes', async (context) => {
+void test('stores only typed changes, retains each conversation, and reconstructs replay envelopes', async (context) => {
   const { db, store } = fixture(context)
   const first = event(1)
   const other = event(2, 'thread-b')
   const earlier = event(3)
   const latest = event(4)
+  // oxlint-disable-next-line no-await-in-loop -- Append and replay events in sequence so cursor and retention assertions observe committed state.
   for (const entry of [first, other, earlier, latest]) await store.append(ownerId, entry)
   await store.retainPerThread(2)
 
@@ -81,13 +78,13 @@ test('stores only typed changes, retains each conversation, and reconstructs rep
   assert.deepEqual(restored, { nextId: 5, events: { [ownerId]: [other, earlier, latest] } })
 })
 
-test('rejects append with a mismatched application sequence without persisting a row', async (context) => {
+void test('rejects append with a mismatched application sequence without persisting a row', async (context) => {
   const { db, store } = fixture(context)
   await assert.rejects(store.append(ownerId, event(1, 'thread-a', 2)))
   assert.deepEqual(db.select().from(conversationEvent).all(), [])
 })
 
-test('skips invalid persisted changes without reusing their sequence on restore', async (context) => {
+void test('skips invalid persisted changes without reusing their sequence on restore', async (context) => {
   const warnings = context.mock.method(log, 'warn', () => undefined)
   const { driver, store } = fixture(context)
   const valid = event(1)
@@ -110,7 +107,7 @@ test('skips invalid persisted changes without reusing their sequence on restore'
   assert.equal(warnings.mock.callCount(), 2)
 })
 
-test('paginates valid changes without crossing the replay cut', async (context) => {
+void test('paginates valid changes without crossing the replay cut', async (context) => {
   context.mock.method(log, 'warn', () => undefined)
   const { driver, store } = fixture(context)
   const insert = driver.prepare(
@@ -143,10 +140,11 @@ test('paginates valid changes without crossing the replay cut', async (context) 
   })
 })
 
-test('captures a cold thread from SQLite and accepts its snapshot cursor', async (context) => {
+void test('captures a cold thread from SQLite and accepts its snapshot cursor', async (context) => {
   const { store } = fixture(context)
   const first = event(1)
   await store.append(ownerId, first)
+  // oxlint-disable-next-line no-await-in-loop -- Append and replay events in sequence so cursor and retention assertions observe committed state.
   for (let id = 2; id <= 501; id++) await store.append(ownerId, event(id, 'thread-b'))
   const hub = new EventHub(store)
   await hub.restoreFrom(store)
@@ -155,8 +153,8 @@ test('captures a cold thread from SQLite and accepts its snapshot cursor', async
   const { history, sequence } = await hub.captureThreadSnapshot(ownerId, 'thread-a')
   assert.deepEqual(history, [first])
   assert.equal(sequence, first.id)
-  assert.equal(await hub.isCursorAhead(ownerId, 'thread-a', sequence), false)
-  assert.equal(await hub.isCursorAhead(ownerId, 'thread-a', 502), true)
+  assert.equal(hub.isCursorAhead(ownerId, 'thread-a', sequence), false)
+  assert.equal(hub.isCursorAhead(ownerId, 'thread-a', 502), true)
   const delivered: number[] = []
   let resets = 0
   const unsubscribe = await hub.subscribeFrom(
@@ -176,7 +174,7 @@ test('captures a cold thread from SQLite and accepts its snapshot cursor', async
   }
 })
 
-test('a malformed SQLite row stops replay before later valid changes', async (context) => {
+void test('a malformed SQLite row stops replay before later valid changes', async (context) => {
   context.mock.method(log, 'warn', () => undefined)
   const { driver, store } = fixture(context)
   await store.append(ownerId, event(1))
@@ -199,6 +197,7 @@ test('a malformed SQLite row stops replay before later valid changes', async (co
   for (const scope of ['thread-a', undefined]) {
     const delivered: number[] = []
     let resets = 0
+    // oxlint-disable-next-line no-await-in-loop -- Append and replay events in sequence so cursor and retention assertions observe committed state.
     await hub.subscribeFrom(
       ownerId,
       scope,
@@ -212,7 +211,7 @@ test('a malformed SQLite row stops replay before later valid changes', async (co
   await assert.rejects(hub.captureThreadSnapshot(ownerId, 'thread-a'))
 })
 
-test('rejects a snapshot cut at a corrupt SQLite tail with no later valid row', async (context) => {
+void test('rejects a snapshot cut at a corrupt SQLite tail with no later valid row', async (context) => {
   context.mock.method(log, 'warn', () => undefined)
   const { driver, store } = fixture(context)
   const first = event(1)

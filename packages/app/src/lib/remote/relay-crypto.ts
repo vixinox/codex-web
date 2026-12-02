@@ -29,7 +29,7 @@ function aad(sequence: number) {
 }
 
 export async function generatePersistentDeviceKeyPair(): Promise<CryptoKeyPair> {
-  return (await subtle().generateKey(ecdh, false, ['deriveBits'])) as CryptoKeyPair
+  return await subtle().generateKey(ecdh, false, ['deriveBits'])
 }
 
 export async function serializePublicKey(key: CryptoKey) {

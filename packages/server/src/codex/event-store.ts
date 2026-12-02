@@ -1,4 +1,3 @@
-import type { ConversationChange } from '@codex-web/conversation'
 import { asc, desc, and, count, eq, gt, lte, max, min, sql } from 'drizzle-orm'
 import { conversationEvent } from '../db/schema.js'
 import type { Database } from '../database.js'
@@ -39,7 +38,7 @@ export class SqliteEventStore {
       .limit(500)
     const events: EventHubSnapshot['events'] = {}
     const rejected = rejectionTracker()
-    const nextId = Number(sequence?.maxId ?? 0) + 1
+    const nextId = (sequence?.maxId ?? 0) + 1
     for (const row of rows.reverse()) {
       const message = parseStoredChange(row, rejected.reject)
       if (!message) continue
@@ -82,7 +81,7 @@ export class SqliteEventStore {
 
   async append(userId: string, event: { id: number; message: DomainEventEnvelope }) {
     const { threadId, createdAt, payload } = event.message
-    const change = payload.change as ConversationChange | undefined
+    const change = isConversationChange(payload.change) ? payload.change : undefined
     if (
       event.message.type !== 'conversation.change' ||
       event.message.eventId !== event.id ||
@@ -161,7 +160,7 @@ export class SqliteEventStore {
         ),
       )
     return (
-      Number(result?.count ?? 0) >= THREAD_EVENT_LIMIT &&
+      (result?.count ?? 0) >= THREAD_EVENT_LIMIT &&
       result?.earliestId !== null &&
       result?.earliestId !== undefined &&
       afterId < result.earliestId - 1
@@ -253,13 +252,13 @@ function rejectionTracker() {
       counts.set(reason, (counts.get(reason) ?? 0) + 1)
     },
     log(scope: string) {
-      const count = [...counts.values()].reduce((total, value) => total + value, 0)
-      if (count === 0) return
+      const countEntry = [...counts.values()].reduce((total, value) => total + value, 0)
+      if (countEntry === 0) return
       const reasons = [...counts]
         .sort(([left], [right]) => left.localeCompare(right))
         .map(([reason, rejected]) => `${reason}:${rejected}`)
         .join(',')
-      log.warn('codex.event-store.records-rejected', { scope, count, reasons })
+      log.warn('codex.event-store.records-rejected', { scope, count: countEntry, reasons })
     },
   }
 }

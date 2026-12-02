@@ -3,12 +3,12 @@ import { PassThrough } from 'node:stream'
 import test from 'node:test'
 import { showStartupInvitation } from './startup-invitation.js'
 
-test('startup never issues invitations to noninteractive output or when remote is disabled', async () => {
+void test('startup never issues invitations to noninteractive output or when remote is disabled', async () => {
   const io = {
     stdin: Object.assign(new PassThrough(), { isTTY: false }),
     stdout: Object.assign(new PassThrough(), { isTTY: false }),
     stderr: new PassThrough(),
-  } as unknown as Pick<typeof process, 'stdin' | 'stdout' | 'stderr'>
+  }
   let calls = 0
   const connector = {
     waitUntilConnected: async () => {
@@ -24,7 +24,7 @@ test('startup never issues invitations to noninteractive output or when remote i
   assert.equal(calls, 0)
 })
 
-test('startup remote failure leaves local access available without printing an invitation', async () => {
+void test('startup remote failure leaves local access available without printing an invitation', async () => {
   const output = new PassThrough()
   const errors: string[] = []
   output.on('data', (chunk) => errors.push(String(chunk)))
@@ -32,7 +32,7 @@ test('startup remote failure leaves local access available without printing an i
     stdin: Object.assign(new PassThrough(), { isTTY: true }),
     stdout: Object.assign(new PassThrough(), { isTTY: true }),
     stderr: output,
-  } as unknown as Pick<typeof process, 'stdin' | 'stdout' | 'stderr'>
+  }
   await showStartupInvitation(
     { dataRoot: 'unused', remoteRelayUrl: 'wss://relay.test/ws' },
     {
@@ -49,7 +49,7 @@ test('startup remote failure leaves local access available without printing an i
   assert.doesNotMatch(errors.join(''), /app\/enroll/)
 })
 
-test('interactive startup issues a single invitation only after Relay is ready', async () => {
+void test('interactive startup issues a single invitation only after Relay is ready', async () => {
   const chunks: string[] = []
   const stdout = Object.assign(new PassThrough(), { isTTY: true })
   stdout.on('data', (chunk) => chunks.push(String(chunk)))
@@ -57,7 +57,7 @@ test('interactive startup issues a single invitation only after Relay is ready',
     stdin: Object.assign(new PassThrough(), { isTTY: true }),
     stdout,
     stderr: new PassThrough(),
-  } as unknown as Pick<typeof process, 'stdin' | 'stdout' | 'stderr'>
+  }
   let ready = false
   let issued = 0
   await showStartupInvitation(

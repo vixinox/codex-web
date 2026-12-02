@@ -45,7 +45,7 @@ function socket() {
   const closed: Array<[number?, string?]> = []
   const value: RelaySocket = {
     send(data) {
-      sent.push(String(data))
+      sent.push(typeof data === 'string' ? data : new TextDecoder().decode(data))
     },
     close(code, reason) {
       closed.push([code, reason])
@@ -55,7 +55,7 @@ function socket() {
   return { value, sent, closed }
 }
 
-test('owner attach requires the issued challenge proof and establishes signed identity routing', async () => {
+void test('owner attach requires the issued challenge proof and establishes signed identity routing', async () => {
   const fixture = await ownerFixture()
   const router = new RelayRouter({})
   const nonce = randomBytes(32).toString('base64url')
@@ -71,7 +71,7 @@ test('owner attach requires the issued challenge proof and establishes signed id
   assert.equal(bad.ok, false)
 })
 
-test('signed clients are isolated by owner identity and expired credentials require reauth admission', async () => {
+void test('signed clients are isolated by owner identity and expired credentials require reauth admission', async () => {
   const fixture = await ownerFixture()
   const router = new RelayRouter({})
   const nonce = randomBytes(32).toString('base64url')
@@ -119,7 +119,7 @@ test('signed clients are isolated by owner identity and expired credentials requ
   )
 })
 
-test('owner identity cannot be silently replaced for an existing node ID', async () => {
+void test('owner identity cannot be silently replaced for an existing node ID', async () => {
   const first = await ownerFixture()
   const second = await ownerFixture()
   const router = new RelayRouter({})
@@ -168,7 +168,7 @@ async function clientAttachment(
   } as const
 }
 
-test('a freshly signed same Owner replaces the link and invalidates its invitation and clients', async () => {
+void test('a freshly signed same Owner replaces the link and invalidates its invitation and clients', async () => {
   const router = new RelayRouter({})
   const owner = await admittedOwner(router)
   const reference = randomBytes(18).toString('base64url')
@@ -198,7 +198,7 @@ test('a freshly signed same Owner replaces the link and invalidates its invitati
   assert.equal(router.connectionCount(), 1)
 })
 
-test('paired verification cannot commit into a lost or replaced Owner generation', async () => {
+void test('paired verification cannot commit into a lost or replaced Owner generation', async () => {
   const router = new RelayRouter({})
   const owner = await admittedOwner(router)
   const attachment = await clientAttachment(owner)
@@ -208,7 +208,7 @@ test('paired verification cannot commit into a lost or replaced Owner generation
   assert.equal(router.connectionCount(), 0)
 })
 
-test('concurrent duplicate client IDs are rejected without evicting the winning slot', async () => {
+void test('concurrent duplicate client IDs are rejected without evicting the winning slot', async () => {
   const router = new RelayRouter({})
   const owner = await admittedOwner(router)
   const attachment = await clientAttachment(owner)
@@ -223,7 +223,7 @@ test('concurrent duplicate client IDs are rejected without evicting the winning 
   assert.equal(router.connectionCount(), 2)
 })
 
-test('registration is limited to five minutes and all control messages share the node budget', async () => {
+void test('registration is limited to five minutes and all control messages share the node budget', async () => {
   const router = new RelayRouter({ messagesPerSecond: 1, now: () => 0 })
   const owner = await admittedOwner(router)
   const reference = randomBytes(18).toString('base64url')
@@ -250,7 +250,7 @@ test('registration is limited to five minutes and all control messages share the
   )
 })
 
-test('byte exhaustion closes addressed client while keeping Owner and unrelated clients alive', async () => {
+void test('byte exhaustion closes addressed client while keeping Owner and unrelated clients alive', async () => {
   const router = new RelayRouter({ now: () => 0 })
   const owner = await admittedOwner(router)
   const first = socket(),

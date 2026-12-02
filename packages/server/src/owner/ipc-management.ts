@@ -1,4 +1,3 @@
-import type { OwnerApplicationServices } from './application-services.js'
 import type { OwnerIpcDispatcher } from './ipc.js'
 
 /** Commands accepted by the local CLI while the Owner process is running. */
@@ -14,9 +13,14 @@ export const OWNER_IPC_MANAGEMENT_COMMANDS: ReadonlySet<string> = new Set([
  * Exposes the narrow local-management surface to IPC. This intentionally does
  * not forward arbitrary RPC names or parameters to the Owner method registry.
  */
-export function createOwnerIpcManagementDispatcher(
-  services: Pick<OwnerApplicationServices, 'localManagement'>,
-): OwnerIpcDispatcher {
+export function createOwnerIpcManagementDispatcher(services: {
+  localManagement: {
+    enrollmentIssue(): Promise<unknown>
+    listDevices(): Promise<unknown>
+    revokeDevice(deviceId: string): Promise<unknown>
+    revokeAllDevices(): Promise<unknown>
+  }
+}): OwnerIpcDispatcher {
   return async (command, params) => {
     const management = services.localManagement
     switch (command) {

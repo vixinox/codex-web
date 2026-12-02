@@ -18,7 +18,7 @@ function config(dataRoot: string): ServerConfig {
   }
 }
 
-test('maps only supported release targets', () => {
+void test('maps only supported release targets', () => {
   assert.equal(
     targetFor('win32', 'x64').assetName,
     'codex-app-server-package-x86_64-pc-windows-msvc.tar.gz',
@@ -39,7 +39,7 @@ test('maps only supported release targets', () => {
   assert.throws(() => targetFor('freebsd', 'x64'), /not supported/)
 })
 
-test('discovers a compatible candidate without changing the active runtime', async () => {
+void test('discovers a compatible candidate without changing the active runtime', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'codex-web-runtime-test-'))
   const release = {
     tag_name: 'rust-v0.153.4',
@@ -72,7 +72,7 @@ test('discovers a compatible candidate without changing the active runtime', asy
   }
 })
 
-test('records an offline release check without discarding the usable state', async () => {
+void test('records an offline release check without discarding the usable state', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'codex-web-runtime-test-'))
   const request: typeof fetch = async () => {
     throw new Error('network offline')
@@ -88,7 +88,7 @@ test('records an offline release check without discarding the usable state', asy
   }
 })
 
-test('uses a verified complete package when the latest release check is offline', async () => {
+void test('uses a verified complete package when the latest release check is offline', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'codex-web-runtime-test-'))
   let requests = 0
   const request: typeof fetch = async () => {
@@ -110,6 +110,7 @@ test('uses a verified complete package when the latest release check is offline'
       'codex-resources/codex-command-runner.exe',
       'codex-resources/codex-windows-sandbox-setup.exe',
     ]) {
+      // oxlint-disable-next-line no-await-in-loop -- Prepare required package files before validating the package.
       await writeFile(path.join(packageRoot, relativePath), '')
     }
     const sha256 = createHash('sha256').update('verified-runtime').digest('hex')

@@ -1,7 +1,7 @@
+import { methodContext } from '../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createDeviceManagement } from './device-management.js'
-import type { OwnerMethodContext } from './session-runtime.js'
 
 function fixture() {
   const peers = new Set<string>()
@@ -19,7 +19,8 @@ function fixture() {
     unregisterEnrollmentReference: async () => {
       reference = undefined
     },
-    listDevices: async () => [...peers].map((id) => ({ id })),
+    listDevices: async () =>
+      [...peers].map((id) => ({ id, createdAt: '2026-01-01T00:00:00Z', lastSeenAt: null })),
     async disconnectDevice(id?: string) {
       if (id) connected.delete(id)
       else connected.clear()
@@ -34,7 +35,15 @@ function fixture() {
     },
     createPairedClientToken: async (id: string) => `paired-${id}`,
     trust: {
-      identity: async () => ({ nodeId: 'node', trustEpoch: 3, ownerPublicKey: 'owner-key' }),
+      identity: async () => ({
+        nodeId: 'node',
+        trustEpoch: 3,
+        ownerPublicKey: 'owner-key',
+        signingPublicKey: 'signing-key',
+        signature: 'signature',
+        privateKey: 'private',
+        signingPrivateKey: 'signing-private',
+      }),
       async trustPeerWithStatus(key: string) {
         const created = !peers.has(key)
         peers.add(key)
@@ -48,13 +57,13 @@ function fixture() {
     async registerDevice(id: string) {
       authorized.add(id)
     },
-    async createSession(id: string) {
+    async createSession(_id: string) {
       const token = `session-${++sessionSequence}`
       sessions.add(token)
-      return { sessionId: id, token, expiresAt: '2027-01-01T00:00:00Z' }
+      return { sessionId: crypto.randomUUID(), token, expiresAt: '2027-01-01T00:00:00Z' }
     },
     async logout(token: string) {
-      sessions.delete(token)
+      return { revoked: sessions.delete(token) }
     },
     async markDeviceRevoked(id: string) {
       authorized.delete(id)
@@ -63,14 +72,9 @@ function fixture() {
       authorized.clear()
     },
   }
-  const manager = createDeviceManagement(
-    remote as never,
-    auth as never,
-    'owner',
-    'https://app.test',
-  )
+  const manager = createDeviceManagement(remote, auth, 'owner', 'https://app.test')
   const candidate = (ref: string, key = 'browser') =>
-    ({
+    methodContext({
       transport: {
         kind: 'relay',
         enrollmentCandidate: true,
@@ -84,7 +88,7 @@ function fixture() {
       unauthenticate: () => {
         connected.delete(key)
       },
-    }) as unknown as OwnerMethodContext
+    })
   return {
     manager,
     auth,
@@ -100,7 +104,7 @@ function fixture() {
   }
 }
 
-test('Relay reconnection and cancellation invalidate outstanding invitations', async () => {
+void test('Relay reconnection and cancellation invalidate outstanding invitations', async () => {
   const f = fixture()
   const first = await f.manager.issue('cli')
   assert.equal(first.nodeId, 'node')
@@ -117,7 +121,7 @@ test('Relay reconnection and cancellation invalidate outstanding invitations', a
   assert.deepEqual(await f.manager.status(), { active: false })
 })
 
-test('a single invitation admits one browser; removal clears device authorization and connections', async () => {
+void test('a single invitation admits one browser; removal clears device authorization and connections', async () => {
   const f = fixture()
   const invitation = await f.manager.issue('cli')
   const outcomes = await Promise.allSettled([
@@ -139,10 +143,10 @@ test('a single invitation admits one browser; removal clears device authorizatio
   assert.equal(result.identity.ownerPublicKey, 'owner-key')
 })
 
-test('failed enrollment compensates authorization and a later invitation can still be used', async () => {
+void test('failed enrollment compensates authorization and a later invitation can still be used', async () => {
   const f = fixture()
   const invitation = await f.manager.issue('cli')
-  const createSession = f.auth.createSession
+  const createSession = f.auth.createSession.bind(f.auth)
   f.auth.createSession = async () => {
     throw new Error('session persistence failed')
   }
@@ -156,7 +160,7 @@ test('failed enrollment compensates authorization and a later invitation can sti
   await f.manager.revokeAllDevices()
 })
 
-test('new login grants reuse a browser device, stay single-use and require fresh approval after removal', async () => {
+void test('new login grants reuse a browser device, stay single-use and require fresh approval after removal', async () => {
   const f = fixture()
   const login = async (reference: string) => f.manager.redeem(f.candidate(reference), { reference })
   const first = await login((await f.manager.issue('cli')).reference)
@@ -178,7 +182,7 @@ test('new login grants reuse a browser device, stay single-use and require fresh
   assert.equal((await f.manager.listDevices()).length, 1)
 })
 
-test('failed repeat login cleans only its new session and preserves the existing device', async () => {
+void test('failed repeat login cleans only its new session and preserves the existing device', async () => {
   const f = fixture()
   const first = await f.manager.issue('cli')
   const device = await f.manager.redeem(f.candidate(first.reference), {
@@ -195,7 +199,7 @@ test('failed repeat login cleans only its new session and preserves the existing
   assert.equal((await f.manager.listDevices()).length, 1)
 })
 
-test('a removed device cannot issue a queued invitation and revocation invalidates an already issued one', async () => {
+void test('a removed device cannot issue a queued invitation and revocation invalidates an already issued one', async () => {
   const f = fixture()
   const invitation = await f.manager.issue('cli')
   const device = await f.manager.redeem(f.candidate(invitation.reference), {
@@ -214,13 +218,13 @@ test('a removed device cannot issue a queued invitation and revocation invalidat
   assert.deepEqual(await f.manager.listDevices(), [])
 })
 
-test('partial persistence failure disconnects access and removal can be retried', async () => {
+void test('partial persistence failure disconnects access and removal can be retried', async () => {
   const f = fixture()
   const invitation = await f.manager.issue('cli')
   const device = await f.manager.redeem(f.candidate(invitation.reference), {
     reference: invitation.reference,
   })
-  const revoke = f.auth.markDeviceRevoked
+  const revoke = f.auth.markDeviceRevoked.bind(f.auth)
   f.auth.markDeviceRevoked = async () => {
     throw new Error('database unavailable')
   }
@@ -232,13 +236,13 @@ test('partial persistence failure disconnects access and removal can be retried'
   assert.equal(f.authorized.size, 0)
 })
 
-test('trust-file removal failure still revokes application authorization and disconnects the device', async () => {
+void test('trust-file removal failure still revokes application authorization and disconnects the device', async () => {
   const f = fixture()
   const invitation = await f.manager.issue('cli')
   const device = await f.manager.redeem(f.candidate(invitation.reference), {
     reference: invitation.reference,
   })
-  const revoke = f.remote.revokeDevice
+  const revoke = f.remote.revokeDevice.bind(f.remote)
   f.remote.revokeDevice = async () => {
     throw new Error('trust persistence unavailable')
   }

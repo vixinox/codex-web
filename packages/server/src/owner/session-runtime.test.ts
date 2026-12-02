@@ -1,15 +1,16 @@
+import { serviceFixture } from '../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { encodeOwnerFrame, type OwnerFrame } from '@codex-web/protocol/owner'
+import { encodeOwnerFrame, parseOwnerFrame, type OwnerFrame } from '@codex-web/protocol/owner'
 import type { Logger } from '@codex-web/telemetry/logger'
 import { setServerLogger } from '../logger.js'
 import { createOwnerMethodRegistry } from './methods.js'
-import type { OwnerApplicationServices } from './application-services.js'
 import {
   OwnerSessionRuntime,
   VirtualOwnerTransport,
   type OwnerTransport,
+  type OwnerMethodRegistry,
 } from './session-runtime.js'
 
 class FakeTransport implements OwnerTransport {
@@ -65,7 +66,11 @@ function waitFor(predicate: () => boolean): Promise<void> {
 }
 
 function readFrames(transport: FakeTransport): OwnerFrame[] {
-  return transport.sent.map((frame) => JSON.parse(frame) as OwnerFrame)
+  return transport.sent.map((frame) => {
+    const parsed = parseOwnerFrame(frame)
+    assert.ok(parsed.ok)
+    return parsed.frame
+  })
 }
 
 function createRuntime(
@@ -87,7 +92,7 @@ function markVerifiedRelay(transport: FakeTransport) {
   transport.e2eeVerified = true
 }
 
-test('a recovery flag cannot bypass device binding or E2EE admission', async () => {
+void test('a recovery flag cannot bypass device binding or E2EE admission', async () => {
   const transport = new FakeTransport()
   transport.kind = 'relay'
   transport.recoveryOnly = true
@@ -96,7 +101,7 @@ test('a recovery flag cannot bypass device binding or E2EE admission', async () 
   assert.equal(transport.closed?.code, 1008)
 })
 
-test('a recovery transport cannot resume cached sessions or invoke business methods before Passkey', async () => {
+void test('a recovery transport cannot resume cached sessions or invoke business methods before Passkey', async () => {
   const transport = new FakeTransport()
   markVerifiedRelay(transport)
   transport.recoveryOnly = true
@@ -104,7 +109,10 @@ test('a recovery transport cannot resume cached sessions or invoke business meth
   let businessCalls = 0
   const runtime = createRuntime(
     transport,
-    new Map([
+    new Map<
+      string,
+      OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
+    >([
       ['business.read', { access: 'authenticated' as const, handle: () => ++businessCalls }],
       [
         'owner.passkey.authentication.options',
@@ -159,7 +167,7 @@ test('a recovery transport cannot resume cached sessions or invoke business meth
   runtime.close()
 })
 
-test('standalone terminal output crosses the Owner stream boundary without a domain envelope', async () => {
+void test('standalone terminal output crosses the Owner stream boundary without a domain envelope', async () => {
   const transport = new FakeTransport()
   const output = {
     type: 'terminal.output',
@@ -169,7 +177,10 @@ test('standalone terminal output crosses the Owner stream boundary without a dom
   }
   const runtime = createRuntime(
     transport,
-    new Map([
+    new Map<
+      string,
+      OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
+    >([
       [
         'terminal.subscribe',
         {
@@ -196,7 +207,7 @@ test('standalone terminal output crosses the Owner stream boundary without a dom
   runtime.close()
 })
 
-test('requires hello first, rejects unsupported fields, and resumes sessions before ready', async () => {
+void test('requires hello first, rejects unsupported fields, and resumes sessions before ready', async () => {
   const transport = new FakeTransport()
   createRuntime(transport, new Map(), {
     resumeSession: async (token) =>
@@ -242,7 +253,7 @@ test('requires hello first, rejects unsupported fields, and resumes sessions bef
   })
 })
 
-test('local connections consume only server-provided admission and never resume bearer sessions', async () => {
+void test('local connections consume only server-provided admission and never resume bearer sessions', async () => {
   const transport = new FakeTransport()
   let resumeCalls = 0
   createRuntime(transport, new Map(), {
@@ -277,18 +288,14 @@ test('local connections consume only server-provided admission and never resume 
   })
   relay.receive({ type: 'hello', clientId: 'client-remote', capabilities: [] })
   await waitFor(() => readFrames(relay).some((frame) => frame.type === 'ready'))
-  assert.equal(
-    (readFrames(relay)[0] as Extract<OwnerFrame, { type: 'ready' }>).authenticated,
-    false,
-  )
+  const readyFrame = readFrames(relay)[0]
+  assert.ok(readyFrame.type === 'ready')
+  assert.equal(readyFrame.authenticated, false)
 })
 
-test('rejects removed Conversation RPC aliases with method-not-found', async () => {
+void test('rejects removed Conversation RPC aliases with method-not-found', async () => {
   const transport = new FakeTransport()
-  const runtime = createRuntime(
-    transport,
-    createOwnerMethodRegistry({} as OwnerApplicationServices),
-  )
+  const runtime = createRuntime(transport, createOwnerMethodRegistry(serviceFixture({})))
   transport.receive({ type: 'hello', clientId: 'client-1', capabilities: [] })
   await waitFor(() => readFrames(transport).some((frame) => frame.type === 'ready'))
   const retired = [
@@ -312,18 +319,21 @@ test('rejects removed Conversation RPC aliases with method-not-found', async () 
   runtime.close()
 })
 
-test('gates local and authenticated methods and prevents request replay', async () => {
+void test('gates local and authenticated methods and prevents request replay', async () => {
   const transport = new FakeTransport()
   let calls = 0
   const runtime = createRuntime(
     transport,
-    new Map([
+    new Map<
+      string,
+      OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
+    >([
       [
         'owner.session.open',
         {
           access: 'public',
-          handle: (_params, context) => {
-            context.authenticate({ ownerId: 'owner-1', sessionId: 'session-1' })
+          handle: async (_params, context) => {
+            await context.authenticate({ ownerId: 'owner-1', sessionId: 'session-1' })
             return { opened: true }
           },
         },
@@ -385,17 +395,20 @@ test('gates local and authenticated methods and prevents request replay', async 
   assert.equal(runtime !== undefined, true)
 })
 
-test('returns detailed causes only after Owner authentication', async () => {
+void test('returns detailed causes only after Owner authentication', async () => {
   const transport = new FakeTransport()
   createRuntime(
     transport,
-    new Map([
+    new Map<
+      string,
+      OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
+    >([
       [
         'owner.session.open',
         {
           access: 'public',
-          handle: (_params, context) => {
-            context.authenticate({ ownerId: 'owner-1', sessionId: 'session-1' })
+          handle: async (_params, context) => {
+            await context.authenticate({ ownerId: 'owner-1', sessionId: 'session-1' })
             return { opened: true }
           },
         },
@@ -453,7 +466,7 @@ test('returns detailed causes only after Owner authentication', async () => {
   assert.equal(JSON.stringify(ownerError).includes('stack'), false)
 })
 
-test('logs the sanitized cause of a Passkey method failure', async () => {
+void test('logs the sanitized cause of a Passkey method failure', async () => {
   const transport = new FakeTransport()
   const logLines: string[] = []
   const logger: Logger = {
@@ -467,7 +480,10 @@ test('logs the sanitized cause of a Passkey method failure', async () => {
   try {
     createRuntime(
       transport,
-      new Map([
+      new Map<
+        string,
+        OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
+      >([
         [
           'owner.passkey.authentication.options',
           {
@@ -514,7 +530,7 @@ test('logs the sanitized cause of a Passkey method failure', async () => {
   }
 })
 
-test('keeps an encrypted enrollment candidate limited to redemption', async () => {
+void test('keeps an encrypted enrollment candidate limited to redemption', async () => {
   const transport = new FakeTransport()
   transport.kind = 'relay'
   transport.e2eeVerified = true
@@ -522,7 +538,10 @@ test('keeps an encrypted enrollment candidate limited to redemption', async () =
   let businessCalls = 0
   createRuntime(
     transport,
-    new Map([
+    new Map<
+      string,
+      OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
+    >([
       [
         'owner.enrollment.redeem',
         { access: 'public' as const, handle: () => ({ redeemed: true }) },
@@ -564,12 +583,15 @@ test('keeps an encrypted enrollment candidate limited to redemption', async () =
   if (redeemed?.type === 'response') assert.deepEqual(redeemed.result, { redeemed: true })
 })
 
-test('rejects invalid session resumption before accessing Owner methods', async () => {
+void test('rejects invalid session resumption before accessing Owner methods', async () => {
   const transport = new FakeTransport()
   let businessCalls = 0
   createRuntime(
     transport,
-    new Map([
+    new Map<
+      string,
+      OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
+    >([
       [
         'owner.security.status',
         { access: 'local' as const, handle: () => ({ initialized: false }) },
@@ -601,22 +623,25 @@ test('rejects invalid session resumption before accessing Owner methods', async 
   assert.equal(businessCalls, 0)
 })
 
-test('opens and explicitly cancels a stream, then cleans active work on disconnect', async () => {
+void test('opens and explicitly cancels a stream, then cleans active work on disconnect', async () => {
   const transport = new FakeTransport()
   markVerifiedRelay(transport)
   let signal: AbortSignal | undefined
   createRuntime(
     transport,
-    new Map([
+    new Map<
+      string,
+      OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
+    >([
       [
         'events.subscribe',
         {
           access: 'authenticated',
-          handle: (_params, context) => ({
+          handle: (_params, _context) => ({
             result: { subscriptionId: 'sub-1' },
             stream: {
               meta: { subscriptionId: 'sub-1' },
-              run: async (emit, streamSignal) => {
+              run: async (emit: (event: unknown) => Promise<void>, streamSignal: AbortSignal) => {
                 signal = streamSignal
                 await emit({
                   cursor: { epoch: 'epoch-1', sequence: 1 },
@@ -663,14 +688,17 @@ test('opens and explicitly cancels a stream, then cleans active work on disconne
   let invalidSignal: AbortSignal | undefined
   createRuntime(
     invalidTransport,
-    new Map([
+    new Map<
+      string,
+      OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
+    >([
       [
         'events.subscribe',
         {
           access: 'authenticated',
           handle: () => ({
             stream: {
-              run: async (_emit, streamSignal) => {
+              run: async (_emit: (event: unknown) => Promise<void>, streamSignal: AbortSignal) => {
                 invalidSignal = streamSignal
                 await _emit({ event: { method: 'legacy' } })
                 await new Promise<void>((resolve) =>
@@ -705,7 +733,10 @@ test('opens and explicitly cancels a stream, then cleans active work on disconne
   let requestSignal: AbortSignal | undefined
   createRuntime(
     disconnectTransport,
-    new Map([
+    new Map<
+      string,
+      OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
+    >([
       [
         'pending.read',
         {
@@ -735,11 +766,14 @@ test('opens and explicitly cancels a stream, then cleans active work on disconne
   assert.equal(requestSignal?.aborted, true)
 })
 
-test('times out methods and closes when slow consumers exceed the send queue limit', async () => {
+void test('times out methods and closes when slow consumers exceed the send queue limit', async () => {
   const timeoutTransport = new FakeTransport()
   createRuntime(
     timeoutTransport,
-    new Map([
+    new Map<
+      string,
+      OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
+    >([
       [
         'slow',
         {
@@ -761,34 +795,13 @@ test('times out methods and closes when slow consumers exceed the send queue lim
       (frame) => frame.type === 'response' && frame.requestId === 'timeout-1',
     ),
   )
-  assert.equal(
-    readFrames(timeoutTransport).find(
-      (frame) => frame.type === 'response' && frame.requestId === 'timeout-1',
-    )?.type === 'response'
-      ? (
-          readFrames(timeoutTransport).find(
-            (frame) => frame.type === 'response' && frame.requestId === 'timeout-1',
-          ) as Extract<OwnerFrame, { type: 'response' }>
-        ).error?.code
-      : null,
-    'owner.request.timeout',
+  const timeoutResponse = readFrames(timeoutTransport).find(
+    (frame) => frame.type === 'response' && frame.requestId === 'timeout-1',
   )
-  assert.equal(
-    (
-      readFrames(timeoutTransport).find(
-        (frame) => frame.type === 'response' && frame.requestId === 'timeout-1',
-      ) as Extract<OwnerFrame, { type: 'response' }>
-    ).error?.retryable,
-    false,
-  )
-  assert.match(
-    (
-      readFrames(timeoutTransport).find(
-        (frame) => frame.type === 'response' && frame.requestId === 'timeout-1',
-      ) as Extract<OwnerFrame, { type: 'response' }>
-    ).error?.message ?? '',
-    /may have reached the runtime/u,
-  )
+  assert.ok(timeoutResponse?.type === 'response')
+  assert.equal(timeoutResponse.error?.code, 'owner.request.timeout')
+  assert.equal(timeoutResponse.error?.retryable, false)
+  assert.match(timeoutResponse.error?.message ?? '', /may have reached the runtime/u)
 
   const slowTransport = new FakeTransport()
   slowTransport.sendGate = new Promise<void>(() => undefined)
@@ -798,12 +811,15 @@ test('times out methods and closes when slow consumers exceed the send queue lim
   assert.equal(slowTransport.closed?.reason, 'BACKPRESSURE_LIMIT_EXCEEDED')
 })
 
-test('limits in-flight requests and cancels only the explicitly targeted request', async () => {
+void test('limits in-flight requests and cancels only the explicitly targeted request', async () => {
   const transport = new FakeTransport()
   let firstSignal: AbortSignal | undefined
   createRuntime(
     transport,
-    new Map([
+    new Map<
+      string,
+      OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
+    >([
       [
         'slow',
         {
@@ -851,7 +867,7 @@ test('limits in-flight requests and cancels only the explicitly targeted request
   assert.equal(cancelled.error?.code, 'owner.request.cancelled')
 })
 
-test('rejects relay transports before hello unless pairing and E2EE are verified', async () => {
+void test('rejects relay transports before hello unless pairing and E2EE are verified', async () => {
   const transport = new FakeTransport()
   transport.kind = 'relay'
   createRuntime(transport, new Map())
@@ -859,12 +875,15 @@ test('rejects relay transports before hello unless pairing and E2EE are verified
   assert.equal(transport.closed?.reason, 'UNAUTHORIZED')
 })
 
-test('keeps session close explicit and closes the socket after the response', async () => {
+void test('keeps session close explicit and closes the socket after the response', async () => {
   const transport = new FakeTransport()
   markVerifiedRelay(transport)
   createRuntime(
     transport,
-    new Map([
+    new Map<
+      string,
+      OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
+    >([
       [
         'owner.session.close',
         {
@@ -890,7 +909,7 @@ test('keeps session close explicit and closes the socket after the response', as
   assert.ok(readFrames(transport).some((frame) => frame.type === 'response'))
 })
 
-test('virtual remote transport binds verified device identity and carries frames both ways', () => {
+void test('virtual remote transport binds verified device identity and carries frames both ways', () => {
   const sent: Array<string | Uint8Array> = []
   const closed: Array<{ code?: number; reason?: string }> = []
   const transport = new VirtualOwnerTransport(
@@ -917,13 +936,14 @@ test('virtual remote transport binds verified device identity and carries frames
   assert.equal(received, 'owner-request')
 })
 
-test('returns an explicit error instead of sending an oversized result frame', async () => {
+void test('returns an explicit error instead of sending an oversized result frame', async () => {
   const transport = new FakeTransport()
   const runtime = createRuntime(
     transport,
-    new Map([
-      ['large.read', { access: 'public', handle: () => ({ text: 'x'.repeat(1_048_576) }) }],
-    ]),
+    new Map<
+      string,
+      OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
+    >([['large.read', { access: 'public', handle: () => ({ text: 'x'.repeat(1_048_576) }) }]]),
   )
   transport.receive({ type: 'hello', clientId: 'client', capabilities: [] })
   await waitFor(() => readFrames(transport).some((frame) => frame.type === 'ready'))
@@ -932,7 +952,7 @@ test('returns an explicit error instead of sending an oversized result frame', a
     readFrames(transport).some((frame) => frame.type === 'response' && frame.requestId === 'large'),
   )
   const frame = readFrames(transport).find(
-    (frame) => frame.type === 'response' && frame.requestId === 'large',
+    (frameEntry) => frameEntry.type === 'response' && frameEntry.requestId === 'large',
   )
   assert.ok(frame?.type === 'response')
   assert.equal(frame.error?.code, 'owner.protocol.frame-too-large')

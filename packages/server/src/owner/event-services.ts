@@ -19,8 +19,8 @@ type OwnerSubscription = {
 
 export type OwnerEventServiceOptions = {
   now?: () => number
-  setTimeout?: typeof setTimeout
-  clearTimeout?: typeof clearTimeout
+  setTimeout?: (callback: () => void, delay: number) => ReturnType<typeof setTimeout>
+  clearTimeout?: (timer: ReturnType<typeof setTimeout>) => void
 }
 
 export function makeOwnerEventCursor(ownerId: string, sequence: number): OwnerEventCursor {
@@ -101,11 +101,11 @@ export function createOwnerEventServices(
       throw new OwnerMethodError('SUBSCRIPTION_EXPIRED')
     }
     const scope = existing?.scope ?? (params.scope === 'workspace' ? 'workspace' : 'thread')
-    const threadId = params.threadId
+    const threadId = typeof params.threadId === 'string' ? params.threadId : undefined
     if (scope === 'thread' && !safeId(threadId)) throw new OwnerMethodError('INVALID_EVENT_CURSOR')
-    if (scope === 'thread') await input.assertThreadReadable(owner.ownerId, threadId as string)
+    if (scope === 'thread') await input.assertThreadReadable(owner.ownerId, threadId!)
 
-    const threadFilter = scope === 'thread' ? (threadId as string) : undefined
+    const threadFilter = scope === 'thread' ? threadId! : undefined
     const latestSequence = input.events.latestEventId(owner.ownerId, threadFilter)
     const cursor = parseEventCursor(params.cursor)
     if (cursor === null) throw new OwnerMethodError('INVALID_EVENT_CURSOR')
@@ -133,7 +133,7 @@ export function createOwnerEventServices(
       ownerId: owner.ownerId,
       sessionId: owner.sessionId,
       scope,
-      ...(scope === 'thread' ? { threadId: threadId as string } : {}),
+      ...(scope === 'thread' ? { threadId: threadId! } : {}),
       expiresAt: now() + SUBSCRIPTION_TTL_MS,
     })
     scheduleExpirationCleanup()
@@ -214,7 +214,7 @@ export function createOwnerEventServices(
       pruneExpired()
       if (!safeId(params.subscriptionId) || params.cursor === undefined)
         throw new OwnerMethodError('INVALID_EVENT_CURSOR')
-      const subscription = subscriptions.get(params.subscriptionId as string)
+      const subscription = subscriptions.get(params.subscriptionId)
       if (
         !subscription ||
         subscription.ownerId !== owner.ownerId ||

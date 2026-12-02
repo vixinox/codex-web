@@ -370,6 +370,12 @@ export function createOwnerMethodRegistry(services: OwnerApplicationServices): O
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
+    ? isRecord(value)
+      ? value
+      : {}
     : {}
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

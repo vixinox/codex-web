@@ -1,3 +1,4 @@
+import { toSourceId, toSourceEventId, toInteractionId } from '@codex-web/conversation'
 import { ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -153,13 +154,13 @@ function Scene({
   }, [scenario, index, session, waitingForAnswer])
 
   React.useEffect(() => {
-    if (!playing || waitingForAnswer) return
+    if (!playing || waitingForAnswer) return undefined
 
     const delay = nextDelay(scenario.steps, index)
 
     if (delay === null) {
       setPlaying(false)
-      return
+      return undefined
     }
 
     const timer = window.setTimeout(next, delay)
@@ -188,9 +189,8 @@ function Scene({
     session.applyConversationChange({
       ...change,
       identity: {
-        sourceId: 'dev-action' as import('@codex-web/conversation').SourceId,
-        sourceEventId:
-          `action-${++commandSequence.current}` as import('@codex-web/conversation').SourceEventId,
+        sourceId: toSourceId('dev-action'),
+        sourceEventId: toSourceEventId(`action-${++commandSequence.current}`),
         receivedAt: '2026-01-01T00:00:00Z',
       },
     })
@@ -271,7 +271,7 @@ function Scene({
       if (request)
         emit({
           type: 'interaction.resolved',
-          interactionId: request.requestId as import('@codex-web/conversation').InteractionId,
+          interactionId: toInteractionId(String(request.requestId)),
           outcome: {
             kind: 'answers',
             answers: Object.fromEntries(
@@ -492,7 +492,9 @@ function Scene({
         className="min-h-0 flex-1 overflow-auto"
         onClickCapture={(event) => {
           if (!selecting) return
-          const element = (event.target as Element).closest<HTMLElement>('[data-ui-target]')
+          const element = (
+            event.target instanceof Element ? event.target : null
+          )?.closest<HTMLElement>('[data-ui-target]')
           if (!element) return
           event.preventDefault()
           event.stopPropagation()

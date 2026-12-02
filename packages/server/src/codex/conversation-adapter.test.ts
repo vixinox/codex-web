@@ -1,22 +1,19 @@
+import { toSourceEventId } from '@codex-web/conversation'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {
-  applyChange,
-  createConversationState,
-  type EventIdentity,
-  type SourceId,
-} from '@codex-web/conversation'
+import { applyChange, createConversationState, type EventIdentity } from '@codex-web/conversation'
+import { toSourceId } from '@codex-web/conversation'
 import { isConversationChange } from '@codex-web/protocol/owner'
 import { adaptCodexNotification, adaptCodexSnapshot } from './conversation-adapter.js'
 
 const identity: EventIdentity = {
-  sourceId: 'codex-app-server' as SourceId,
-  sourceEventId: 'evt-1' as EventIdentity['sourceEventId'],
+  sourceId: toSourceId('codex-app-server'),
+  sourceEventId: toSourceEventId('evt-1'),
   receivedAt: '2026-01-01T00:00:01.000Z',
   occurredAt: '2026-01-01T00:00:00.000Z',
 }
 
-test('projects official item lifecycle timestamps from the notification, not receipt time', () => {
+void test('projects official item lifecycle timestamps from the notification, not receipt time', () => {
   const stream = activityStream()
   const item = { id: 'reply', type: 'agentMessage', text: 'Ready', phase: 'final_answer' }
   stream.send('item/started', { item, startedAtMs: Date.parse('2026-01-01T00:00:02.000Z') })
@@ -28,7 +25,7 @@ test('projects official item lifecycle timestamps from the notification, not rec
   assert.equal(message?.status, 'completed')
 })
 
-test('replaces plan and diff and accepts usage without an optional context window', () => {
+void test('replaces plan and diff and accepts usage without an optional context window', () => {
   const stream = activityStream()
   stream.send('turn/plan/updated', {
     plan: [{ step: 'Check', status: 'pending' }],
@@ -63,7 +60,7 @@ test('replaces plan and diff and accepts usage without an optional context windo
   assert.equal(stream.state.status, 'archived')
 })
 
-test('distinguishes ignored raw reasoning from unsupported and malformed notifications', () => {
+void test('distinguishes ignored raw reasoning from unsupported and malformed notifications', () => {
   const stream = activityStream()
   assert.deepEqual(
     stream.send('item/reasoning/textDelta', {
@@ -103,7 +100,7 @@ test('distinguishes ignored raw reasoning from unsupported and malformed notific
   assert.deepEqual(stream.state.activities, {})
 })
 
-test('maps a Codex thread snapshot into safe Conversation entities', () => {
+void test('maps a Codex thread snapshot into safe Conversation entities', () => {
   const snapshot = adaptCodexSnapshot(
     {
       id: 'thread-1',
@@ -138,7 +135,7 @@ test('maps a Codex thread snapshot into safe Conversation entities', () => {
   assert.equal(JSON.stringify(snapshot).includes('private/workspace'), false)
 })
 
-test('maps streaming messages and pending interactions to typed changes', () => {
+void test('maps streaming messages and pending interactions to typed changes', () => {
   const delta = adaptCodexNotification(
     'item/agentMessage/delta',
     { threadId: 'thread-1', turnId: 'turn-1', itemId: 'message-1', delta: 'hello' },
@@ -167,7 +164,7 @@ test('maps streaming messages and pending interactions to typed changes', () => 
   }
 })
 
-test('preserves the complete upstream turn failure for the owner transcript', () => {
+void test('preserves the complete upstream turn failure for the owner transcript', () => {
   const [change] = adaptCodexNotification(
     'turn/failed',
     {
@@ -190,7 +187,7 @@ test('preserves the complete upstream turn failure for the owner transcript', ()
   assert.match(change.turn.failure?.details ?? '', /httpStatusCode/u)
 })
 
-test('maps file approvals using only identifiers and supported decisions', () => {
+void test('maps file approvals using only identifiers and supported decisions', () => {
   const params = {
     threadId: 'thread-1',
     turnId: 'turn-1',
@@ -225,7 +222,7 @@ test('maps file approvals using only identifiers and supported decisions', () =>
   assert.doesNotMatch(JSON.stringify(rejected), /private-fixture/u)
 })
 
-test('unknown methods become bounded diagnostics without copying raw params', () => {
+void test('unknown methods become bounded diagnostics without copying raw params', () => {
   const changes = adaptCodexNotification(
     'item/newSensitiveFeature',
     { threadId: 'thread-1', secret: 'do-not-store' },
@@ -250,7 +247,7 @@ function activityStream() {
         { threadId: 'thread-1', turnId: 'turn-1', ...params },
         {
           ...identity,
-          sourceEventId: `activity-${index++}` as EventIdentity['sourceEventId'],
+          sourceEventId: toSourceEventId(`activity-${index++}`),
         },
       )
       for (const change of changes) {
@@ -262,7 +259,7 @@ function activityStream() {
   }
 }
 
-test('retains MCP invocation details across progress, completion and historical reads', () => {
+void test('retains MCP invocation details across progress, completion and historical reads', () => {
   const stream = activityStream()
   const item = {
     id: 'mcp-1',
@@ -308,7 +305,7 @@ test('retains MCP invocation details across progress, completion and historical 
   assert.doesNotMatch(JSON.stringify(complete), /privateRuntimeField/)
 })
 
-test('keeps repeated MCP calls distinct and preserves failed calls without optional result', () => {
+void test('keeps repeated MCP calls distinct and preserves failed calls without optional result', () => {
   const stream = activityStream()
   for (const id of ['mcp-a', 'mcp-b'])
     stream.send('item/completed', {
@@ -335,7 +332,7 @@ test('keeps repeated MCP calls distinct and preserves failed calls without optio
   )
 })
 
-test('appends interleaved command and file output without resetting existing details', () => {
+void test('appends interleaved command and file output without resetting existing details', () => {
   const stream = activityStream()
   stream.send('item/commandExecution/outputDelta', { itemId: 'command', delta: 'first\n' })
   stream.send('item/fileChange/outputDelta', { itemId: 'file', delta: 'applying\n' })
@@ -373,7 +370,7 @@ test('appends interleaved command and file output without resetting existing det
   assert.equal(stream.state.activities.command?.status, 'completed')
 })
 
-test('replaces projected file patches without clearing streamed output', () => {
+void test('replaces projected file patches without clearing streamed output', () => {
   const stream = activityStream()
   stream.send('item/fileChange/outputDelta', { itemId: 'file', delta: 'applying' })
   stream.send('item/fileChange/patchUpdated', {
@@ -412,7 +409,7 @@ test('replaces projected file patches without clearing streamed output', () => {
   assert.deepEqual(stream.state.activities.file?.changes, [])
 })
 
-test('streams plan text and the first public reasoning summary, then uses completed summaries', () => {
+void test('streams plan text and the first public reasoning summary, then uses completed summaries', () => {
   const stream = activityStream()
   stream.send('item/plan/delta', { itemId: 'plan', delta: 'Check ' })
   stream.send('item/plan/delta', { itemId: 'plan', delta: 'results' })

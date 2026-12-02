@@ -230,11 +230,12 @@ export function parseOwnerEventCursor(value: unknown): OwnerEventCursor | null {
     !isRecord(value) ||
     !hasOnlyKeys(value, ['epoch', 'sequence']) ||
     !isIdentifier(value.epoch) ||
+    typeof value.sequence !== 'number' ||
     !Number.isSafeInteger(value.sequence) ||
-    (value.sequence as number) < 0
+    value.sequence < 0
   )
     return null
-  return { epoch: value.epoch, sequence: value.sequence as number }
+  return { epoch: value.epoch, sequence: value.sequence }
 }
 
 export function parseDomainEventEnvelope(value: unknown): DomainEventParseResult {
@@ -251,8 +252,9 @@ export function parseDomainEventEnvelope(value: unknown): DomainEventParseResult
       'createdAt',
       'payload',
     ]) ||
+    typeof value.eventId !== 'number' ||
     !Number.isSafeInteger(value.eventId) ||
-    (value.eventId as number) < 1 ||
+    value.eventId < 1 ||
     !isBoundedString(value.type, MAX_EVENT_TYPE_LENGTH) ||
     value.runtime !== DOMAIN_EVENT_RUNTIME ||
     !isIsoDateTime(value.createdAt) ||

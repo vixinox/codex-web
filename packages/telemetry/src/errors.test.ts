@@ -10,7 +10,7 @@ import {
   isPublicErrorDto,
 } from './errors.js'
 
-test('public errors retain stable code and primitive parameters only', () => {
+void test('public errors retain stable code and primitive parameters only', () => {
   const error = createPublicError({
     code: 'owner.request.failed',
     retryable: true,
@@ -26,7 +26,7 @@ test('public errors retain stable code and primitive parameters only', () => {
   assert.equal(isPublicErrorDto(error), true)
 })
 
-test('public error guard rejects arbitrary parameter objects', () => {
+void test('public error guard rejects arbitrary parameter objects', () => {
   assert.equal(
     isPublicErrorDto({
       code: 'owner.test.invalid',
@@ -55,13 +55,14 @@ test('public error guard rejects arbitrary parameter objects', () => {
     createPublicError({
       code: 'owner.valid.error',
       retryable: false,
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Deliberately malformed runtime input verifies rejection beyond the static TypeScript contract.
       params: { nested: { value: 'secret' } } as never,
     }).params,
     {},
   )
 })
 
-test('error code catalog and forward-compatible namespaced DTOs are distinct', () => {
+void test('error code catalog and forward-compatible namespaced DTOs are distinct', () => {
   assert.equal(isKnownTelemetryErrorCode(TelemetryErrorCode.ownerAuthPasskeyInvalid), true)
   assert.equal(isKnownTelemetryErrorCode('owner.future.new-reason'), false)
   assert.equal(
@@ -79,7 +80,7 @@ test('error code catalog and forward-compatible namespaced DTOs are distinct', (
   }
 })
 
-test('public DTO guard rejects unsafe keys, values, bounds, and extra fields', () => {
+void test('public DTO guard rejects unsafe keys, values, bounds, and extra fields', () => {
   const invalid = [
     { code: 'owner.request.failed', retryable: false, extra: true },
     { code: 'owner.request.failed', retryable: 'false' },
@@ -101,7 +102,7 @@ test('public DTO guard rejects unsafe keys, values, bounds, and extra fields', (
   )
 })
 
-test('detailed Owner errors preserve content without changing Relay/public DTO validation', () => {
+void test('detailed Owner errors preserve content without changing Relay/public DTO validation', () => {
   const value = {
     code: 'owner.runtime.unavailable',
     retryable: true,

@@ -9,7 +9,7 @@ import {
 type CryptoKey = object
 type CryptoKeyPair = { publicKey: CryptoKey; privateKey: CryptoKey }
 type JsonWebKey = Record<string, unknown>
-type BufferSource = ArrayBuffer | ArrayBufferView<ArrayBufferLike>
+type BufferSource = ArrayBuffer | ArrayBufferView
 type SubtleLike = {
   generateKey(algorithm: unknown, extractable: boolean, usages: string[]): Promise<CryptoKeyPair>
   exportKey(format: string, key: CryptoKey): Promise<JsonWebKey>
@@ -20,11 +20,11 @@ type SubtleLike = {
     extractable: boolean,
     usages: string[],
   ): Promise<CryptoKey>
-  deriveBits(algorithm: unknown, baseKey: CryptoKey, length: number): Promise<ArrayBuffer>
+  deriveBits(algorithm: unknown, key: CryptoKey, length: number): Promise<ArrayBuffer>
   deriveKey(
     algorithm: unknown,
-    baseKey: CryptoKey,
-    derivedKeyAlgorithm: unknown,
+    key: CryptoKey,
+    derived: unknown,
     extractable: boolean,
     usages: string[],
   ): Promise<CryptoKey>
@@ -91,10 +91,12 @@ function isP256Jwk(value: unknown): value is JsonWebKey & { x: string; y: string
     typeof value === 'object' &&
     value !== null &&
     !Array.isArray(value) &&
-    (value as JsonWebKey).kty === 'EC' &&
-    (value as JsonWebKey).crv === 'P-256' &&
-    typeof (value as JsonWebKey).x === 'string' &&
-    typeof (value as JsonWebKey).y === 'string'
+    ('kty' in value && value.kty) === 'EC' &&
+    ('crv' in value && value.crv) === 'P-256' &&
+    'x' in value &&
+    typeof value.x === 'string' &&
+    'y' in value &&
+    typeof value.y === 'string'
   )
 }
 
@@ -134,6 +136,7 @@ function ownerAttachTuple(identity: OwnerIdentity, nonce: string, connectionId: 
 }
 
 function subtle() {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Node/Bun and DOM Web Crypto declarations differ; this seam exposes only the common algorithms used below.
   const value = cryptoApi?.subtle as unknown as SubtleLike | undefined
   if (!value) throw new Error('Web Crypto API is unavailable')
   return value
@@ -161,15 +164,15 @@ function aadFor(sequence: number) {
 }
 
 export async function generateKeyPair(): Promise<CryptoKeyPair> {
-  return (await subtle().generateKey(ECDH_ALGORITHM, true, ['deriveBits'])) as CryptoKeyPair
+  return await subtle().generateKey(ECDH_ALGORITHM, true, ['deriveBits'])
 }
 
 export async function generatePersistentDeviceKeyPair(): Promise<CryptoKeyPair> {
-  return (await subtle().generateKey(ECDH_ALGORITHM, false, ['deriveBits'])) as CryptoKeyPair
+  return await subtle().generateKey(ECDH_ALGORITHM, false, ['deriveBits'])
 }
 
 export async function generateSigningKeyPair(): Promise<SigningKeyPair> {
-  return (await subtle().generateKey(ECDSA_ALGORITHM, true, ['sign', 'verify'])) as SigningKeyPair
+  return await subtle().generateKey(ECDSA_ALGORITHM, true, ['sign', 'verify'])
 }
 
 export async function serializeSigningKeyPair(
@@ -390,7 +393,7 @@ export async function verifyPairedClientToken(
       !isCanonicalBase64Url(parts[1], 64)
     )
       return null
-    const encoded = base64UrlToBytes(parts[0]!)
+    const encoded = base64UrlToBytes(parts[0])
     const tuple: unknown = JSON.parse(decoder.decode(encoded))
     if (
       !Array.isArray(tuple) ||
@@ -405,8 +408,9 @@ export async function verifyPairedClientToken(
       nodeId !== expected.nodeId ||
       deviceId !== expected.deviceId ||
       trustEpoch !== expected.trustEpoch ||
+      typeof expiresAt !== 'number' ||
       !Number.isSafeInteger(expiresAt) ||
-      (expiresAt as number) < 0
+      expiresAt < 0
     )
       return null
     const publicKey = await importSigningPublicKey(signingPublicKey)
@@ -414,16 +418,16 @@ export async function verifyPairedClientToken(
       !(await subtle().verify(
         { name: 'ECDSA', hash: 'SHA-256' },
         publicKey,
-        base64UrlToBytes(parts[1]!),
+        base64UrlToBytes(parts[1]),
         encoded,
       ))
     )
       return null
     const now = options.now ?? Date.now()
-    if ((expiresAt as number) > now + 30 * 24 * 60 * 60 * 1000) return null
-    const expired = now >= (expiresAt as number)
+    if (expiresAt > now + 30 * 24 * 60 * 60 * 1000) return null
+    const expired = now >= expiresAt
     if (expired && !options.allowExpired) return null
-    return { nodeId, deviceId, trustEpoch, expiresAt, expired } as VerifiedPairedClientClaims
+    return { nodeId, deviceId, trustEpoch, expiresAt, expired }
   } catch {
     return null
   }
@@ -554,9 +558,7 @@ export async function importPublicKey(serialized: string) {
 }
 
 export async function importPrivateKey(serialized: string) {
-  return subtle().importKey('jwk', JSON.parse(serialized) as JsonWebKey, ECDH_ALGORITHM, true, [
-    'deriveBits',
-  ])
+  return subtle().importKey('jwk', JSON.parse(serialized), ECDH_ALGORITHM, true, ['deriveBits'])
 }
 
 export async function deriveSessionKey(

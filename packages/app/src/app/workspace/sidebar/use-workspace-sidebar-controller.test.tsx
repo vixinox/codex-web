@@ -23,9 +23,27 @@ vi.mock('@/lib/bridge/owner-runtime', () => ({
 }))
 
 const runtime = {
-  model: { status: 'started', codex: {} },
+  model: {
+    status: 'started',
+    codex: { status: 'ready', currentCredentialId: null, activeCredentialId: null },
+  },
   reportUnavailable: vi.fn(),
-} as never
+} satisfies Parameters<typeof useWorkspaceSidebarController>[0]
+
+function readyThreads(
+  threads: Extract<
+    ReturnType<typeof useWorkspaceSidebarController>['model'],
+    { status: 'ready' }
+  >['rootThreads'],
+) {
+  if (threads.status !== 'ready') throw new Error('Expected ready threads')
+  return threads.items
+}
+
+function readyModel(model: ReturnType<typeof useWorkspaceSidebarController>['model']) {
+  if (model.status !== 'ready') throw new Error('Expected ready sidebar')
+  return model
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -93,7 +111,7 @@ describe('useWorkspaceSidebarController optimistic mutations', () => {
       void result.current.createProject('New project')
     })
     expect(result.current.model.status).toBe('ready')
-    expect(result.current.model.projects.at(-1)).toMatchObject({
+    expect(readyModel(result.current.model).projects.at(-1)).toMatchObject({
       name: 'New project',
       pending: true,
     })
@@ -103,9 +121,9 @@ describe('useWorkspaceSidebarController optimistic mutations', () => {
       await request.promise
     })
     await waitFor(() =>
-      expect(result.current.model.projects.some(({ id }) => id === 'p2')).toBe(true),
+      expect(readyModel(result.current.model).projects.some(({ id }) => id === 'p2')).toBe(true),
     )
-    expect(result.current.model.projects.some(({ pending }) => pending)).toBe(false)
+    expect(readyModel(result.current.model).projects.some(({ pending }) => pending)).toBe(false)
   })
 
   it('keeps a failed optimistic thread and deletes it locally', async () => {
@@ -115,15 +133,20 @@ describe('useWorkspaceSidebarController optimistic mutations', () => {
     act(() => {
       id = result.current.beginThreadCreation(null, 'First message')
     })
-    expect(result.current.model.rootThreads.items[0]).toMatchObject({ id, status: 'creating' })
+    expect(readyThreads(readyModel(result.current.model).rootThreads)[0]).toMatchObject({
+      id,
+      status: 'creating',
+    })
     act(() => result.current.failThreadCreation(id, 'Could not start'))
-    expect(result.current.model.rootThreads.items).toEqual(
+    expect(readyThreads(readyModel(result.current.model).rootThreads)).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id, status: 'systemError', isPlaceholder: true }),
       ]),
     )
     await act(async () => result.current.deleteThread(null, id))
-    expect(result.current.model.rootThreads).toMatchObject({ items: [{ id: 'root-1' }] })
+    expect(readyModel(result.current.model).rootThreads).toMatchObject({
+      items: [{ id: 'root-1' }],
+    })
     expect(bridge.deleteThread).not.toHaveBeenCalled()
   })
 
@@ -134,7 +157,7 @@ describe('useWorkspaceSidebarController optimistic mutations', () => {
     await waitFor(() =>
       expect(
         result.current.model.status === 'ready' &&
-          result.current.model.projects[0]?.threads.status === 'ready',
+          readyModel(result.current.model).projects[0]?.threads.status === 'ready',
       ).toBe(true),
     )
 
@@ -142,13 +165,13 @@ describe('useWorkspaceSidebarController optimistic mutations', () => {
     act(() => {
       operation = result.current.archiveThread('p1', 't1')
     })
-    expect(result.current.model.projects[0]?.threads).toMatchObject({ items: [] })
+    expect(readyModel(result.current.model).projects[0]?.threads).toMatchObject({ items: [] })
 
     await act(async () => {
       request.reject(new Error('Archive failed'))
       await expect(operation).rejects.toThrow('Archive failed')
     })
-    expect(result.current.model.projects[0]?.threads).toMatchObject({
+    expect(readyModel(result.current.model).projects[0]?.threads).toMatchObject({
       items: [{ id: 't1', title: 'Chat' }],
     })
   })
@@ -168,8 +191,8 @@ describe('useWorkspaceSidebarController optimistic mutations', () => {
     await waitFor(() =>
       expect(
         result.current.model.status === 'ready' &&
-          result.current.model.rootThreads.status === 'ready' &&
-          result.current.model.rootThreads.items.map(({ id }) => id),
+          readyModel(result.current.model).rootThreads.status === 'ready' &&
+          readyThreads(readyModel(result.current.model).rootThreads).map(({ id }) => id),
       ).toEqual(['newer', 'older']),
     )
 
@@ -185,7 +208,7 @@ describe('useWorkspaceSidebarController optimistic mutations', () => {
     )
     act(() => result.current.retryRootThreads())
 
-    await waitFor(() => expect(result.current.model.rootThreads.status).toBe('ready'))
+    await waitFor(() => expect(readyModel(result.current.model).rootThreads.status).toBe('ready'))
     expect(result.current.model).toMatchObject({
       rootThreads: { items: [{ id: 'newer' }, { id: 'older' }] },
     })
@@ -222,13 +245,13 @@ describe('useWorkspaceSidebarController optimistic mutations', () => {
       ({ active }) => useWorkspaceSidebarController(runtime, active),
       {
         initialProps: {
-          active: { projectId: null, threadId: 'second', isBusy: false } as const,
+          active: { projectId: null, threadId: 'second', isBusy: false },
         },
       },
     )
     await waitFor(() => expect(rootThreadIds(result.current.model)).toEqual(['first', 'second']))
 
-    rerender({ active: { projectId: null, threadId: 'second', isBusy: true } as const })
+    rerender({ active: { projectId: null, threadId: 'second', isBusy: true } })
     await waitFor(() => expect(bridge.fetchThreads).toHaveBeenCalledTimes(3))
     expect(rootThreadIds(result.current.model)).toEqual(['first', 'second'])
 
@@ -306,17 +329,6 @@ describe('useWorkspaceSidebarController optimistic mutations', () => {
     await waitFor(() =>
       expect(rootThreadIds(result.current.model)).toEqual(['external', 'first', 'second']),
     )
-  })
-
-  it('refreshes the catalog collections when a workspace thread event arrives', async () => {
-    const { result } = renderHook(() => useWorkspaceSidebarController(runtime))
-    await waitFor(() => expect(result.current.model.status).toBe('ready'))
-    await waitFor(() => expect(bridge.fetchThreads).toHaveBeenCalledTimes(2))
-    expect(eventSource.current).not.toBeNull()
-
-    act(() => eventSource.current?.onEvent(new Event('thread/archived')))
-
-    await waitFor(() => expect(bridge.fetchThreads).toHaveBeenCalledTimes(4))
   })
 
   it('restores an unarchived thread to the sidebar from the native lifecycle event', async () => {

@@ -17,16 +17,15 @@ function config(dataRoot: string): ServerConfig {
   }
 }
 
-test('creates the current Owner schema with the Conversation event index', () => {
+void test('creates the current Owner schema with the Conversation event index', () => {
   const dataRoot = mkdtempSync(path.join(tmpdir(), 'codex-owner-db-'))
   try {
     prepareOwnerDatabase(config(dataRoot))
     const database = createDatabase(config(dataRoot))
-    const names = (
-      database.driver
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
-        .all() as Array<{ name: string }>
-    ).map((x) => x.name)
+    const names = database.driver
+      .prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((x) => x.name)
     for (const name of [
       'owner',
       'passkey_credential',
@@ -70,7 +69,7 @@ test('creates the current Owner schema with the Conversation event index', () =>
   }
 })
 
-test('rejects a legacy database instead of applying the Owner schema implicitly', () => {
+void test('rejects a legacy database instead of applying the Owner schema implicitly', () => {
   const dataRoot = mkdtempSync(path.join(tmpdir(), 'codex-owner-legacy-'))
   try {
     const driver = new DatabaseDriver(path.join(dataRoot, 'owner.sqlite'))
@@ -82,7 +81,7 @@ test('rejects a legacy database instead of applying the Owner schema implicitly'
   }
 })
 
-test('rejects a legacy event table even when the current tables are present', () => {
+void test('rejects a legacy event table even when the current tables are present', () => {
   const dataRoot = mkdtempSync(path.join(tmpdir(), 'codex-owner-event-cutover-'))
   try {
     const serverConfig = config(dataRoot)

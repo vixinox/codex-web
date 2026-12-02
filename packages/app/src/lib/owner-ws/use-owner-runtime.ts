@@ -18,6 +18,7 @@ import {
 } from '@/lib/remote/device-key-store'
 import { createRelayOwnerSocket } from '@/lib/remote/relay-owner-socket'
 import { AUTH_EXPIRED_EVENT } from '@/lib/auth/auth-expiry'
+import { remoteSessionExpired } from '@/lib/auth/remote-expiry'
 import { presentAppError } from '@/lib/errors/presentation'
 import { ownerTargetKind } from './target'
 
@@ -89,7 +90,7 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
       : null
 
   React.useEffect(() => {
-    if (!active) return
+    if (!active) return undefined
     const pendingDisposal = runtimeDisposalTimers.get(runtime)
     if (pendingDisposal !== undefined) {
       window.clearTimeout(pendingDisposal)
@@ -113,8 +114,7 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
         setOwnerBridge(runtime)
       } else {
         setOwnerBridge(null)
-        if (current.transport === 'connected' && current.authentication === 'unauthenticated')
-          rejectRemote()
+        if (remoteSessionExpired(current)) rejectRemote()
       }
     })
     const connect = async () => {

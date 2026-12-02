@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ThreadLoading } from './thread-loading.js'
-import type { CodexOwnerClient } from './owner-port.js'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -13,7 +12,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-test('concurrent loads share a resume and one cancelled waiter does not cancel the other', async () => {
+void test('concurrent loads share a resume and one cancelled waiter does not cancel the other', async () => {
   const resume = deferred<unknown>()
   let requests = 0
   const client = {
@@ -21,7 +20,7 @@ test('concurrent loads share a resume and one cancelled waiter does not cancel t
       requests += 1
       return resume.promise
     },
-  } as unknown as CodexOwnerClient
+  }
   const loading = new ThreadLoading(1000)
   const cancelled = new AbortController()
   const first = loading.ensure(client, 'thread', cancelled.signal)
@@ -34,16 +33,16 @@ test('concurrent loads share a resume and one cancelled waiter does not cancel t
   assert.equal(requests, 1)
 })
 
-test('invalidating an in-flight resume prevents it from marking the Thread loaded', async () => {
+void test('invalidating an in-flight resume prevents it from marking the Thread loaded', async () => {
   const resume = deferred<unknown>()
-  const client = { request: () => resume.promise } as unknown as CodexOwnerClient
+  const client = { request: () => resume.promise }
   const loading = new ThreadLoading(1000)
   const pending = loading.ensure(client, 'thread')
   loading.invalidate(client, 'thread')
   resume.resolve({})
   await assert.rejects(pending, /unloaded during resume/)
   let requests = 0
-  ;(client as { request: () => Promise<unknown> }).request = async () => {
+  client.request = async () => {
     requests += 1
     return {}
   }
@@ -51,7 +50,7 @@ test('invalidating an in-flight resume prevents it from marking the Thread loade
   assert.equal(requests, 1)
 })
 
-test('a hung shared resume expires and a later call can retry', async () => {
+void test('a hung shared resume expires and a later call can retry', async () => {
   let requests = 0
   const client = {
     request: (_method: string, _params: unknown, signal?: AbortSignal) => {
@@ -60,10 +59,10 @@ test('a hung shared resume expires and a later call can retry', async () => {
         signal?.addEventListener('abort', () => reject(signal.reason), { once: true }),
       )
     },
-  } as unknown as CodexOwnerClient
+  }
   const loading = new ThreadLoading(5)
   await assert.rejects(loading.ensure(client, 'thread'), /timeout/i)
-  ;(client as { request: () => Promise<unknown> }).request = async () => {
+  client.request = async () => {
     requests += 1
     return {}
   }

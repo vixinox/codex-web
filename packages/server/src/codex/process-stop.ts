@@ -19,7 +19,10 @@ function alive(pid: number) {
     process.kill(pid, 0)
     return true
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false
+    if (
+      (error && typeof error === 'object' && 'code' in error ? error.code : undefined) === 'ESRCH'
+    )
+      return false
     throw error
   }
 }
@@ -36,7 +39,7 @@ async function windowsTree(pid: number): Promise<number[]> {
   const ids = Array.isArray(parsed) ? parsed : [parsed]
   if (!ids.every((id) => Number.isInteger(id) && id > 1))
     throw new Error('Invalid Codex process tree')
-  return ids as number[]
+  return ids
 }
 
 /** Stops only an owned Windows tree or POSIX process group. */

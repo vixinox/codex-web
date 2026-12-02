@@ -70,29 +70,23 @@ export async function authenticateWithPasskey(connection: AdmissionConnection) {
 function browserRequestOptions(
   options: PublicKeyCredentialRequestOptionsJSON,
 ): PublicKeyCredentialRequestOptions {
-  return {
-    ...options,
-    challenge: fromBase64Url(options.challenge),
-    allowCredentials: options.allowCredentials?.map((item) => ({
-      type: 'public-key' as const,
-      id: fromBase64Url(item.id),
-      transports: item.transports?.filter(isAuthenticatorTransport),
-    })),
-  } as unknown as PublicKeyCredentialRequestOptions
-}
-
-function isAuthenticatorTransport(value: string): value is AuthenticatorTransport {
-  return ['ble', 'hybrid', 'internal', 'nfc', 'usb'].includes(value)
-}
-
-function fromBase64Url(value: string) {
-  const normalized = value.replace(/-/gu, '+').replace(/_/gu, '/')
-  const binary = atob(normalized + '='.repeat((4 - (normalized.length % 4)) % 4))
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0))
+  return PublicKeyCredential.parseRequestOptionsFromJSON(options)
 }
 
 function credentialToJson(credential: PublicKeyCredential) {
-  const response = credential.response as AuthenticatorAssertionResponse
+  const response = credential.response
+  if (
+    !('authenticatorData' in response) ||
+    !(response.authenticatorData instanceof ArrayBuffer) ||
+    !('signature' in response) ||
+    !(response.signature instanceof ArrayBuffer) ||
+    !('userHandle' in response) ||
+    (response.userHandle !== null && !(response.userHandle instanceof ArrayBuffer))
+  )
+    throw new AppLocalError(
+      AppLocalErrorCode.ownerProtocolInvalidFrame,
+      'Invalid Passkey assertion response.',
+    )
   return {
     id: credential.id,
     rawId: toBase64Url(new Uint8Array(credential.rawId)),

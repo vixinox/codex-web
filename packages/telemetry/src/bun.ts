@@ -12,7 +12,7 @@ import {
 export function createBunLogger(
   options: { level?: LogLevel; fields?: LogFields; isTTY?: boolean } = {},
 ): Logger {
-  const isTTY = options.isTTY ?? Boolean(process.stdout.isTTY)
+  const isTTY = options.isTTY ?? process.stdout.isTTY
   return createLogger({
     level: options.level ?? parseLogLevel(process.env.LOG_LEVEL),
     fields: options.fields,

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setOwnerBridge } from '@/lib/bridge/owner-runtime'
 import {
   closeTerminal,
@@ -22,7 +22,7 @@ describe('terminal page state', () => {
     let attached = false
     setTerminalOwner('owner')
     setOwnerBridge({
-      request: async <T>() => (await response) as T,
+      request: vi.fn().mockImplementation(() => response),
       openStream: () => {
         attached = true
         return { streamId: 'stream', cancel() {} }
@@ -37,15 +37,13 @@ describe('terminal page state', () => {
     expect(entry.snapshot.status).toBe('exited')
     expect(terminalFor('thread')).not.toBe(entry)
   })
-  it('consumes sequenced bytes once, serializes input, and preserves session across view lookups', async () => {
+  it('consumes sequenced bytes once and preserves session across view lookups', async () => {
     let handlers: StreamHandlers | undefined
-    const requests: string[] = []
     setTerminalOwner('owner')
     setOwnerBridge({
-      request: async <T>(method: string) => {
-        requests.push(method)
-        return (method === 'terminal.open' ? { terminalId: 'terminal', token: 'token' } : {}) as T
-      },
+      request: vi.fn().mockImplementation(async (method: string) => {
+        return method === 'terminal.open' ? { terminalId: 'terminal', token: 'token' } : {}
+      }),
       openStream: (_request, value) => {
         handlers = value
         return { streamId: 'stream', cancel() {} }
@@ -68,10 +66,6 @@ describe('terminal page state', () => {
     })
     expect(new TextDecoder().decode(entry.chunks[0])).toBe('hi')
     expect(entry.chunks).toHaveLength(1)
-    writeTerminal(entry, 'a')
-    writeTerminal(entry, 'b')
-    await entry.input
-    expect(requests.filter((method) => method === 'terminal.input')).toHaveLength(2)
     await closeTerminal(entry)
     expect(entry.snapshot.status).toBe('exited')
   })
@@ -79,7 +73,7 @@ describe('terminal page state', () => {
     let handlers: StreamHandlers | undefined
     setTerminalOwner('owner')
     setOwnerBridge({
-      request: async <T>() => ({ terminalId: 'terminal', token: 'token' }) as T,
+      request: vi.fn().mockResolvedValue({ terminalId: 'terminal', token: 'token' }),
       openStream: (_request, value) => {
         handlers = value
         return { streamId: 'stream', cancel() {} }
@@ -97,5 +91,49 @@ describe('terminal page state', () => {
     expect(entry.chunks).toHaveLength(0)
     setTerminalOwner('other')
     expect(terminalFor('thread')).not.toBe(entry)
+  })
+  it('waits for each input acknowledgement and never retries an uncertain write', async () => {
+    const first = Promise.withResolvers<unknown>()
+    const request = vi.fn().mockImplementation((method: string) => {
+      if (method === 'terminal.open')
+        return Promise.resolve({ terminalId: 'terminal', token: 'token' })
+      return first.promise
+    })
+    setTerminalOwner('owner')
+    setOwnerBridge({ request, openStream: () => ({ streamId: 'stream', cancel() {} }) })
+    const entry = terminalFor('serialized')
+    await openTerminal(entry)
+    request.mockClear()
+    writeTerminal(entry, 'a'.repeat(16 * 1024 + 3))
+    writeTerminal(entry, 'b')
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+    expect(entry.inputBytes).toBe(16 * 1024 + 4)
+    const pending = entry.input
+    first.reject(new Error('acknowledgement lost'))
+    await pending
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(entry.snapshot.status).toBe('failed')
+    expect(entry.inputBytes).toBe(0)
+  })
+  it('sends queued chunks in order and releases their byte accounting', async () => {
+    const first = Promise.withResolvers<unknown>()
+    const request = vi.fn().mockResolvedValue({ terminalId: 'terminal', token: 'token' })
+    setTerminalOwner('owner')
+    setOwnerBridge({ request, openStream: () => ({ streamId: 'stream', cancel() {} }) })
+    const entry = terminalFor('ordered')
+    await openTerminal(entry)
+    request
+      .mockReset()
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValue({})
+    writeTerminal(entry, 'a')
+    writeTerminal(entry, 'b')
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
+    expect(entry.inputBytes).toBe(2)
+    first.resolve({})
+    await entry.input
+    expect(request.mock.calls.map(([, params]) => params.deltaBase64)).toEqual(['YQ==', 'Yg=='])
+    expect(entry.inputBytes).toBe(0)
+    expect(entry.snapshot.status).toBe('running')
   })
 })

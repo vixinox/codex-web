@@ -24,7 +24,6 @@ export function FadePresenceList<T>({
   React.useLayoutEffect(() => {
     const nextByKey = new Map(items.map((item) => [getKey(item), item]))
     // Presence reconciliation intentionally synchronizes local DOM presence state after render.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setEntries((current) => {
       const currentByKey = new Map(current.map((entry) => [entry.key, entry]))
       const next = items.map((item) => {
@@ -79,10 +78,10 @@ function FadePresenceItem({
   }, [onExited])
   React.useLayoutEffect(() => {
     const element = ref.current
-    if (!element) return
+    if (!element) return undefined
     if (reducedMotion()) {
       if (!present) onExitedRef.current()
-      return
+      return undefined
     }
     const className = present ? 'native-presence-enter' : 'native-presence-exit'
     element.classList.remove('native-presence-enter', 'native-presence-exit')

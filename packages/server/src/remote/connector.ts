@@ -13,7 +13,7 @@ import {
   signPairedClientToken,
   verifyOwnerIdentity,
 } from '@codex-web/protocol/relay/crypto'
-import WebSocket from 'ws'
+import { WebSocket } from 'ws'
 
 import type { ServerConfig } from '../config.js'
 import { log } from '../logger.js'
@@ -47,7 +47,7 @@ const RELAY_HEARTBEAT_INTERVAL_MS = 10_000
 const RELAY_STALE_TIMEOUT_MS = 30_000
 
 const defaultWebSocketFactory: RelayWebSocketFactory = (url) => {
-  return new WebSocket(url) as unknown as RelayWebSocket
+  return new WebSocket(url)
 }
 
 export class OwnerConnector {
@@ -341,7 +341,13 @@ export class OwnerConnector {
   private async handleRelayMessage(data: string, socket: RelayWebSocket) {
     if (!this.running || this.socket !== socket) return
     try {
-      if ((JSON.parse(data) as { version?: unknown })?.version !== RELAY_PROTOCOL_VERSION) {
+      const value: unknown = JSON.parse(data)
+      if (
+        !value ||
+        typeof value !== 'object' ||
+        !('version' in value) ||
+        value.version !== RELAY_PROTOCOL_VERSION
+      ) {
         this.protocolVersionMismatch = true
         return socket.close?.(1002, 'protocol_version_mismatch')
       }

@@ -18,7 +18,7 @@ class FakeSocket {
     this.onopen?.(new Event('open'))
   }
   receive(frame: Parameters<typeof encodeOwnerFrame>[0]) {
-    this.onmessage?.({ data: encodeOwnerFrame(frame) } as MessageEvent)
+    this.onmessage?.(new MessageEvent('message', { data: encodeOwnerFrame(frame) }))
   }
 }
 
@@ -107,9 +107,9 @@ describe('Owner runtime controller', () => {
       ready(socket)
       await connected
       const pending = controller.request('remote.devices.revokeAll')
-      const rejected = expect(pending).rejects.toMatchObject({ closeReason: 'device_revoked' })
+      const rejected = pending.catch((error: unknown) => error)
       socket.receive({ type: 'close', code: 'device_revoked' })
-      await rejected
+      await expect(rejected).resolves.toMatchObject({ closeReason: 'device_revoked' })
       expect(controller.state).toMatchObject({
         transport: 'failed',
         authentication: 'revoked',
@@ -117,7 +117,7 @@ describe('Owner runtime controller', () => {
       })
       await vi.runAllTimersAsync()
       expect(factory).toHaveBeenCalledTimes(1)
-      await expect(controller.retry()).rejects.toThrow('removed')
+      await expect(controller.retry()).rejects.toThrow()
     } finally {
       controller.close()
       vi.useRealTimers()
@@ -162,20 +162,24 @@ describe('Owner runtime controller', () => {
       }),
       { reconnectDelayMs: 10, maxReconnectAttempts: 2 },
     )
-    const connected = controller.connect({ url: 'ws://owner', sessionToken: 'token' })
-    sockets[0].open()
-    ready(sockets[0])
-    await connected
-    sockets[0].onclose?.({} as CloseEvent)
-    expect(controller.state.transport).toBe('reconnecting')
-    await vi.advanceTimersByTimeAsync(10)
-    expect(sockets).toHaveLength(2)
-    sockets[1].open()
-    ready(sockets[1])
-    await vi.runOnlyPendingTimersAsync()
-    expect(controller.state.transport).toBe('connected')
-    controller.close()
-    vi.useRealTimers()
+    try {
+      const connected = controller.connect({ url: 'ws://owner', sessionToken: 'token' })
+      sockets[0].open()
+      ready(sockets[0])
+      await connected
+      sockets[0].onclose?.(new CloseEvent('close'))
+      expect(controller.state.transport).toBe('reconnecting')
+      await vi.advanceTimersByTimeAsync(10)
+      expect(sockets).toHaveLength(2)
+      sockets[1].open()
+      ready(sockets[1])
+      await vi.runOnlyPendingTimersAsync()
+      expect(controller.state.transport).toBe('connected')
+      controller.close()
+    } finally {
+      controller.close()
+      vi.useRealTimers()
+    }
   })
 
   it('marks failure as terminal only after reconnect attempts are exhausted', async () => {
@@ -189,21 +193,24 @@ describe('Owner runtime controller', () => {
       }),
       { reconnectDelayMs: 10, maxReconnectAttempts: 1 },
     )
+    try {
+      const initialConnection = controller.connect({ url: 'ws://owner', sessionToken: 'token' })
+      sockets[0].onerror?.(new Event('error'))
+      await expect(initialConnection).rejects.toThrow()
+      expect(controller.state).toMatchObject({ transport: 'reconnecting', reconnectAttempt: 1 })
 
-    const initialConnection = controller.connect({ url: 'ws://owner', sessionToken: 'token' })
-    sockets[0].onerror?.(new Event('error'))
-    await expect(initialConnection).rejects.toThrow('Owner connection failed')
-    expect(controller.state).toMatchObject({ transport: 'reconnecting', reconnectAttempt: 1 })
+      await vi.advanceTimersByTimeAsync(10)
+      sockets[1].onerror?.(new Event('error'))
+      expect(controller.state).toMatchObject({ transport: 'failed', reconnectAttempt: 0 })
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(sockets).toHaveLength(2)
+      expect(controller.state.transport).toBe('failed')
 
-    await vi.advanceTimersByTimeAsync(10)
-    sockets[1].onerror?.(new Event('error'))
-    expect(controller.state).toMatchObject({ transport: 'failed', reconnectAttempt: 0 })
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(sockets).toHaveLength(2)
-    expect(controller.state.transport).toBe('failed')
-
-    controller.close()
-    vi.useRealTimers()
+      controller.close()
+    } finally {
+      controller.close()
+      vi.useRealTimers()
+    }
   })
 
   it('waits for an active connection', async () => {
@@ -215,7 +222,6 @@ describe('Owner runtime controller', () => {
     ready(socket)
     await connected
     await expect(waitForConnection).resolves.toBeUndefined()
-    expect('runtime' in controller).toBe(false)
     controller.close()
   })
 

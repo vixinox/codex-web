@@ -23,14 +23,19 @@ export const ownerSettings = {
     test: (credentialId: string) =>
       getOwnerBridge().request('credentials.test', { credentialId }, { mutation: true }),
     select: async (credentialId: string) => {
-      const result = await getOwnerBridge().request<unknown>(
+      const result = await getOwnerBridge().request(
         'credentials.select',
         { credentialId },
         { mutation: true },
       )
       return typeof result === 'string'
         ? result
-        : ((result as { currentCredentialId?: string | null }).currentCredentialId ?? credentialId)
+        : result &&
+            typeof result === 'object' &&
+            'currentCredentialId' in result &&
+            typeof result.currentCredentialId === 'string'
+          ? result.currentCredentialId
+          : credentialId
     },
     delete: (credentialId: string) =>
       getOwnerBridge().request('credentials.delete', { credentialId }, { mutation: true }),

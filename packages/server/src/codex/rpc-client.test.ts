@@ -40,7 +40,7 @@ class FakeTransport implements RpcTransport {
   }
 }
 
-test('correlates JSON-RPC responses and forwards notifications', async () => {
+void test('correlates JSON-RPC responses and forwards notifications', async () => {
   const transport = new FakeTransport()
   const client = new CodexRpcClient(transport)
   const events: JsonRpcMessage[] = []
@@ -57,7 +57,7 @@ test('correlates JSON-RPC responses and forwards notifications', async () => {
   assert.equal(events.length, 1)
 })
 
-test('forwards string-id server requests to request listeners', () => {
+void test('forwards string-id server requests to request listeners', () => {
   const transport = new FakeTransport()
   const client = new CodexRpcClient(transport)
   const requests: JsonRpcMessage[] = []
@@ -82,7 +82,7 @@ test('forwards string-id server requests to request listeners', () => {
   assert.equal(requests[0]?.id, 'request-42')
 })
 
-test('logs every inbound message shape before dispatch without logging values', async (context) => {
+void test('logs every inbound message shape before dispatch without logging values', async (context) => {
   const lines: string[] = []
   context.mock.method(log, 'info', (event: string, fields: Record<string, unknown>) => {
     if (event === 'codex.rpc.message') lines.push(JSON.stringify(fields))
@@ -106,7 +106,11 @@ test('logs every inbound message shape before dispatch without logging values', 
   transport.receive({ method: 'future\u001b/notification', params: {} })
 
   assert.equal(lines.length, 5)
-  const parsed = lines.map((line) => JSON.parse(line) as Record<string, unknown>)
+  const parsed = lines.map((line) => {
+    const value: unknown = JSON.parse(line)
+    assert.ok(isRecord(value))
+    return value
+  })
   assert.equal(parsed[0]?.direction, 'response')
   assert.equal(parsed[0]?.method, 'thread/read')
   assert.equal(parsed[1]?.direction, 'notification')
@@ -119,7 +123,7 @@ test('logs every inbound message shape before dispatch without logging values', 
   )
 })
 
-test('rejects pending requests when the process exits', async () => {
+void test('rejects pending requests when the process exits', async () => {
   const transport = new FakeTransport()
   const client = new CodexRpcClient(transport)
   const pending = client.request('thread/list')
@@ -127,7 +131,7 @@ test('rejects pending requests when the process exits', async () => {
   await assert.rejects(pending, /exited/)
 })
 
-test('aborting a request removes it from pending and does not send a response later', async () => {
+void test('aborting a request removes it from pending and does not send a response later', async () => {
   const transport = new FakeTransport()
   const client = new CodexRpcClient(transport)
   const controller = new AbortController()
@@ -137,11 +141,11 @@ test('aborting a request removes it from pending and does not send a response la
   transport.receive({ id: 1, result: { ignored: true } })
   const next = client.request('thread/read')
   assert.equal(transport.sent.at(-1)?.id, 2)
-  client.stop()
+  await client.stop()
   await assert.rejects(next, /stopped/)
 })
 
-test('performs the initialize handshake', async () => {
+void test('performs the initialize handshake', async () => {
   const transport = new FakeTransport()
   const client = new CodexRpcClient(transport)
   const initialized = client.initialize()
@@ -151,7 +155,7 @@ test('performs the initialize handshake', async () => {
   assert.deepEqual(transport.sent[1], { method: 'initialized', params: {} })
 })
 
-test('retains RPC error message and explicit details without serializing error objects', async () => {
+void test('retains RPC error message and explicit details without serializing error objects', async () => {
   const transport = new FakeTransport()
   const client = new CodexRpcClient(transport)
   const response = client.request('config/read')
@@ -171,3 +175,7 @@ test('retains RPC error message and explicit details without serializing error o
     return true
   })
 })
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}

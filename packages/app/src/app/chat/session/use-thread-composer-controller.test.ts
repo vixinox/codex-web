@@ -1,7 +1,8 @@
 import { ownerComposerAdapter } from './adapters/owner-composer-adapter'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createConversationSnapshot, type ConversationId } from '@codex-web/conversation'
+import { createConversationSnapshot } from '@codex-web/conversation'
+import { toConversationId } from '@codex-web/conversation'
 
 const bridge = vi.hoisted(() => ({
   fetchSkills: vi.fn(),
@@ -38,7 +39,7 @@ const skill = {
 }
 
 const openedConversation = () => ({
-  snapshot: createConversationSnapshot('thread-1' as ConversationId),
+  snapshot: createConversationSnapshot(toConversationId('thread-1')),
   watermark: { epoch: 'e1', sequence: 0 },
 })
 
@@ -63,7 +64,7 @@ describe('thread composer skills controller', () => {
         case 'conversation.command': {
           switch (params.type) {
             case 'turn.start': {
-              const { type, conversationId, input, ...settings } = params
+              const { type: _type, conversationId, input, ...settings } = params
               return bridge.startTurn(
                 conversationId,
                 { ...settings, text: input[0].text },

@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto'
-import { Hono } from 'hono'
-import type { UpgradeWebSocket, WSEvents } from 'hono/ws'
-import type { BunWebSocketHandler, BunWebSocketData } from 'hono/bun'
+import { Hono, type Context, type MiddlewareHandler } from 'hono'
+import type { WSEvents } from 'hono/ws'
 import {
   encodeFrame,
   isRelayAttachFrame,
@@ -23,14 +22,19 @@ import { containRelayLogger, nullRelayLogger } from './logging.js'
 import { RelayRouter, type RelaySocket } from './relay-router.js'
 import { resolveRequestSource, type IpRange } from './source-address.js'
 
-type Env = { Variables: { reservation: AdmissionReservation | null } }
+type PeerServer = { requestIP?: (request: Request) => { address: string } | null }
+type Env = {
+  Bindings: PeerServer & { server?: PeerServer }
+  Variables: { reservation: AdmissionReservation | null }
+}
+export type RelayUpgrade = (factory: (context: Context<Env>) => WSEvents) => MiddlewareHandler<Env>
 const encoder = new TextEncoder()
 
-export function createRelayApp(
+export function createRelayApp<T>(
   router: RelayRouter,
   webSocketAdapter: {
-    upgradeWebSocket: UpgradeWebSocket<BunWebSocketData>
-    websocket: BunWebSocketHandler<BunWebSocketData>
+    upgradeWebSocket: RelayUpgrade
+    websocket: T
   },
   logger: Logger = nullRelayLogger,
   options: { admission?: RelayAdmissionController; trustedProxies?: readonly IpRange[] } = {},
@@ -51,12 +55,7 @@ export function createRelayApp(
     }),
   )
   app.use('/ws', async (c, next) => {
-    const env = c.env as
-      | {
-          requestIP?: (request: Request) => { address: string } | null
-          server?: { requestIP?: (request: Request) => { address: string } | null }
-        }
-      | undefined
+    const env = c.env
     const peer = (env?.server ?? env)?.requestIP?.(c.req.raw)?.address
     const source = peer
       ? resolveRequestSource(
@@ -105,6 +104,8 @@ export function createRelayApp(
       wrapped.release()
       throw error
     }
+
+    return undefined
   })
   app.get(
     '/ws',
@@ -122,7 +123,7 @@ function createWebSocketHandlers(
   router: RelayRouter,
   logger: Logger,
   reservation: AdmissionReservation,
-): WSEvents<BunWebSocketData> {
+): WSEvents {
   let sessionId: string | undefined
   let challenge: { nonce: string; expiresAt: number } | undefined
   let closed = false
@@ -140,18 +141,29 @@ function createWebSocketHandlers(
     ws.close(code, reason)
   }
   const socketFor = (ws: import('hono/ws').WSContext): RelaySocket => {
-    const raw = ws.raw as unknown as
-      | { ping?: () => void; getBufferedAmount?: () => number; onPong?: () => void }
-      | undefined
+    const raw = ws.raw
+    const onPong =
+      raw && typeof raw === 'object' && 'onPong' in raw && typeof raw.onPong === 'function'
+        ? raw.onPong.bind(raw)
+        : null
     return {
       send: (data) =>
         ws.send(
           typeof data === 'string' || data instanceof ArrayBuffer ? data : new Uint8Array(data),
         ),
       close: (code, reason) => closeSocket(ws, code ?? 1000, reason ?? 'closed'),
-      ping: () => raw?.ping?.(),
-      onpong: raw?.onPong ?? null,
-      bufferedAmount: () => raw?.getBufferedAmount?.() ?? 0,
+      ping: () =>
+        raw && typeof raw === 'object' && 'ping' in raw && typeof raw.ping === 'function'
+          ? raw.ping()
+          : undefined,
+      onpong: onPong,
+      bufferedAmount: () =>
+        raw &&
+        typeof raw === 'object' &&
+        'getBufferedAmount' in raw &&
+        typeof raw.getBufferedAmount === 'function'
+          ? raw.getBufferedAmount()
+          : 0,
     }
   }
   return {
@@ -282,7 +294,7 @@ function createWebSocketHandlers(
 function safeParse(value: string): { version?: unknown } | null {
   try {
     const parsed: unknown = JSON.parse(value)
-    return typeof parsed === 'object' && parsed !== null ? (parsed as { version?: unknown }) : null
+    return typeof parsed === 'object' && parsed !== null ? parsed : null
   } catch {
     return null
   }

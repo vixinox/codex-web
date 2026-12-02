@@ -1,3 +1,15 @@
+import {
+  toConversationId,
+  toTurnId,
+  toMessageId,
+  toMessagePartId,
+  toActivityId,
+  toInteractionId,
+  toSourceId,
+  toSourceEventId,
+  toRuntimeRequestId,
+  toAgentId,
+} from './index.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -5,19 +17,10 @@ import {
   applyChange,
   createConversationSnapshot,
   createConversationState,
-  type ActivityId,
-  type AgentId,
   type ConversationChange,
   type ConversationCommand,
-  type ConversationId,
   type ConversationSnapshot,
   type InteractionId,
-  type MessageId,
-  type MessagePartId,
-  type RuntimeRequestId,
-  type SourceEventId,
-  type SourceId,
-  type TurnId,
 } from './index.js'
 
 type Signal =
@@ -30,12 +33,12 @@ type Signal =
   | ['decision', number, boolean]
 
 function syntheticAdapter(room: string, batch: number) {
-  const conversationId = `room:${room}` as ConversationId
-  const turnId = `batch:${batch}` as TurnId
-  const messageId = (label: string) => `caption:${label}` as MessageId
-  const partId = (label: string) => `text:${label}` as MessagePartId
-  const activityId = (ticket: number) => `check:${ticket}` as ActivityId
-  const interactionId = (token: number) => `gate:${token}` as InteractionId
+  const conversationId = toConversationId(`room:${room}`)
+  const turnId = toTurnId(`batch:${batch}`)
+  const messageId = (label: string) => toMessageId(`caption:${label}`)
+  const partId = (label: string) => toMessagePartId(`text:${label}`)
+  const activityId = (ticket: number) => toActivityId(`check:${ticket}`)
+  const interactionId = (token: number) => toInteractionId(`gate:${token}`)
   const tokens = new Map<InteractionId, number>()
 
   return {
@@ -48,8 +51,8 @@ function syntheticAdapter(room: string, batch: number) {
     },
     receive(offset: number, signal: Signal): ConversationChange {
       const identity = {
-        sourceId: 'synthetic-batch-runtime' as SourceId,
-        sourceEventId: `${room}:${offset}` as SourceEventId,
+        sourceId: toSourceId('synthetic-batch-runtime'),
+        sourceEventId: toSourceEventId(`${room}:${offset}`),
         applicationSequence: offset,
         receivedAt: '2026-01-01T00:00:00.000Z',
       }
@@ -104,7 +107,7 @@ function syntheticAdapter(room: string, batch: number) {
               activityId: activityId(ticket),
               kind: 'approval',
               status: 'pending',
-              requestCorrelation: token as RuntimeRequestId,
+              requestCorrelation: toRuntimeRequestId(token),
             },
           }
         }
@@ -115,10 +118,10 @@ function syntheticAdapter(room: string, batch: number) {
             identity,
             link: {
               id: `link:${worker}`,
-              parentAgentId: 'agent:coordinator' as AgentId,
-              childAgentId: `agent:${worker}` as AgentId,
+              parentAgentId: toAgentId('agent:coordinator'),
+              childAgentId: toAgentId(`agent:${worker}`),
               parentConversationId: conversationId,
-              childConversationId: `room:${childRoom}` as ConversationId,
+              childConversationId: toConversationId(`room:${childRoom}`),
               turnId,
               task: assignment,
               status: 'running',
@@ -135,6 +138,8 @@ function syntheticAdapter(room: string, batch: number) {
           }
         }
       }
+
+      throw new Error('Unreachable discriminant')
     },
     send(command: ConversationCommand) {
       assert.equal(command.conversationId, conversationId)
@@ -152,6 +157,9 @@ function syntheticAdapter(room: string, batch: number) {
         }
         case 'conversation.archive':
           return ['shelve', room] as const
+        case 'turn.steer':
+        case 'conversation.compact':
+          throw new Error('Command unsupported by this synthetic adapter')
         default: {
           const unhandled: never = command
           throw new Error(`Unhandled synthetic command: ${String(unhandled)}`)
@@ -161,7 +169,7 @@ function syntheticAdapter(room: string, batch: number) {
   }
 }
 
-test('synthetic adapter snapshot and events use the shared reducer', () => {
+void test('synthetic adapter snapshot and events use the shared reducer', () => {
   const adapter = syntheticAdapter('desk', 7)
   const snapshot = adapter.open(20)
   const state = [
@@ -216,7 +224,7 @@ test('synthetic adapter snapshot and events use the shared reducer', () => {
   })
 })
 
-test('synthetic adapter accepts domain commands and correlates the reply with the pending interaction', () => {
+void test('synthetic adapter accepts domain commands and correlates the reply with the pending interaction', () => {
   const adapter = syntheticAdapter('desk', 7)
   const snapshot = adapter.open(20)
   const conversationId = snapshot.id
@@ -224,7 +232,7 @@ test('synthetic adapter accepts domain commands and correlates the reply with th
   assert.ok(turn)
 
   const input = [
-    { id: 'input-text' as MessagePartId, type: 'text' as const, text: 'Review sample' },
+    { id: toMessagePartId('input-text'), type: 'text' as const, text: 'Review sample' },
   ]
   assert.deepEqual(adapter.send({ type: 'turn.start', conversationId, input }), [
     'enqueue',

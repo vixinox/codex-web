@@ -11,13 +11,8 @@ import {
   type EventIdentity,
   type FileChange,
   type Interaction,
-  type InteractionId,
   type Message,
-  type MessageId,
   type MessagePart,
-  type MessagePartId,
-  type SourceEventId,
-  type SourceId,
   type TokenUsage,
   type TokenUsageBreakdown,
   type Turn,
@@ -25,8 +20,18 @@ import {
   type TurnItemRef,
   type TurnPlan,
 } from '@codex-web/conversation'
+import {
+  toSourceId,
+  toConversationId,
+  toTurnId,
+  toSourceEventId,
+  toMessageId,
+  toMessagePartId,
+  toInteractionId,
+  toActivityId,
+} from '@codex-web/conversation'
 
-const codexSource = 'codex-app-server' as SourceId
+const codexSource = toSourceId('codex-app-server')
 
 export function isCodexInteractionRequest(method: string) {
   return (
@@ -50,7 +55,7 @@ export function adaptCodexSnapshot(
   receivedAt = new Date().toISOString(),
 ): ConversationSnapshot | undefined {
   if (!isRecord(value) || typeof value.id !== 'string') return undefined
-  const snapshot = createConversationSnapshot(value.id as ConversationId, watermark)
+  const snapshot = createConversationSnapshot(toConversationId(value.id), watermark)
   const title = contentText(value.name ?? value.preview)
   if (title !== undefined) snapshot.title = title
   const tokenUsage = projectTokenUsage(value.tokenUsage)
@@ -65,7 +70,7 @@ export function adaptCodexSnapshot(
     if (!isRecord(entry) || typeof entry.id !== 'string') continue
     const itemOrder: TurnItemRef[] = []
     const turn: Turn = {
-      id: entry.id as TurnId,
+      id: toTurnId(entry.id),
       status: turnStatus(entry.status),
       messageIds: [],
       activityIds: [],
@@ -78,7 +83,7 @@ export function adaptCodexSnapshot(
       if (!isRecord(rawItem) || typeof rawItem.id !== 'string') continue
       const identity: EventIdentity = {
         sourceId: codexSource,
-        sourceEventId: `snapshot:${rawItem.id}` as SourceEventId,
+        sourceEventId: toSourceEventId(`snapshot:${rawItem.id}`),
         receivedAt,
       }
       for (const change of adaptItem(rawItem, turn.id, identity, false, snapshot.id)) {
@@ -113,7 +118,7 @@ export function adaptCodexNotification(
   for (const [index, change] of mapCodexNotification(method, params, identity).entries()) {
     const mappedIdentity = {
       ...change.identity,
-      sourceEventId: `codex:${eventHash}:${index}` as SourceEventId,
+      sourceEventId: toSourceEventId(`codex:${eventHash}:${index}`),
     }
     changes.push(
       change.type === 'diagnostic'
@@ -133,10 +138,12 @@ function mapCodexNotification(
   params: Record<string, unknown>,
   identity: EventIdentity,
 ): ConversationChange[] {
-  const conversationId = text(params.threadId) as ConversationId | undefined
+  const rawConversationId = text(params.threadId)
+  const conversationId = rawConversationId ? toConversationId(rawConversationId) : undefined
   if (!conversationId) return [diagnostic(identity, 'MISSING_CONVERSATION_ID')]
   const turnValue = isRecord(params.turn) ? params.turn : undefined
-  const turnId = (text(params.turnId) ?? text(turnValue?.id)) as TurnId | undefined
+  const rawTurnId = text(params.turnId) ?? text(turnValue?.id)
+  const turnId = rawTurnId ? toTurnId(rawTurnId) : undefined
 
   if (
     (method === 'turn/started' || method === 'turn/completed' || method === 'turn/failed') &&
@@ -249,8 +256,8 @@ function mapCodexNotification(
     const itemId = text(params.itemId)
     const delta = params.delta
     if (!itemId || typeof delta !== 'string') return [diagnostic(identity, 'INVALID_MESSAGE_DELTA')]
-    const messageId = itemId as MessageId
-    const partId = `${itemId}:text:0` as MessagePartId
+    const messageId = toMessageId(itemId)
+    const partId = toMessagePartId(`${itemId}:text:0`)
     return [
       {
         type: 'message.upserted',
@@ -278,11 +285,11 @@ function mapCodexNotification(
       return [diagnostic(identity, 'INVALID_INTERACTION_REQUEST')]
     const approval = method !== 'item/tool/requestUserInput'
     const interaction: Interaction = {
-      id: `request:${String(requestId)}` as InteractionId,
+      id: toInteractionId(`request:${String(requestId)}`),
       turnId,
       kind: approval ? 'approval' : 'userInput',
       status: 'pending',
-      ...(itemId ? { activityId: itemId as ActivityId } : {}),
+      ...(itemId ? { activityId: toActivityId(itemId) } : {}),
       ...(approval
         ? {
             details: {
@@ -314,7 +321,7 @@ function activityNotificationId(value: unknown): ActivityId | undefined {
     value.length <= 512 &&
     value.trim() &&
     !['__proto__', 'constructor', 'prototype'].includes(value)
-    ? (value as ActivityId)
+    ? toActivityId(value)
     : undefined
 }
 
@@ -330,6 +337,8 @@ function outputDeltaKind(method: string): Activity['kind'] | undefined {
     case 'item/reasoning/summaryPartAdded':
       return 'reasoning'
   }
+
+  return undefined
 }
 
 function adaptItem(
@@ -340,7 +349,8 @@ function adaptItem(
   parentConversationId?: ConversationId,
   completed = false,
 ): ConversationChange[] {
-  const id = item.id as string
+  const id = text(item.id)
+  if (!id) return [diagnostic(identity, 'MISSING_ITEM_ID')]
   const type = text(item.type) ?? 'unknown'
   const status =
     item.status === 'failed'
@@ -360,25 +370,25 @@ function adaptItem(
       if (!isRecord(part)) continue
       if (part.type === 'text' && typeof part.text === 'string')
         parts.push({
-          id: `${id}:text:${index}` as MessagePartId,
+          id: toMessagePartId(`${id}:text:${index}`),
           type: 'text',
           text: part.text,
         })
       else if (part.type === 'image')
         parts.push({
-          id: `${id}:image:${index}` as MessagePartId,
+          id: toMessagePartId(`${id}:image:${index}`),
           type: 'image',
           resourceId: `${id}:image:${index}`,
         })
       else if (part.type === 'audio')
         parts.push({
-          id: `${id}:audio:${index}` as MessagePartId,
+          id: toMessagePartId(`${id}:audio:${index}`),
           type: 'audio',
           resourceId: `${id}:audio:${index}`,
         })
     }
     const message: Message = {
-      id: id as MessageId,
+      id: toMessageId(id),
       turnId,
       role: type === 'userMessage' ? 'user' : 'assistant',
       status,
@@ -447,9 +457,9 @@ function adaptItem(
     'other',
   ])
   const activity: Activity = {
-    id: id as ActivityId,
+    id: toActivityId(id),
     turnId,
-    kind: kinds.has(type as Activity['kind']) ? (type as Activity['kind']) : 'other',
+    kind: [...kinds].find((kind) => kind === type) ?? 'other',
     status: item.status === 'declined' ? 'cancelled' : status,
     ...(output === undefined ? {} : { output }),
     ...(command === undefined ? {} : { command }),
@@ -469,27 +479,32 @@ function adaptItem(
     const senderThreadId = text(item.senderThreadId)
     const receivers = Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds : []
     for (const receiver of receivers) {
-      if (typeof receiver !== 'string') continue
+      if (typeof receiver !== 'string' || !(parentConversationId ?? senderThreadId)) continue
       const link: AgentLink = {
         id: `${id}:agent:${receiver}`,
-        parentConversationId: (parentConversationId ?? senderThreadId) as ConversationId,
-        childConversationId: receiver as ConversationId,
+        parentConversationId: toConversationId(parentConversationId ?? senderThreadId!),
+        childConversationId: toConversationId(receiver),
         turnId,
-        activityId: id as ActivityId,
+        activityId: toActivityId(id),
         status: activity.status === 'completed' ? 'completed' : 'running',
       }
       changes.push({ type: 'agentLink.upserted', identity, link })
     }
-  } else if (type === 'subAgentActivity' && text(item.agentThreadId)) {
+  } else if (
+    type === 'subAgentActivity' &&
+    parentConversationId &&
+    typeof item.agentThreadId === 'string' &&
+    item.agentThreadId
+  ) {
     changes.push({
       type: 'agentLink.upserted',
       identity,
       link: {
         id: `${id}:agent`,
-        parentConversationId: parentConversationId as ConversationId,
-        childConversationId: item.agentThreadId as ConversationId,
+        parentConversationId: toConversationId(parentConversationId),
+        childConversationId: toConversationId(item.agentThreadId),
         turnId,
-        activityId: id as ActivityId,
+        activityId: toActivityId(id),
         status: activity.status === 'completed' ? 'completed' : 'running',
       },
     })
@@ -624,9 +639,7 @@ function userQuestions(params: Record<string, unknown>) {
                 {
                   id: text(option.id) ?? `option-${optionIndex}`,
                   label: option.label,
-                  ...(text(option.description)
-                    ? { description: text(option.description) as string }
-                    : {}),
+                  ...(text(option.description) ? { description: text(option.description) } : {}),
                 },
               ]
             : []

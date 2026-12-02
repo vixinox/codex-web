@@ -7,7 +7,7 @@ import { connectOwnerCli } from './cli-client.js'
 import { startOwnerIpcServer } from './ipc.js'
 import { OWNER_IPC_MANAGEMENT_COMMANDS } from './ipc-management.js'
 
-test('CLI requires a running Owner and does not initialize its data directory', async () => {
+void test('CLI requires a running Owner and does not initialize its data directory', async () => {
   const parent = await mkdtemp(path.join(tmpdir(), 'codex-cli-offline-'))
   const dataRoot = path.join(parent, 'not-created')
   try {
@@ -18,7 +18,7 @@ test('CLI requires a running Owner and does not initialize its data directory', 
   }
 })
 
-test('CLI exit leaves the running Owner login link alive; mutations use fixed IPC commands', async () => {
+void test('CLI exit leaves the running Owner login link alive; mutations use fixed IPC commands', async () => {
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'codex-cli-online-'))
   const calls: Array<[string, unknown]> = []
   let invitation = false
@@ -48,7 +48,11 @@ test('CLI exit leaves the running Owner login link alive; mutations use fixed IP
     assert.ok(
       calls.some(
         ([command, params]) =>
-          command === 'devices.revoke' && (params as { deviceId: string }).deviceId === 'device-1',
+          command === 'devices.revoke' &&
+          params !== null &&
+          typeof params === 'object' &&
+          'deviceId' in params &&
+          params.deviceId === 'device-1',
       ),
     )
     assert.equal(

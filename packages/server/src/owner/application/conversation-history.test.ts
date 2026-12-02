@@ -1,10 +1,11 @@
+import { methodContext } from '../../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createConversationReader } from './conversation-read.js'
 import { createConversationHistory } from './conversation-history.js'
 import { readNativePage } from './history-pages.js'
 import { EventHub } from '../../codex/event-hub.js'
-import type { OwnerMethodContext } from '../session-runtime.js'
+
 import type { ThreadDomain } from '../../threads/index.js'
 import type { CodexOwnerClient } from '../../codex/owner-port.js'
 import {
@@ -13,17 +14,17 @@ import {
   isThreadHistoryState,
 } from '@codex-web/protocol/owner'
 
-const context = {
+const context = methodContext({
   owner: { ownerId: 'owner' },
   signal: new AbortController().signal,
-} as OwnerMethodContext
+})
 function fixture(
   request: CodexOwnerClient['request'],
   rawThread: unknown = { id: 'thread', historyMode: 'paginated' },
 ) {
   const events = new EventHub()
   const reads: unknown[] = []
-  const threadDomain = {
+  const threadDomain: Pick<ThreadDomain, 'access'> = {
     access: async (input: unknown) => {
       reads.push(input)
       return {
@@ -35,7 +36,7 @@ function fixture(
         scope: 'project',
       }
     },
-  } as unknown as Pick<ThreadDomain, 'access'>
+  }
   const dependencies = { codex: { events }, threadDomain }
   return {
     events,
@@ -54,7 +55,7 @@ const turn = (id: string) => ({
   ],
 })
 
-test('paginated initial read loads latest Turns in chronological order and exposes directory separately', async () => {
+void test('paginated initial read loads latest Turns in chronological order and exposes directory separately', async () => {
   const calls: unknown[] = []
   const f = fixture(async (method, params, _signal, onResponse) => {
     calls.push([method, params])
@@ -72,10 +73,11 @@ test('paginated initial read loads latest Turns in chronological order and expos
       { threadId: 'thread', sortDirection: 'desc', itemsView: 'full', limit: 10 },
     ],
   ])
-  assert.equal((f.reads[0] as { includeTurns: boolean }).includeTurns, false)
+  assert.ok(f.reads[0] && typeof f.reads[0] === 'object' && 'includeTurns' in f.reads[0])
+  assert.equal(f.reads[0].includeTurns, false)
 })
 
-test('directory reads do not expose full items and item fragments have no invented Turn status', async () => {
+void test('directory reads do not expose full items and item fragments have no invented Turn status', async () => {
   const f = fixture(async (method, _params, _signal, onResponse) => {
     onResponse?.()
     return method === 'thread/turns/list'
@@ -99,7 +101,7 @@ test('directory reads do not expose full items and item fragments have no invent
   assert.equal(f.reads.length, 2)
 })
 
-test('page reads reduce oversize responses but reject nonadvancing cursors', async () => {
+void test('page reads reduce oversize responses but reject nonadvancing cursors', async () => {
   const limits: unknown[] = []
   const client = {
     request: async (_method: string, params?: Record<string, unknown>) => {
@@ -122,13 +124,13 @@ test('page reads reduce oversize responses but reject nonadvancing cursors', asy
   )
 })
 
-test('history authorization fails before accessing a cursor or item page', async () => {
-  const dependencies = {
+void test('history authorization fails before accessing a cursor or item page', async () => {
+  const dependencies: Parameters<typeof createConversationHistory>[0] = {
     codex: { events: new EventHub() },
     threadDomain: {
       access: async () => ({ kind: 'not_found' }),
     },
-  } as unknown as Parameters<typeof createConversationHistory>[0]
+  }
   const history = createConversationHistory(dependencies)
   await assert.rejects(
     history.threadsHistoryItems(context, { threadId: 'thread', turnId: 'turn' }),
@@ -136,7 +138,7 @@ test('history authorization fails before accessing a cursor or item page', async
   )
 })
 
-test('summary fallback never marks an oversized Turn as fully loaded', async () => {
+void test('summary fallback never marks an oversized Turn as fully loaded', async () => {
   const f = fixture(async (_method, params, _signal, onResponse) => {
     if (params?.itemsView === 'full')
       throw new Error('Codex response exceeds the provider frame limit')
@@ -149,7 +151,7 @@ test('summary fallback never marks an oversized Turn as fully loaded', async () 
   assert.equal(result.history.turns[0]?.hasUserInput, true)
 })
 
-test('history page abort does not retry the read', async () => {
+void test('history page abort does not retry the read', async () => {
   const abort = new AbortController()
   let requests = 0
   const client = {
@@ -166,7 +168,7 @@ test('history page abort does not retry the read', async () => {
   assert.equal(requests, 1)
 })
 
-test('legacy metadata reads hydrate through the genuine full-history contract', async () => {
+void test('legacy metadata reads hydrate through the genuine full-history contract', async () => {
   const calls: unknown[] = []
   const f = fixture(
     async (method, params, _signal, onResponse) => {

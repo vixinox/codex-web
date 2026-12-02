@@ -151,12 +151,19 @@ export async function sendOwnerIpcRequest<T>(
       const newline = buffer.indexOf('\n')
       if (newline < 0) return
       try {
-        const response = JSON.parse(buffer.slice(0, newline)) as OwnerIpcResponse
+        const response: unknown = JSON.parse(buffer.slice(0, newline))
+        if (!isRecord(response)) throw new Error('OWNER_IPC_INVALID_RESPONSE')
         if (response.version !== OWNER_IPC_VERSION || response.requestId !== request.requestId)
           throw new Error('OWNER_IPC_INVALID_RESPONSE')
-        if ('error' in response) throw new Error(response.error.code)
+        if ('error' in response) {
+          if (!isRecord(response.error) || typeof response.error.code !== 'string')
+            throw new Error('OWNER_IPC_INVALID_RESPONSE')
+          throw new Error(response.error.code)
+        }
+        if (!('result' in response)) throw new Error('OWNER_IPC_INVALID_RESPONSE')
         clearTimeout(timeout)
         socket.end()
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The IPC envelope is validated here; command-specific result typing belongs to the caller.
         resolve(response.result as T)
       } catch (error) {
         clearTimeout(timeout)
@@ -176,9 +183,11 @@ export async function retryOwnerIpc<T>(action: () => Promise<T>, timeoutMs = OWN
   let lastError: unknown
   do {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- Retry only after the previous attempt fails and the retry delay expires.
       return await action()
     } catch (error) {
       lastError = error
+      // oxlint-disable-next-line no-await-in-loop -- Retry only after the previous attempt fails and the retry delay expires.
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
   } while (Date.now() < deadline)

@@ -67,7 +67,9 @@ export function useCodexRuntimeController(ownerReady = true): CodexRuntimeContro
   const waitForTerminalStatus = React.useCallback(async (signal?: AbortSignal) => {
     let status = await fetchCodexStatus(signal)
     while (status.status === 'starting' || status.status === 'restarting') {
+      // oxlint-disable-next-line no-await-in-loop -- Poll only after the previous status and delay; overlapping polls can publish stale state.
       await waitForPoll(signal)
+      // oxlint-disable-next-line no-await-in-loop -- Poll only after the previous status and delay; overlapping polls can publish stale state.
       status = await fetchCodexStatus(signal)
     }
     return status
@@ -183,8 +185,8 @@ export function useCodexRuntimeController(ownerReady = true): CodexRuntimeContro
   }, [applyTerminalStatus, emitError, updateModel, waitForTerminalStatus])
 
   React.useEffect(() => {
-    if (!ownerReady) return
-    if (bootstrapStartedRef.current) return
+    if (!ownerReady) return undefined
+    if (bootstrapStartedRef.current) return undefined
     bootstrapStartedRef.current = true
     const controller = new AbortController()
     let disposed = false

@@ -55,22 +55,23 @@ function clientAttachment(overrides: Record<string, unknown> = {}) {
   }
 }
 
-test('round trips a v2 owner attachment frame', async () => {
+void test('round trips a v2 owner attachment frame', async () => {
   const frame = await ownerAttachment()
   const parsed = parseFrame(encodeFrame(frame))
   assert.equal(isRelayAttachFrame(parsed), true)
   assert.deepEqual(parsed, frame)
 })
 
-test('rejects obsolete owner-code and token fields on v2 attachments', async () => {
+void test('rejects obsolete owner-code and token fields on v2 attachments', async () => {
   const frame = await ownerAttachment()
   assert.equal(
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Deliberately invalid encoder input verifies fail-closed runtime validation beyond typed callers.
     isRelayAttachFrame(parseFrame(encodeFrame({ ...frame, ownerCode: '123456789' } as never))),
     false,
   )
 })
 
-test('requires a device binding on client attachments', () => {
+void test('requires a device binding on client attachments', () => {
   assert.equal(isRelayAttachFrame(parseFrame(encodeFrame(clientAttachment()))), true)
   assert.equal(
     isRelayAttachFrame(parseFrame(encodeFrame(clientAttachment({ deviceId: undefined })))),
@@ -88,7 +89,7 @@ test('requires a device binding on client attachments', () => {
   )
 })
 
-test('accepts identity-anchored enrollment attachments and registration controls', () => {
+void test('accepts identity-anchored enrollment attachments and registration controls', () => {
   const attach = {
     type: 'relay.attach' as const,
     version: RELAY_PROTOCOL_VERSION,
@@ -123,7 +124,7 @@ test('accepts identity-anchored enrollment attachments and registration controls
   )
 })
 
-test('validates paired and enrollment relay client-connected notifications', () => {
+void test('validates paired and enrollment relay client-connected notifications', () => {
   const paired = {
     type: 'relay.client.connected' as const,
     version: RELAY_PROTOCOL_VERSION,
@@ -180,7 +181,7 @@ test('validates paired and enrollment relay client-connected notifications', () 
   )
 })
 
-test('binds routing identifiers to a bounded length', async () => {
+void test('binds routing identifiers to a bounded length', async () => {
   assert.equal(
     isRelayAttachFrame(
       parseFrame(
@@ -204,7 +205,7 @@ test('binds routing identifiers to a bounded length', async () => {
   )
 })
 
-test('accepts a well-formed handshake confirmation and rejects missing bindings', async () => {
+void test('accepts a well-formed handshake confirmation and rejects missing bindings', async () => {
   const ecdh = await serializeKeyPair(await generateKeyPair())
   const frame: Record<string, unknown> = {
     type: 'handshake.ok' as const,
@@ -215,18 +216,21 @@ test('accepts a well-formed handshake confirmation and rejects missing bindings'
     ownerPublicKey: ecdh.publicKey,
     clientPublicKey: ecdh.publicKey,
   }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Deliberately invalid encoder input verifies fail-closed runtime validation beyond typed callers.
   assert.equal(isHandshakeOkFrame(parseFrame(encodeFrame(frame as never))), true)
   assert.equal(
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Deliberately invalid encoder input verifies fail-closed runtime validation beyond typed callers.
     isHandshakeOkFrame(parseFrame(encodeFrame({ ...frame, clientPublicKey: undefined } as never))),
     false,
   )
   assert.equal(
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Deliberately invalid encoder input verifies fail-closed runtime validation beyond typed callers.
     isHandshakeOkFrame(parseFrame(encodeFrame({ ...frame, trustEpoch: '2' } as never))),
     false,
   )
 })
 
-test('rejects unknown versions and obsolete HTTP/SSE tunnel frames', () => {
+void test('rejects unknown versions and obsolete HTTP/SSE tunnel frames', () => {
   assert.equal(parseFrame(JSON.stringify({ type: 'relay.attach', version: 99 })), null)
   assert.equal(
     parseFrame(

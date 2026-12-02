@@ -141,12 +141,10 @@ export function toThreadPresentationSnapshot(
     isBusy: snapshot.isBusy,
     pendingInputCount: snapshot.pendingInputCount,
     ...(snapshot.tokenUsage ? { tokenUsage: snapshot.tokenUsage } : {}),
-    ...(snapshot.userInput
-      ? { userInput: snapshot.userInput as unknown as ChatThreadPresentation['userInput'] }
-      : {}),
+    ...(snapshot.userInput ? { userInput: snapshot.userInput } : {}),
     turns: snapshot.turnOrder.flatMap((id) => {
       const turn = snapshot.turnsById[id]
-      return turn ? [turn as unknown as ChatThreadPresentation['turns'][number]] : []
+      return turn ? [turn] : []
     }),
   }
 }

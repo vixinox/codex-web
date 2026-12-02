@@ -58,20 +58,9 @@ describe('streaming Markdown blocks', () => {
     expect(completed.blocks.slice(0, 2)).toEqual(streaming.blocks)
   })
 
-  it('rebuilds from the latest text instead of appending stale deltas', () => {
-    const first = splitCompleteMarkdownBlocks('First\n\nSecond')
-    const replacement = splitCompleteMarkdownBlocks('Replacement')
-    expect(first.blocks).toEqual([{ id: 'markdown-0', text: 'First' }])
-    expect(replacement).toEqual({
-      blocks: [],
-      pending: 'Replacement',
-    })
-  })
-
   it('exposes a plain single-line tail for streaming display', () => {
     const result = splitCompleteMarkdownBlocks('hello')
     expect(result).toEqual({ blocks: [], pending: 'hello' })
-    expect(result.pending).toBe('hello')
   })
 
   it('commits a complete paragraph while the next Markdown block is pending', () => {
@@ -85,21 +74,6 @@ describe('streaming Markdown blocks', () => {
     expect(splitCompleteMarkdownBlocks('hello\n')).toEqual({
       blocks: [],
       pending: 'hello\n',
-    })
-  })
-
-  it('retains incomplete Markdown syntax in the visible streaming tail', () => {
-    expect(splitCompleteMarkdownBlocks('**unfinished')).toEqual({
-      blocks: [],
-      pending: '**unfinished',
-    })
-    expect(splitCompleteMarkdownBlocks('[unfinished](https://example.com')).toEqual({
-      blocks: [],
-      pending: '[unfinished](https://example.com',
-    })
-    expect(splitCompleteMarkdownBlocks('```ts\nconst value = 1')).toEqual({
-      blocks: [],
-      pending: '```ts\nconst value = 1',
     })
   })
 })

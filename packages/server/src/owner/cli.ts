@@ -1,4 +1,5 @@
 import process from 'node:process'
+import type { Readable, Writable } from 'node:stream'
 import { buildEnrollmentUrl } from '@codex-web/protocol/relay/crypto'
 import { renderTerminal } from '@vincentkoc/qrcode-tui'
 import {
@@ -9,6 +10,21 @@ import {
   select as clackSelect,
   spinner,
 } from '@clack/prompts'
+
+export type OwnerCliServices = {
+  localManagement: {
+    enrollmentIssue(): Promise<unknown>
+    listDevices(): Promise<unknown>
+    revokeAllDevices(): Promise<unknown>
+    revokeDevice(deviceId: string): Promise<unknown>
+  }
+}
+
+export type OwnerCliIO = {
+  stdin: Readable & { isTTY?: boolean }
+  stdout: Writable & { isTTY?: boolean }
+  stderr: Writable
+}
 
 export type OwnerCliCommand =
   | { kind: 'enrollment-issue' }
@@ -54,8 +70,14 @@ export function parseOwnerCliInvocation(args: string[], interactive: boolean) {
 }
 
 export async function selectOwnerCliMenuAction(
-  io: Pick<typeof process, 'stdout' | 'stdin'> = process,
-  choose: typeof clackSelect = clackSelect,
+  io: { stdin: Readable; stdout: Writable } = process,
+  choose: (options: {
+    message: string
+    options: { value: string; label: string; hint?: string }[]
+    input: Readable
+    output: Writable
+    maxItems?: number
+  }) => Promise<string | symbol> = clackSelect,
 ): Promise<OwnerCliMenuAction> {
   const selected = await choose({
     message: '设备连接',
@@ -112,8 +134,14 @@ export async function runOwnerCliMenu(dependencies: {
 
 export async function selectOwnerCliDevice(
   devices: unknown[],
-  io: Pick<typeof process, 'stdout' | 'stdin'> = process,
-  choose: typeof clackSelect = clackSelect,
+  io: { stdin: Readable; stdout: Writable } = process,
+  choose: (options: {
+    message: string
+    options: { value: string; label: string; hint?: string }[]
+    input: Readable
+    output: Writable
+    maxItems?: number
+  }) => Promise<string | symbol> = clackSelect,
 ): Promise<string | null> {
   const validDevices = devices.filter(
     (device): device is { id: string; lastSeenAt?: string | null } =>
@@ -134,7 +162,7 @@ export async function selectOwnerCliDevice(
     input: io.stdin,
     output: io.stdout,
   })
-  return isCancel(selected) ? null : selected
+  return typeof selected === 'string' ? selected : null
 }
 
 export function parseOwnerCliCommand(args: string[]): OwnerCliCommand {
@@ -189,7 +217,7 @@ function enrollmentUrl(result: EnrollmentIssueResult) {
   return buildEnrollmentUrl(result.appOrigin, result.reference, result.nodeId)
 }
 
-async function printEnrollmentIssue(value: unknown, io: Pick<typeof process, 'stdout'>) {
+async function printEnrollmentIssue(value: unknown, io: Pick<OwnerCliIO, 'stdout'>) {
   if (!isEnrollmentIssueResult(value)) throw new Error('Enrollment issue response is invalid.')
   const url = enrollmentUrl(value)
   const qr = await renderTerminal(url, { small: true })
@@ -198,15 +226,8 @@ async function printEnrollmentIssue(value: unknown, io: Pick<typeof process, 'st
 
 export async function runOwnerCliCommand(
   command: OwnerCliCommand,
-  services: {
-    localManagement: {
-      enrollmentIssue(): Promise<unknown>
-      listDevices(): Promise<unknown>
-      revokeAllDevices(): Promise<unknown>
-      revokeDevice(deviceId: string): Promise<unknown>
-    }
-  },
-  io: Pick<typeof process, 'stdout' | 'stderr' | 'stdin'> = process,
+  services: OwnerCliServices,
+  io: OwnerCliIO = process,
   prompts: {
     confirm(message: string): Promise<boolean | symbol>
   } = {

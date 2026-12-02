@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { setOwnerBridge } from '@/lib/bridge/owner-runtime'
 import { ownerSettings } from './owner-settings'
@@ -8,7 +8,7 @@ afterEach(() => setOwnerBridge(null))
 describe('ownerSettings credentials', () => {
   it('maps the Owner credentials response to the settings collection shape', async () => {
     setOwnerBridge({
-      request: async () => ({
+      request: vi.fn().mockResolvedValue({
         credentials: [
           { id: 'credential-1', provider: 'openai', baseUrl: 'https://api.example.com' },
         ],

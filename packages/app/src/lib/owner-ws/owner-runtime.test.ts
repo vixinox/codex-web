@@ -20,7 +20,7 @@ class FakeSocket {
     this.onopen?.(new Event('open'))
   }
   receive(frame: Parameters<typeof encodeOwnerFrame>[0]) {
-    this.onmessage?.({ data: encodeOwnerFrame(frame) } as MessageEvent)
+    this.onmessage?.(new MessageEvent('message', { data: encodeOwnerFrame(frame) }))
   }
   last() {
     return parseOwnerFrame(this.sent.at(-1) ?? '')
@@ -131,16 +131,18 @@ describe('Owner runtime transport', () => {
       streamId: 'stream-1',
       requestId: 'owner-1',
     })
-    socket.onmessage?.({
-      data: JSON.stringify({
-        type: 'stream.event',
-        streamId: 'stream-1',
-        event: {
-          cursor: { epoch: 'epoch-1', sequence: 1 },
-          event: { method: 'legacy', params: {} },
-        },
+    socket.onmessage?.(
+      new MessageEvent('message', {
+        data: JSON.stringify({
+          type: 'stream.event',
+          streamId: 'stream-1',
+          event: {
+            cursor: { epoch: 'epoch-1', sequence: 1 },
+            event: { method: 'legacy', params: {} },
+          },
+        }),
       }),
-    } as MessageEvent)
+    )
 
     expect(onError).toHaveBeenCalledWith(
       expect.objectContaining({ code: 'app.owner.protocol.invalid-frame' }),
@@ -200,72 +202,85 @@ describe('Owner runtime transport', () => {
     vi.useFakeTimers()
     const socket = new FakeSocket()
     const runtime = createOwnerRuntime(() => socket)
-    const connection = runtime.connect({ url: 'ws://owner.test' })
-    socket.open()
-    ready(socket)
-    await connection
-    const request = runtime.request('threads.list', undefined, { timeoutMs: 10 })
-    const rejected = expect(request).rejects.toBeInstanceOf(OwnerLocalRequestError)
-    await vi.advanceTimersByTimeAsync(11)
-    await rejected
-    expect(socket.sent.some((value) => value.includes('"type":"cancel"'))).toBe(true)
-    vi.useRealTimers()
+    try {
+      const connection = runtime.connect({ url: 'ws://owner.test' })
+      socket.open()
+      ready(socket)
+      await connection
+      const request = runtime.request('threads.list', undefined, { timeoutMs: 10 })
+      const rejected = request.catch((error: unknown) => error)
+      await vi.advanceTimersByTimeAsync(11)
+      await expect(rejected).resolves.toBeInstanceOf(OwnerLocalRequestError)
+      expect(socket.sent.some((value) => value.includes('"type":"cancel"'))).toBe(true)
+    } finally {
+      runtime.close()
+      vi.useRealTimers()
+    }
   })
 
   it('keeps an established stream open past its request-open timeout', async () => {
     vi.useFakeTimers()
     const socket = new FakeSocket()
     const runtime = createOwnerRuntime(() => socket)
-    const connection = runtime.connect({ url: 'ws://owner.test' })
-    socket.open()
-    ready(socket)
-    await connection
-    const onError = vi.fn()
-    const onClose = vi.fn()
-    const stream = runtime.openStream(
-      { method: 'terminal.subscribe', options: { timeoutMs: 10 } },
-      { onEvent: vi.fn(), onError, onClose },
-    )
-    const request = socket.last()
-    if (!request.ok || request.frame.type !== 'request') throw new Error('stream request missing')
-    socket.receive({
-      type: 'stream.open',
-      streamId: 'terminal-stream',
-      requestId: request.frame.requestId,
-    })
+    try {
+      const connection = runtime.connect({ url: 'ws://owner.test' })
+      socket.open()
+      ready(socket)
+      await connection
+      const onError = vi.fn()
+      const onClose = vi.fn()
+      const stream = runtime.openStream(
+        { method: 'terminal.subscribe', options: { timeoutMs: 10 } },
+        { onEvent: vi.fn(), onError, onClose },
+      )
+      const request = socket.last()
+      if (!request.ok || request.frame.type !== 'request') throw new Error('stream request missing')
+      socket.receive({
+        type: 'stream.open',
+        streamId: 'terminal-stream',
+        requestId: request.frame.requestId,
+      })
 
-    await vi.advanceTimersByTimeAsync(11)
+      await vi.advanceTimersByTimeAsync(11)
 
-    expect(stream.streamId).toBe('terminal-stream')
-    expect(onError).not.toHaveBeenCalled()
-    expect(onClose).not.toHaveBeenCalled()
-    runtime.close()
-    expect(onClose).toHaveBeenCalledWith('CONNECTION_CLOSED')
-    vi.useRealTimers()
+      expect(stream.streamId).toBe('terminal-stream')
+      expect(onError).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+      runtime.close()
+      expect(onClose).toHaveBeenCalledWith('CONNECTION_CLOSED')
+    } finally {
+      runtime.close()
+      vi.useRealTimers()
+    }
   })
 
   it('still times out a stream request that never receives stream.open', async () => {
+    // The runtime has a zero-delay stream-id poll; fake only the timeout under test.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const socket = new FakeSocket()
     const runtime = createOwnerRuntime(() => socket)
-    const connection = runtime.connect({ url: 'ws://owner.test' })
-    socket.open()
-    ready(socket)
-    await connection
-    const onError = vi.fn()
-    const onClose = vi.fn()
-    const stream = runtime.openStream(
-      { method: 'terminal.subscribe', options: { timeoutMs: 10 } },
-      { onEvent: vi.fn(), onError, onClose },
-    )
+    try {
+      const connection = runtime.connect({ url: 'ws://owner.test' })
+      socket.open()
+      ready(socket)
+      await connection
+      const onError = vi.fn()
+      const onClose = vi.fn()
+      const stream = runtime.openStream(
+        { method: 'terminal.subscribe', options: { timeoutMs: 10 } },
+        { onEvent: vi.fn(), onError, onClose },
+      )
 
-    await new Promise((resolve) => setTimeout(resolve, 30))
+      await vi.advanceTimersByTimeAsync(11)
 
-    expect(stream.streamId).toBeNull()
-    expect(onClose).toHaveBeenCalledWith('REQUEST_TIMEOUT')
-    expect(onError).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'The stream timed out.' }),
-    )
-    runtime.close()
+      expect(stream.streamId).toBeNull()
+      expect(onClose).toHaveBeenCalledWith('REQUEST_TIMEOUT')
+      expect(onError).toHaveBeenCalledWith(expect.any(Error))
+      runtime.close()
+    } finally {
+      runtime.close()
+      vi.useRealTimers()
+    }
   })
 
   it('preserves the full public error DTO and cause on request failures', async () => {

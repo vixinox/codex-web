@@ -34,15 +34,23 @@ export default defineConfig(() => {
         name: 'ui-workbench',
         apply: 'serve',
         configureServer(server) {
-          server.middlewares.use('/__dev/ui', async (request, response, next) => {
+          server.middlewares.use('/__dev/ui', (request, response, next) => {
             if (request.url?.split('?')[0] !== '/' && request.url?.split('?')[0] !== '')
               return next()
-            const html = await server.transformIndexHtml(
-              '/__dev/ui',
-              '<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UI 场景工作台</title></head><body><div id="root"></div><script type="module" src="/src/dev/ui/workbench.tsx"></script></body></html>',
-            )
-            response.setHeader('Content-Type', 'text/html; charset=utf-8')
-            response.end(html)
+            void server
+              .transformIndexHtml(
+                '/__dev/ui',
+                '<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UI 场景工作台</title></head><body><div id="root"></div><script type="module" src="/src/dev/ui/workbench.tsx"></script></body></html>',
+              )
+              .then((html) => {
+                response.setHeader('Content-Type', 'text/html; charset=utf-8')
+                response.end(html)
+                return undefined
+              })
+              .catch((error) => {
+                // oxlint-disable-next-line promise/no-callback-in-promise -- Connect middleware forwards async transformation failures through next(error).
+                next(error)
+              })
           })
         },
       },

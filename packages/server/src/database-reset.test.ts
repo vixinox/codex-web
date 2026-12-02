@@ -26,7 +26,7 @@ function config(dataRoot: string): ServerConfig {
   }
 }
 
-test('database reset clears Owner data and remote peers while preserving node identity and Codex files', async () => {
+void test('database reset clears Owner data and remote peers while preserving node identity and Codex files', async () => {
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'codex-owner-reset-'))
   const codexHome = path.join(dataRoot, 'codex-home')
   await mkdir(codexHome)
@@ -63,7 +63,7 @@ test('database reset clears Owner data and remote peers while preserving node id
   }
 })
 
-test('reset remains blocked by the Owner instance lock and leaves the database intact', async () => {
+void test('reset remains blocked by the Owner instance lock and leaves the database intact', async () => {
   const dataRoot = await mkdtemp(path.join(tmpdir(), 'codex-owner-reset-lock-'))
   const serverConfig = config(dataRoot)
   let database: ReturnType<typeof createDatabase> | undefined

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
-import WebSocket from 'ws'
+import { WebSocket } from 'ws'
 import { encodeFrame, parseFrame, type RelayFrame } from '@codex-web/protocol/relay'
 import {
   importSigningPrivateKey,
@@ -22,7 +22,11 @@ async function connect() {
   sockets.push(socket)
   const frames: RelayFrame[] = []
   socket.on('message', (data) => {
-    const bytes = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer)
+    const bytes = Array.isArray(data)
+      ? Buffer.concat(data)
+      : data instanceof ArrayBuffer
+        ? Buffer.from(data)
+        : data
     const frame = parseFrame(bytes.toString())
     if (frame) frames.push(frame)
   })

@@ -1,3 +1,4 @@
+import { serverConfig } from '../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -21,12 +22,12 @@ import type { OwnerMethodRegistry } from '../owner/session-runtime.js'
 import { RemoteClientSessions } from './sessions/index.js'
 import { OwnerConnector } from './connector.js'
 import { RemoteTrustStore } from './trust-store.js'
-import type { ServerConfig } from '../config.js'
 
 async function eventually(predicate: () => boolean) {
   const deadline = Date.now() + 2000
   while (!predicate()) {
     if (Date.now() >= deadline) throw new Error('Owner integration delivery timed out')
+    // oxlint-disable-next-line no-await-in-loop -- Preserve delivery/decryption order and yield between bounded readiness checks.
     await new Promise((resolve) => setImmediate(resolve))
   }
 }
@@ -34,7 +35,7 @@ async function eventually(predicate: () => boolean) {
 async function ownerFixture(dataRoot: string, ownerId: string) {
   const trust = new RemoteTrustStore(dataRoot)
   await trust.load()
-  const signer = new OwnerConnector({ dataRoot } as ServerConfig, trust)
+  const signer = new OwnerConnector(serverConfig({ dataRoot }), trust)
   const outbound: RelayFrame[] = []
   const sessions = new RemoteClientSessions(trust, (frame) => outbound.push(frame))
   const devices = new Set<string>()
@@ -77,26 +78,25 @@ async function ownerFixture(dataRoot: string, ownerId: string) {
     hasEnrollmentReference: (value: string) => value === reference,
     disconnectDevice: (id?: string) => sessions.disconnectDevice(id),
     revokeDevice: async (id: string) => {
-      await trust.revokePeer(id)
+      const revoked = await trust.revokePeer(id)
       await sessions.disconnectDevice(id)
+      return revoked !== null
     },
     revokeAllDevices: async () => {
       await trust.clearPeers()
       await sessions.disconnectDevice()
     },
   }
-  const management = createDeviceManagement(
-    remote as never,
-    auth as never,
-    ownerId,
-    'https://app.test',
-  )
+  const management = createDeviceManagement(remote, auth, ownerId, 'https://app.test')
   const methods: OwnerMethodRegistry = new Map([
     [
       'owner.enrollment.redeem',
       {
-        access: 'public',
-        handle: (params, context) => management.redeem(context, params as Record<string, unknown>),
+        access: 'public' as const,
+        handle: (
+          params: unknown,
+          context: import('../owner/session-runtime.js').OwnerMethodContext,
+        ) => management.redeem(context, isRecord(params) ? params : {}),
       },
     ],
     ['owner.identity.read', { access: 'authenticated', handle: () => ({ ownerId }) }],
@@ -105,7 +105,9 @@ async function ownerFixture(dataRoot: string, ownerId: string) {
     methods,
     async (token, transport) => {
       const admission = tokens.get(token)
-      return admission?.deviceId === transport.pairedDeviceId && devices.has(admission.deviceId)
+      return admission &&
+        admission.deviceId === transport.pairedDeviceId &&
+        devices.has(admission.deviceId)
         ? admission
         : null
     },
@@ -165,10 +167,11 @@ async function connectClient(
         (frame) => frame.type === 'relay.forward' && frame.connectionId === connectionId,
       )
       while (consumed < frames.length) {
-        const frame = frames[consumed++]!
+        const frame = frames[consumed++]
         if (frame.type !== 'relay.forward') continue
         const payload = parseFrame(frame.payload)
         if (payload?.type !== 'encrypted') continue
+        // oxlint-disable-next-line no-await-in-loop -- Preserve delivery/decryption order and yield between bounded readiness checks.
         const result = parseOwnerFrame(await decryptPayload(key, payload))
         if (result.ok) decoded.push(result.frame)
       }
@@ -178,6 +181,7 @@ async function connectClient(
           : frame.type === 'ready',
       )
       if (result) return result
+      // oxlint-disable-next-line no-await-in-loop -- Preserve delivery/decryption order and yield between bounded readiness checks.
       await eventually(
         () =>
           owner.outbound.filter(
@@ -204,7 +208,7 @@ async function connectClient(
   return { connectionId, keys, send, receive }
 }
 
-test('two independent Owner trust roots enroll and bind sessions without cross-Owner reuse', async () => {
+void test('two independent Owner trust roots enroll and bind sessions without cross-Owner reuse', async () => {
   const root = await mkdtemp(join(tmpdir(), 'codex-public-relay-'))
   const a = await ownerFixture(join(root, 'a'), 'owner-a')
   const b = await ownerFixture(join(root, 'b'), 'owner-b')
@@ -230,18 +234,32 @@ test('two independent Owner trust roots enroll and bind sessions without cross-O
     const rb = await clientB.receive('redeem-b')
     assert.ok(ra.type === 'response' && !ra.error)
     assert.ok(rb.type === 'response' && !rb.error)
-    const admissionA = ra.result as {
-      deviceId: string
-      ownerId: string
-      sessionToken: string
-      identity: { nodeId: string }
-    }
-    const admissionB = rb.result as typeof admissionA
+    const admissionA = ra.result
+    const admissionB = rb.result
+    for (const admission of [admissionA, admissionB])
+      assert.ok(
+        isRecord(admission) &&
+          typeof admission.deviceId === 'string' &&
+          typeof admission.sessionToken === 'string' &&
+          isRecord(admission.identity),
+      )
+    assert.ok(
+      isRecord(admissionA) &&
+        typeof admissionA.deviceId === 'string' &&
+        typeof admissionA.sessionToken === 'string' &&
+        isRecord(admissionA.identity),
+    )
+    assert.ok(
+      isRecord(admissionB) &&
+        typeof admissionB.deviceId === 'string' &&
+        typeof admissionB.sessionToken === 'string' &&
+        isRecord(admissionB.identity),
+    )
     assert.equal(admissionA.ownerId, 'owner-a')
     assert.equal(admissionB.ownerId, 'owner-b')
     assert.equal(admissionA.identity.nodeId, invitationA.nodeId)
     assert.equal(admissionB.identity.nodeId, invitationB.nodeId)
-    assert.equal('nodeId' in (ra.result as object), false)
+    assert.equal('nodeId' in admissionA, false)
     assert.notEqual(clientA.keys.privateKey, clientB.keys.privateKey)
     const pairedA = await connectClient(
       a,
@@ -269,20 +287,11 @@ test('two independent Owner trust roots enroll and bind sessions without cross-O
       requestId: 'cross-session',
       method: 'owner.identity.read',
     })
-    assert.ok(
-      ((await crossSession.receive('cross-session')) as Extract<OwnerFrame, { type: 'response' }>)
-        .error,
-    )
+    assert.ok(responseFrame(await crossSession.receive('cross-session')).error)
     await pairedA.send({ type: 'request', requestId: 'read-a', method: 'owner.identity.read' })
     await pairedB.send({ type: 'request', requestId: 'read-b', method: 'owner.identity.read' })
-    assert.deepEqual(
-      ((await pairedA.receive('read-a')) as Extract<OwnerFrame, { type: 'response' }>).result,
-      { ownerId: 'owner-a' },
-    )
-    assert.deepEqual(
-      ((await pairedB.receive('read-b')) as Extract<OwnerFrame, { type: 'response' }>).result,
-      { ownerId: 'owner-b' },
-    )
+    assert.deepEqual(responseFrame(await pairedA.receive('read-a')).result, { ownerId: 'owner-a' })
+    assert.deepEqual(responseFrame(await pairedB.receive('read-b')).result, { ownerId: 'owner-b' })
     const replayClient = await connectClient(a, 'enrollment', invitationA.reference)
     await replayClient.send({
       type: 'request',
@@ -290,15 +299,12 @@ test('two independent Owner trust roots enroll and bind sessions without cross-O
       method: 'owner.enrollment.redeem',
       params: { reference: invitationA.reference },
     })
-    assert.ok(
-      ((await replayClient.receive('replay')) as Extract<OwnerFrame, { type: 'response' }>).error,
-    )
+    assert.ok(responseFrame(await replayClient.receive('replay')).error)
     await a.management.revokeAllDevices()
     await pairedB.send({ type: 'request', requestId: 'b-survives', method: 'owner.identity.read' })
-    assert.deepEqual(
-      ((await pairedB.receive('b-survives')) as Extract<OwnerFrame, { type: 'response' }>).result,
-      { ownerId: 'owner-b' },
-    )
+    assert.deepEqual(responseFrame(await pairedB.receive('b-survives')).result, {
+      ownerId: 'owner-b',
+    })
     assert.equal((await a.trust.listPeers()).length, 0)
     assert.equal((await b.trust.listPeers()).length, 1)
   } finally {
@@ -309,3 +315,12 @@ test('two independent Owner trust roots enroll and bind sessions without cross-O
     await rm(root, { recursive: true, force: true })
   }
 })
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function responseFrame(frame: OwnerFrame) {
+  assert.ok(frame.type === 'response')
+  return frame
+}

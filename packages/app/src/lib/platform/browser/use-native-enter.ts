@@ -44,7 +44,6 @@ function useNativeAnimation<T extends HTMLElement>(
       element.classList.remove(className)
     }
     // The caller owns this dynamic dependency list; options are read when the animation runs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, dependencies)
   return ref
 }
@@ -86,6 +85,5 @@ export function useNativeFadePulse<T extends HTMLElement>(
       element.classList.remove('native-fade-pulse')
     }
     // The caller owns this dynamic dependency list.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, dependencies)
 }

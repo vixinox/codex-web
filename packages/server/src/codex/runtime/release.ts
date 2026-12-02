@@ -36,7 +36,8 @@ export class RuntimeReleaseClient {
       'GitHub release lookup',
     )
     if (!response.ok) throw new Error(`GitHub release lookup failed (${response.status})`)
-    const release = (await response.json()) as GitHubRelease
+    const release: unknown = await response.json()
+    if (!isGitHubRelease(release)) throw new Error('Invalid GitHub release response')
     if (release.draft || release.prerelease || !releaseVersion(release))
       throw new Error('GitHub did not return a stable Codex release')
     return release
@@ -109,12 +110,14 @@ export class RuntimeReleaseClient {
     try {
       const reader = response.body.getReader()
       while (true) {
+        // oxlint-disable-next-line no-await-in-loop -- Read and write chunks in order while respecting stream backpressure.
         const next = await reader.read()
         if (next.done) break
         hash.update(next.value)
         downloaded += next.value.byteLength
         render()
         if (!stream.write(next.value))
+          // oxlint-disable-next-line no-await-in-loop -- Read and write chunks in order while respecting stream backpressure.
           await new Promise<void>((resolveDrain) => stream.once('drain', resolveDrain))
       }
       await new Promise<void>((resolveEnd, reject) => {
@@ -169,4 +172,24 @@ function formatBytes(value: number) {
   if (value < 1024 ** 2) return `${(value / 1024).toFixed(1)} KiB`
   if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(1)} MiB`
   return `${(value / 1024 ** 3).toFixed(2)} GiB`
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+function isGitHubRelease(value: unknown): value is GitHubRelease {
+  return (
+    isRecord(value) &&
+    typeof value.tag_name === 'string' &&
+    typeof value.draft === 'boolean' &&
+    typeof value.prerelease === 'boolean' &&
+    Array.isArray(value.assets) &&
+    value.assets.every(
+      (asset: unknown) =>
+        isRecord(asset) &&
+        typeof asset.name === 'string' &&
+        typeof asset.browser_download_url === 'string' &&
+        (asset.digest === undefined || asset.digest === null || typeof asset.digest === 'string'),
+    )
+  )
 }

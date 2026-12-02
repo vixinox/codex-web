@@ -37,7 +37,7 @@ export function splitCompleteMarkdownBlocks(text: string, flush = false) {
     const line = current.split(/\r?\n/).at(-2) ?? ''
     const fence = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(line)
     if (fence) {
-      const marker = fence[2][0] as '`' | '~'
+      const marker = fence[2][0] === '~' ? '~' : '`'
       const length = fence[2].length
       const suffix = fence[3] ?? ''
       if (!inFence) {
@@ -89,7 +89,7 @@ function hasUnclosedFence(text: string) {
   for (const line of text.split(/\r?\n/)) {
     const match = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(line)
     if (!match) continue
-    const marker = match[2][0] as '`' | '~'
+    const marker = match[2][0] === '~' ? '~' : '`'
     const length = match[2].length
     const suffix = match[3] ?? ''
     if (!open) {

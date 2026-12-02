@@ -3,21 +3,23 @@ import test from 'node:test'
 
 import { createNodeLogger, createPinoLogger, type PinoLike } from './node.js'
 
-test('Node logger reads LOG_LEVEL when no explicit level is provided', () => {
+void test('Node logger reads LOG_LEVEL when no explicit level is provided', () => {
   const previousLevel = process.env.LOG_LEVEL
+  // oxlint-disable-next-line typescript/unbound-method -- Captured for restoration or mock inspection; never called without its receiver.
   const previousStdoutWrite = process.stdout.write
+  // oxlint-disable-next-line typescript/unbound-method -- Captured for restoration or mock inspection; never called without its receiver.
   const previousStderrWrite = process.stderr.write
   const stdoutLines: string[] = []
   const stderrLines: string[] = []
   process.env.LOG_LEVEL = 'error'
-  process.stdout.write = ((chunk: string) => {
+  process.stdout.write = (chunk: string) => {
     stdoutLines.push(chunk)
     return true
-  }) as typeof process.stdout.write
-  process.stderr.write = ((chunk: string) => {
+  }
+  process.stderr.write = (chunk: string) => {
     stderrLines.push(chunk)
     return true
-  }) as typeof process.stderr.write
+  }
 
   try {
     const logger = createNodeLogger({ isTTY: false })
@@ -34,7 +36,7 @@ test('Node logger reads LOG_LEVEL when no explicit level is provided', () => {
   assert.equal(JSON.parse(stderrLines[0] ?? '{}').event, 'kept')
 })
 
-test('Pino adapter emits structured fields and normalized errors', () => {
+void test('Pino adapter emits structured fields and normalized errors', () => {
   const written: Array<{ level: string; fields: Record<string, unknown>; message: string }> = []
   const makeLogger = (bindings: Record<string, unknown> = {}): PinoLike => ({
     child: (fields) => makeLogger({ ...bindings, ...fields }),
@@ -54,5 +56,7 @@ test('Pino adapter emits structured fields and normalized errors', () => {
   assert.equal(written[0]?.level, 'error')
   assert.deepEqual(written[0]?.fields.service, 'server')
   assert.deepEqual(written[0]?.fields.statusCode, 500)
-  assert.equal((written[0]?.fields.err as { message: string }).message, 'failed')
+  const error = written[0]?.fields.err
+  assert.ok(error && typeof error === 'object' && 'message' in error)
+  assert.equal(error.message, 'failed')
 })

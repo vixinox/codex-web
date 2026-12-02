@@ -25,9 +25,9 @@ Owner 默认在 `.data/codex` 创建 `owner.sqlite` 和运行时数据；用 `CO
 
 ## 检查
 
-受影响包优先运行对应 `pnpm test:*` 命令。全量测试为 `pnpm test`，所有 package 类型检查为 `pnpm typecheck`，lint 为 `pnpm lint`。里程碑使用 `pnpm quality:check` 检查耗时回归；维护和重新校准方式见[测试规范](testing.md)。Server 架构范围检查可单独运行 `pnpm lint:architecture`。
+受影响包优先运行对应 `pnpm test:*` 命令。全量测试为 `pnpm test`（包含工具测试），类型检查为 `pnpm typecheck`（包含各包测试/fixture 和 JS 工具的 `typecheck:tools`）。`pnpm lint` 要求第一方生产、测试和工具代码零错误、零警告。里程碑使用 `pnpm quality:check` 检查耗时回归；维护和重新校准方式见[测试规范](testing.md)。Server 架构范围检查可单独运行 `pnpm lint:architecture`。
 
-TypeScript 格式使用 Oxfmt：`pnpm exec oxfmt --check <touched-ts-files>`。提交前按仓库指引运行 `pnpm lint:staged`。
+TypeScript 格式使用 Oxfmt：`pnpm exec oxfmt --check <touched-ts-files>`。获授权提交前按仓库指引运行 `pnpm lint:staged`；它严格检查暂存快照，配置改变时覆盖整个快照范围，不忽略历史警告。
 
 ## App Server schema
 

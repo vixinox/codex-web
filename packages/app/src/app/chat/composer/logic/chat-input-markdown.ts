@@ -77,7 +77,7 @@ function appendTextBlocks(blocks: MarkdownInputBlock[], text: string) {
 }
 
 function isSkillScope(value: string): value is SkillScope {
-  return SKILL_SCOPES.has(value as SkillScope)
+  return [...SKILL_SCOPES].some((scope) => scope === value)
 }
 
 export function unwrapSingleFencedCode(source: string) {

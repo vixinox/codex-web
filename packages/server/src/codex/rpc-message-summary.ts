@@ -55,7 +55,7 @@ function summarizeValue(value: unknown, depth: number, state: SummaryState): str
     return 'object(keys=…)'
   }
 
-  const objectValue = value as Record<string, unknown>
+  const objectValue = isRecord(value) ? value : {}
   const fields: string[] = []
   let omitted = false
   for (const key in objectValue) {
@@ -85,4 +85,8 @@ function summarizeKey(value: string) {
     .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, '?')
     .slice(0, MAX_KEY_LENGTH)
   return safe || '[empty-key]'
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

@@ -15,7 +15,10 @@ const pending: ChatPendingTurn = {
 
 describe('shared pending Thread presentation', () => {
   it('keeps pending state scoped to the current Thread', () => {
-    const { result, rerender } = renderHook(
+    const { result, rerender } = renderHook<
+      ReturnType<typeof usePendingThreadPresentation>,
+      { threadId: string | null }
+    >(
       ({ threadId }) =>
         usePendingThreadPresentation({
           userId: 'user-1',
@@ -34,7 +37,10 @@ describe('shared pending Thread presentation', () => {
   })
 
   it('bridges an accepted New Chat turn until the URL reaches its Thread', () => {
-    const { result, rerender } = renderHook(
+    const { result, rerender } = renderHook<
+      ReturnType<typeof usePendingThreadPresentation>,
+      { threadId: string | null }
+    >(
       ({ threadId }) =>
         usePendingThreadPresentation({
           userId: 'user-1',
@@ -54,7 +60,10 @@ describe('shared pending Thread presentation', () => {
   })
 
   it('does not revive an old Thread turn when opening New Chat manually', () => {
-    const { result, rerender } = renderHook(
+    const { result, rerender } = renderHook<
+      ReturnType<typeof usePendingThreadPresentation>,
+      { threadId: string | null }
+    >(
       ({ threadId }) =>
         usePendingThreadPresentation({
           userId: 'user-1',
@@ -100,7 +109,12 @@ describe('shared pending Thread presentation', () => {
       }),
     )
 
-    act(() => result.current.onPendingChange({ ...pending, nativeTurnId: 'native-turn' }, 'user:user-1\0thread:<root>\0thread-1'))
+    act(() =>
+      result.current.onPendingChange(
+        { ...pending, nativeTurnId: 'native-turn' },
+        'user:user-1\0thread:<root>\0thread-1',
+      ),
+    )
 
     await waitFor(() => expect(result.current.pending).toBeNull())
     expect(result.current.working).toBe(false)

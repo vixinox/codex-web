@@ -1,17 +1,15 @@
+import { toSourceId, toSourceEventId } from '@codex-web/conversation'
 import { describe, expect, it, vi } from 'vitest'
-import {
-  createConversationSnapshot,
-  type ConversationId,
-  type TurnId,
-} from '@codex-web/conversation'
+import { createConversationSnapshot } from '@codex-web/conversation'
+import { toConversationId, toTurnId } from '@codex-web/conversation'
 
 import { ThreadSessionRegistry } from './state/thread-session-store'
 
 describe('Thread session store', () => {
   it('replaces old turns with the authoritative reset snapshot', () => {
     const registry = new ThreadSessionRegistry()
-    const conversationId = 'thread-1' as ConversationId
-    const turnId = 'turn-1' as TurnId
+    const conversationId = toConversationId('thread-1')
+    const turnId = toTurnId('turn-1')
     const session = registry.get(null, conversationId)
     session.replaceConversation({
       ...createConversationSnapshot(conversationId, 9),
@@ -40,7 +38,7 @@ describe('Thread session store', () => {
 
       expect(registry.get(null, 'thread-20')).toBe(newest)
       expect(registry.get(null, 'thread-0')).not.toBe(oldest)
-      oldest.replaceConversation(createConversationSnapshot('thread-0' as ConversationId, 1))
+      oldest.replaceConversation(createConversationSnapshot(toConversationId('thread-0'), 1))
       expect(oldest.state.status).toBe('idle')
     } finally {
       clock.mockRestore()
@@ -54,11 +52,24 @@ it('publishes immutable snapshots, ignores duplicate delivery and stops notifyin
   const session = registry.get(null, 'thread')
   const notify = vi.fn()
   session.subscribe(notify)
-  session.replaceConversation(createConversationSnapshot('thread' as ConversationId))
+  session.replaceConversation({
+    ...createConversationSnapshot(toConversationId('thread')),
+    title: 'Original',
+  })
   const initial = session.getSnapshot()
-  const change = { type: 'conversation.updated' as const, conversationId: 'thread' as ConversationId, title: 'Updated', identity: { sourceId: 'test' as import('@codex-web/conversation').SourceId, sourceEventId: '1' as import('@codex-web/conversation').SourceEventId, applicationSequence: 1, receivedAt: '2026-01-01T00:00:00Z' } }
+  const change = {
+    type: 'conversation.updated' as const,
+    conversationId: toConversationId('thread'),
+    title: 'Updated',
+    identity: {
+      sourceId: toSourceId('test'),
+      sourceEventId: toSourceEventId('1'),
+      applicationSequence: 1,
+      receivedAt: '2026-01-01T00:00:00Z',
+    },
+  }
   session.applyConversationChange(change)
-  expect(initial.title).toBe('Untitled thread')
+  expect(initial.title).toBe('Original')
   expect(session.state.title).toBe('Updated')
   session.applyConversationChange(change)
   expect(notify).toHaveBeenCalledTimes(2)

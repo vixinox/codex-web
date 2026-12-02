@@ -148,13 +148,14 @@ export function createThreadOperations(dependencies: Dependencies) {
       try {
         do {
           // oxlint-disable-next-line no-await-in-loop
-          const result = (await client.request('thread/list', {
+          const rawResult = await client.request('thread/list', {
             archived: true,
             ...(cursor ? { cursor } : {}),
             limit: 100,
             sortDirection: 'desc',
             sortKey: 'updated_at',
-          })) as { data?: unknown; nextCursor?: unknown }
+          })
+          const result = isRecord(rawResult) ? rawResult : {}
           for (const thread of Array.isArray(result.data) ? result.data : []) {
             const id = isRecord(thread) ? thread.id : undefined
             const cwd = isRecord(thread) ? thread.cwd : undefined

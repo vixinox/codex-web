@@ -1,12 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import type {
-  EventIdentity,
-  Interaction,
-  InteractionOutcome,
-  SourceEventId,
-  SourceId,
-  TurnId,
-} from '@codex-web/conversation'
+import type { EventIdentity, Interaction, InteractionOutcome } from '@codex-web/conversation'
+import { toSourceId, toSourceEventId, toTurnId } from '@codex-web/conversation'
 import {
   adaptCodexNotification,
   isCodexInteractionRequest,
@@ -30,8 +24,8 @@ type ActiveTurn = { client: CodexRpcClient; threadId: string; turnId: string }
 
 function codexEventIdentity(): EventIdentity {
   return {
-    sourceId: 'codex-app-server' as SourceId,
-    sourceEventId: randomUUID() as SourceEventId,
+    sourceId: toSourceId('codex-app-server'),
+    sourceEventId: toSourceEventId(randomUUID()),
     receivedAt: new Date().toISOString(),
   }
 }
@@ -90,7 +84,7 @@ export class ProcessEvents {
       void this.publishConversationChange(userId, turn.threadId, {
         type: 'turn.statusChanged',
         identity: codexEventIdentity(),
-        turnId: turn.turnId as TurnId,
+        turnId: toTurnId(turn.turnId),
         status: 'cancelled',
       })
     this.activeTurnsByUser.delete(userId)
@@ -105,7 +99,7 @@ export class ProcessEvents {
       void this.publishConversationChange(userId, turn.threadId, {
         type: 'turn.statusChanged',
         identity: codexEventIdentity(),
-        turnId: turn.turnId as TurnId,
+        turnId: toTurnId(turn.turnId),
         status: 'failed',
       })
     }
@@ -152,7 +146,7 @@ export class ProcessEvents {
     }
     client.onEvent((message) => {
       if (this.clients.get(userId) !== client) return
-      const params = message.params as Record<string, unknown> | undefined
+      const params = isRecord(message.params) ? message.params : undefined
       if (params) this.turnProcesses.observe(client, message.method, params)
       if (message.method === 'serverRequest/resolved') {
         const requests = this.serverRequests.get(userId)
@@ -171,14 +165,14 @@ export class ProcessEvents {
         return
       }
       if (message.method === 'turn/failed') {
-        const turn = params?.turn as Record<string, unknown> | undefined
-        const error = turn?.error as Record<string, unknown> | undefined
+        const turn = isRecord(params?.turn) ? params?.turn : undefined
+        const error = isRecord(turn?.error) ? turn?.error : undefined
         const messageText =
           typeof error?.message === 'string' ? error.message : 'Unknown turn error'
         log.error('codex.turn.failed', { messageLength: messageText.length })
       }
       if (message.method === 'error') {
-        const error = params?.error as Record<string, unknown> | undefined
+        const error = isRecord(params?.error) ? params?.error : undefined
         const messageText =
           typeof error?.message === 'string' ? error.message : 'Unknown runtime error'
         const details = typeof error?.additionalDetails === 'string' ? error.additionalDetails : ''
@@ -189,7 +183,7 @@ export class ProcessEvents {
         })
       }
       const threadId = typeof params?.threadId === 'string' ? params.threadId : undefined
-      const turn = params?.turn as Record<string, unknown> | undefined
+      const turn = isRecord(params?.turn) ? params?.turn : undefined
       const turnId =
         typeof turn?.id === 'string'
           ? turn.id
@@ -241,7 +235,7 @@ export class ProcessEvents {
         client.respondError(requestId, { code: -32601, message: 'Unsupported interaction request' })
         return
       }
-      const params = message.params as Record<string, unknown> | undefined
+      const params = isRecord(message.params) ? message.params : undefined
       const threadId = typeof params?.threadId === 'string' ? params.threadId : undefined
       if (!threadId) {
         client.respondError(requestId, { code: -32602, message: 'threadId is required' })
@@ -258,7 +252,7 @@ export class ProcessEvents {
       const [change] = adaptCodexNotification(
         method,
         {
-          ...(message.params as Record<string, unknown> | undefined),
+          ...(isRecord(message.params) ? message.params : undefined),
           threadId,
           requestId: correlation,
         },
@@ -359,4 +353,8 @@ export class ProcessEvents {
     }
     if (requests.size === 0) this.serverRequests.delete(userId)
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

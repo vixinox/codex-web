@@ -223,7 +223,7 @@ export function useComposerController({
   )
 
   React.useEffect(() => {
-    if (!runtimeReady) return
+    if (!runtimeReady) return undefined
     const controller = new AbortController()
     const requestKey = `${targetProjectId ?? '<root>'}\0${skillRetryKey}`
     void adapter
@@ -260,7 +260,7 @@ export function useComposerController({
 
   const readContextWindow = adapter.readContextWindow
   React.useEffect(() => {
-    if (!runtimeReady || !readContextWindow) return
+    if (!runtimeReady || !readContextWindow) return undefined
     const controller = new AbortController()
     void readContextWindow(controller.signal)
       .then((window) => {
@@ -369,6 +369,7 @@ export function useComposerController({
         for (let attempt = 1; attempt <= MAX_RETRIES; attempt += 1) {
           try {
             if (target.threadId) {
+              // oxlint-disable-next-line no-await-in-loop -- Retry attempts must observe the preceding result and backoff before another mutation.
               const result = await adapter.threads.startTurn(
                 target.threadId,
                 input,
@@ -380,12 +381,14 @@ export function useComposerController({
                 turnId: result.turnId,
               }
             } else {
+              // oxlint-disable-next-line no-await-in-loop -- Retry attempts must observe the preceding result and backoff before another mutation.
               accepted = await adapter.threads.createThread(input, controller.signal)
             }
             break
           } catch (nextError) {
             if (!isNetworkError(nextError) || attempt === MAX_RETRIES) throw nextError
             setRetryAttempt(attempt)
+            // oxlint-disable-next-line no-await-in-loop -- Retry attempts must observe the preceding result and backoff before another mutation.
             await waitForRetry(controller.signal, 2 ** (attempt - 1) * 1000)
           }
         }
@@ -581,7 +584,7 @@ export function useComposerController({
       } catch (nextError) {
         if (state.queued?.id !== queued.id) return
         queued.status = 'paused'
-        const code = (nextError as { code?: unknown } | null)?.code
+        const code = (isRecord(nextError) ? nextError : {})?.code
         const rejected =
           code === 'owner.turn.invalid-request' ||
           code === 'owner.auth.unauthorized' ||
@@ -698,8 +701,8 @@ export function useComposerController({
     setEffort,
     setCollaborationMode,
     retrySkills: () => setSkillRetryKey((value) => value + 1),
-    submit: (text, skills, attachments) =>
-      submit(text, skills, snapshot.preferences.collaborationMode, attachments),
+    submit: (text, loadedSkills, attachments) =>
+      submit(text, loadedSkills, snapshot.preferences.collaborationMode, attachments),
     submitWithMode: (text, mode) => submit(text, snapshot.skills, mode),
     onCommand: (command) => {
       if (command === 'compact') void compact()
@@ -764,7 +767,7 @@ export function useComposerController({
 }
 
 function isNetworkError(error: unknown) {
-  const status = (error as { status?: unknown })?.status
+  const status = (isRecord(error) ? error : {})?.status
   return (
     typeof status === 'number' &&
     (status === 0 || status === 408 || status === 429 || status >= 500)
@@ -772,7 +775,7 @@ function isNetworkError(error: unknown) {
 }
 
 function isCodexUnavailable(error: unknown) {
-  const value = error as { status?: unknown; code?: unknown }
+  const value = isRecord(error) ? error : {}
   return (
     value?.code === 'owner.runtime.unavailable' ||
     value?.code === 'owner.runtime.start-required' ||
@@ -793,4 +796,8 @@ function waitForRetry(signal: AbortSignal, delay: number) {
       { once: true },
     )
   })
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

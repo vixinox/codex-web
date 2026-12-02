@@ -1,3 +1,6 @@
+import { eventFixture } from '../test/quality-fixtures.js'
+import { workspaceFixture, codexFixture, methodContext } from '../test/quality-fixtures.js'
+import { toSourceId, toSourceEventId } from '@codex-web/conversation'
 import { CodexRpcRequestError } from '../codex/rpc-client.js'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -7,7 +10,8 @@ import test from 'node:test'
 
 import { createDomainEvent } from '../codex/domain-events.js'
 import { EventHub } from '../codex/event-hub.js'
-import type { ConversationId, EventIdentity, InteractionId, TurnId } from '@codex-web/conversation'
+import type { EventIdentity } from '@codex-web/conversation'
+import { toConversationId, toTurnId, toInteractionId } from '@codex-web/conversation'
 import { applyChange, createConversationState } from '@codex-web/conversation'
 import { createDatabase, prepareOwnerDatabase } from '../database.js'
 import type { ServerConfig } from '../config.js'
@@ -15,11 +19,7 @@ import { owner } from '../db/schema.js'
 import { isConversationChange, parseOwnerStreamEvent } from '@codex-web/protocol/owner'
 import { createOwnerApplicationServices } from './application-services.js'
 import { createOwnerMethodRegistry } from './methods.js'
-import {
-  OwnerMethodError,
-  type OwnerMethodContext,
-  type OwnerTransport,
-} from './session-runtime.js'
+import { OwnerMethodError, type OwnerTransport } from './session-runtime.js'
 
 function testConfig(dataRoot: string): ServerConfig {
   return {
@@ -31,16 +31,16 @@ function testConfig(dataRoot: string): ServerConfig {
   }
 }
 
-test('streams a domain event envelope through Owner WS events.subscribe', async () => {
+void test('streams a domain event envelope through Owner WS events.subscribe', async () => {
   const event = {
     ...createDomainEvent('codex.thread/closed', { threadId: 'thread-a' }, { threadId: 'thread-a' }),
     eventId: 1,
   }
   const services = createOwnerApplicationServices(
     {
-      workspace: { getOnlyOwnerId: async () => 'owner-a' } as never,
-      codex: {
-        events: {
+      workspace: workspaceFixture({ getOnlyOwnerId: async () => 'owner-a' }),
+      codex: codexFixture({
+        events: eventFixture({
           latestEventId: () => 0,
           isCursorExpired: async () => false,
           isCursorAhead: (_ownerId: string, _threadId: string | undefined, sequence: number) =>
@@ -54,8 +54,8 @@ test('streams a domain event envelope through Owner WS events.subscribe', async 
             listener({ id: event.eventId, message: event })
             return () => undefined
           },
-        },
-      } as never,
+        }),
+      }),
     },
     { trustedOrigins: [] },
   )
@@ -66,7 +66,7 @@ test('streams a domain event envelope through Owner WS events.subscribe', async 
     onMessage: () => () => undefined,
     onClose: () => () => undefined,
   }
-  const context = {
+  const context = methodContext({
     owner: {
       ownerId: 'owner-a',
       sessionId: 'session-a',
@@ -80,20 +80,23 @@ test('streams a domain event envelope through Owner WS events.subscribe', async 
     requestId: 'request-a',
     authenticate: () => undefined,
     unauthenticate: () => undefined,
-  } as OwnerMethodContext
+  })
   const result = await services.eventsSubscribe(context, { scope: 'workspace' })
   assert.ok('stream' in result)
   const streamed: unknown[] = []
   const abort = new AbortController()
-  const running = result.stream.run(async (value) => streamed.push(value), abort.signal)
+  const running = result.stream.run(async (value) => {
+    streamed.push(value)
+  }, abort.signal)
   await new Promise((resolve) => setTimeout(resolve, 0))
   abort.abort()
   await running
 
   assert.equal(streamed.length, 1)
-  assert.deepEqual((streamed[0] as { event: unknown }).event, event)
-  assert.equal((streamed[0] as { cursor: { sequence: number } }).cursor.sequence, event.eventId)
-  assert.equal(parseOwnerStreamEvent(streamed[0]).ok, true)
+  const parsedEvent = parseOwnerStreamEvent(streamed[0])
+  assert.ok(parsedEvent.ok)
+  assert.deepEqual(parsedEvent.value.event, event)
+  assert.equal(parsedEvent.value.cursor.sequence, event.eventId)
   const meta = result.stream.meta as {
     subscriptionId: string
     cursor: { epoch: string; sequence: number }
@@ -102,9 +105,11 @@ test('streams a domain event envelope through Owner WS events.subscribe', async 
     { epoch: 'previous-process', sequence: 0 },
     { epoch: meta.cursor.epoch, sequence: 100 },
   ]) {
+    // oxlint-disable-next-line no-await-in-loop -- Commit each stream/change before advancing the shared event cursor.
     const reset = await services.eventsSubscribe(context, { scope: 'workspace', cursor })
     assert.ok('stream' in reset)
     const messages: unknown[] = []
+    // oxlint-disable-next-line no-await-in-loop -- Commit each stream/change before advancing the shared event cursor.
     await reset.stream.run(async (value) => {
       messages.push(value)
     }, new AbortController().signal)
@@ -134,19 +139,19 @@ test('streams a domain event envelope through Owner WS events.subscribe', async 
   assert.deepEqual(resumedEvents, streamed)
 })
 
-test('reconciles materialized messages, buffered deltas, and interactions at the read cut', async () => {
+void test('reconciles materialized messages, buffered deltas, and interactions at the read cut', async () => {
   const { adaptCodexNotification } = await import('../codex/conversation-adapter.js')
   const ownerId = 'owner-conversation-cut'
-  const threadId = 'thread-cut' as ConversationId
-  const turnId = 'turn-cut' as TurnId
-  const interactionId = 'interaction-cut' as InteractionId
+  const threadId = toConversationId('thread-cut')
+  const turnId = toTurnId('turn-cut')
+  const interactionId = toInteractionId('interaction-cut')
   const projectId = 'project-cut'
   const userRoot = path.join(tmpdir(), 'codex-owner-conversation-cut')
   const cwd = path.join(userRoot, 'project')
   const events = new EventHub()
   const identity = (eventId: string): EventIdentity => ({
-    sourceId: 'test-adapter' as EventIdentity['sourceId'],
-    sourceEventId: eventId as EventIdentity['sourceEventId'],
+    sourceId: toSourceId('test-adapter'),
+    sourceEventId: toSourceEventId(eventId),
     receivedAt: '2026-01-01T00:00:00.000Z',
   })
   let requested = false
@@ -157,6 +162,7 @@ test('reconciles materialized messages, buffered deltas, and interactions at the
       identity(eventId),
     )
     for (const [index, change] of changes.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- Commit each stream/change before advancing the shared event cursor.
       await events.publishConversationChange(ownerId, threadId, {
         ...change,
         identity: identity(`${eventId}:${index}`),
@@ -165,13 +171,13 @@ test('reconciles materialized messages, buffered deltas, and interactions at the
   }
   const services = createOwnerApplicationServices(
     {
-      workspace: {
+      workspace: workspaceFixture({
         getOnlyOwnerId: async () => ownerId,
         getUserRoot: () => userRoot,
-        getProject: async () => ({ id: projectId, path: cwd }),
+        getProject: async () => ({ id: projectId, path: cwd, name: 'Synthetic project' }),
         listProjectLocations: async () => [{ id: projectId, path: cwd }],
-      } as never,
-      codex: {
+      }),
+      codex: codexFixture({
         events,
         getReady: async () => ({
           request: async (
@@ -237,11 +243,11 @@ test('reconciles materialized messages, buffered deltas, and interactions at the
             }
           },
         }),
-      } as never,
+      }),
     },
     { trustedOrigins: [] },
   )
-  const context = { owner: { ownerId } } as OwnerMethodContext
+  const context = methodContext({ owner: { ownerId } })
   const { snapshot, watermark } = await services.threadsRead(context, { threadId, projectId })
   assert.equal(snapshot.watermark, watermark.sequence)
   assert.equal(snapshot.turns[turnId]?.status, 'failed')
@@ -278,19 +284,26 @@ test('reconciles materialized messages, buffered deltas, and interactions at the
   )
 })
 
-test('typed Conversation commands require Owner and thread authorization before mutation', async () => {
+void test('typed Conversation commands require Owner and thread authorization before mutation', async () => {
   const root = path.join(tmpdir(), 'codex-command-owner')
   const mutations: unknown[] = []
   const services = createOwnerApplicationServices(
     {
-      workspace: {
+      workspace: workspaceFixture({
         getOnlyOwnerId: async () => 'owner-commands',
         getUserRoot: () => root,
         listProjectLocations: async () => [],
-        getProject: async () => null,
-      } as never,
-      codex: {
-        modelCatalog: async () => [{ id: 'test-model', reasoningEfforts: [{ id: 'medium' }] }],
+        getProject: async () => undefined,
+      }),
+      codex: codexFixture({
+        modelCatalog: async () => [
+          {
+            id: 'test-model',
+            displayName: 'Synthetic model',
+            inputModalities: ['text'],
+            reasoningEfforts: [{ id: 'medium' }],
+          },
+        ],
         enqueueTurn: async (_ownerId: string, run: (signal: AbortSignal) => Promise<unknown>) =>
           run(new AbortController().signal),
         ensureThread: async () => undefined,
@@ -316,7 +329,7 @@ test('typed Conversation commands require Owner and thread authorization before 
         respondToServerRequest: (...args: unknown[]) => {
           mutations.push(args)
         },
-        events: {
+        events: eventFixture({
           latestEventId: () => 0,
           isCursorExpired: async () => false,
           isCursorAhead: () => false,
@@ -324,16 +337,16 @@ test('typed Conversation commands require Owner and thread authorization before 
           threadHistory: async () => [],
           isHealthy: () => true,
           captureThreadSnapshot: async () => ({ history: [], sequence: 0 }),
-          subscribe: () => () => undefined,
-        },
-      } as never,
+          subscribe: () => () => true,
+        }),
+      }),
     },
     { trustedOrigins: [] },
   )
   const method = createOwnerMethodRegistry(services).get('conversation.command')
   assert.equal(method?.access, 'authenticated')
   assert.ok(method)
-  const context = { owner: { ownerId: 'owner-commands' } } as OwnerMethodContext
+  const context = methodContext({ owner: { ownerId: 'owner-commands' } })
   const send = async (params: unknown, requestContext = context) =>
     method.handle(params, requestContext)
   const start = {
@@ -433,16 +446,16 @@ test('typed Conversation commands require Owner and thread authorization before 
   ])
 })
 
-test('lists root threads when the caller sends an explicit null project scope', async () => {
+void test('lists root threads when the caller sends an explicit null project scope', async () => {
   const userRoot = path.join(tmpdir(), 'codex-owner-root-threads')
   const services = createOwnerApplicationServices(
     {
-      workspace: {
+      workspace: workspaceFixture({
         getOnlyOwnerId: async () => 'owner-root-threads',
         getUserRoot: () => userRoot,
         listProjectLocations: async () => [],
-      } as never,
-      codex: {
+      }),
+      codex: codexFixture({
         getReady: async () => ({
           request: async () => ({
             data: [
@@ -456,25 +469,28 @@ test('lists root threads when the caller sends an explicit null project scope', 
             ],
           }),
         }),
-      } as never,
+      }),
     },
     { trustedOrigins: [] },
   )
-  const context = {
+  const context = methodContext({
     owner: { ownerId: 'owner-root-threads' },
-  } as OwnerMethodContext
+  })
 
   await assert.doesNotReject(async () => {
     const result = await services.threadsList(context, { projectId: null })
     assert.equal(result.kind, 'ok')
     assert.deepEqual(
-      result.data.map((thread) => thread.id),
+      result.data.map((thread) => {
+        assert.ok(thread && typeof thread === 'object' && 'id' in thread)
+        return thread.id
+      }),
       ['thread-root'],
     )
   })
 })
 
-test('reports PASSKEY_REQUIRED when no remote credential is registered', async () => {
+void test('reports PASSKEY_REQUIRED when no remote credential is registered', async () => {
   const dataRoot = mkdtempSync(path.join(tmpdir(), 'codex-owner-passkey-options-'))
   let database: ReturnType<typeof createDatabase> | undefined
   try {
@@ -483,8 +499,8 @@ test('reports PASSKEY_REQUIRED when no remote credential is registered', async (
     database.db.insert(owner).values({ id: 'owner-passkey-options' }).run()
     const services = createOwnerApplicationServices(
       {
-        workspace: { getOnlyOwnerId: async () => 'owner-passkey-options' } as never,
-        codex: {} as never,
+        workspace: workspaceFixture({ getOnlyOwnerId: async () => 'owner-passkey-options' }),
+        codex: codexFixture({}),
         ownerId: 'owner-passkey-options',
         database: database.db,
       },
@@ -503,7 +519,7 @@ test('reports PASSKEY_REQUIRED when no remote credential is registered', async (
       onMessage: () => () => undefined,
       onClose: () => () => undefined,
     }
-    const context = {
+    const context = methodContext({
       owner: null,
       connectionId: 'connection-passkey-options',
       transport,
@@ -511,7 +527,7 @@ test('reports PASSKEY_REQUIRED when no remote credential is registered', async (
       requestId: 'request-passkey-options',
       authenticate: () => undefined,
       unauthenticate: () => undefined,
-    } as OwnerMethodContext
+    })
 
     await assert.rejects(
       services.passkeyAuthenticationOptions(context),
@@ -524,7 +540,7 @@ test('reports PASSKEY_REQUIRED when no remote credential is registered', async (
   }
 })
 
-test('lists stable skill paths for a root selection without handle state', async () => {
+void test('lists stable skill paths for a root selection without handle state', async () => {
   const root = path.resolve('synthetic-owner-skills')
   const skill = {
     name: 'review',
@@ -535,8 +551,8 @@ test('lists stable skill paths for a root selection without handle state', async
   }
   const services = createOwnerApplicationServices(
     {
-      workspace: { getOnlyOwnerId: async () => 'owner', getUserRoot: () => root } as never,
-      codex: {
+      workspace: workspaceFixture({ getOnlyOwnerId: async () => 'owner', getUserRoot: () => root }),
+      codex: codexFixture({
         getReady: async () => ({
           request: async (method: string, params: unknown) => {
             assert.equal(method, 'skills/list')
@@ -544,11 +560,11 @@ test('lists stable skill paths for a root selection without handle state', async
             return { data: [{ cwd: root, skills: [skill] }] }
           },
         }),
-      } as never,
+      }),
     },
     { trustedOrigins: [] },
   )
-  const context = { owner: { ownerId: 'owner' } } as OwnerMethodContext
+  const context = methodContext({ owner: { ownerId: 'owner' } })
   const expected = [
     {
       name: skill.name,

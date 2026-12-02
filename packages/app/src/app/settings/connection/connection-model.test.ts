@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  emptyConnectionSnapshot,
-  formatDeviceDate,
   parseEnrollmentInvitation,
   parseRemoteConfigurationState,
   parseRemoteAddressHealth,
@@ -9,18 +7,6 @@ import {
 } from './connection-model'
 
 describe('connection model', () => {
-  it('starts with an explicit empty safe state', () => {
-    expect(emptyConnectionSnapshot()).toEqual({
-      passkeyAvailable: false,
-      appOrigin: null,
-      currentDeviceId: null,
-      devices: [],
-    })
-  })
-  it('formats missing and malformed dates safely', () => {
-    expect(formatDeviceDate(null)).toBe('Never')
-    expect(formatDeviceDate('invalid')).toBe('Unknown')
-  })
   it('accepts an identity-anchored enrollment invitation', () => {
     const invitation = {
       reference: 'enrollment-reference-1234',

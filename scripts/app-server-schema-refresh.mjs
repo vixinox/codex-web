@@ -24,6 +24,7 @@ const REVIEWED_CATALOG = 'packages/server/src/codex/fixtures/conversation-schema
 
 export { compareReviewedCoverage, parseReleaseVersion, targetFor }
 
+/** @param {Omit<import('./app-server-schema-generator.mjs').GeneratorOptions, 'version'|'target'|'cliAsset'> & {platform?:string,architecture?:string}} options */
 export async function refreshSchema({
   root,
   fetchImpl = fetch,

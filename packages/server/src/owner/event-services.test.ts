@@ -10,22 +10,21 @@ const expired = { code: 'owner.events.subscription-expired' }
 
 function fixture() {
   let now = 100
-  let nextId = 0
   let unrefCount = 0
-  const timers = new Map<number, () => void>()
-  const schedule = ((callback: () => void) => {
-    const id = ++nextId
-    timers.set(id, callback)
-    return {
-      id,
-      unref: () => {
-        unrefCount += 1
-      },
-    } as unknown as ReturnType<typeof setTimeout>
-  }) as typeof setTimeout
-  const clear = ((timer: ReturnType<typeof setTimeout>) => {
-    timers.delete((timer as unknown as { id: number }).id)
-  }) as typeof clearTimeout
+  const timers = new Map<ReturnType<typeof setTimeout>, () => void>()
+  const schedule = (callback: () => void) => {
+    const timer = setTimeout(() => undefined, 0)
+    clearTimeout(timer)
+    timer.unref = () => {
+      unrefCount++
+      return timer
+    }
+    timers.set(timer, callback)
+    return timer
+  }
+  const clear = (timer: ReturnType<typeof setTimeout>) => {
+    timers.delete(timer)
+  }
   const events = new EventHub()
   const services = createOwnerEventServices(
     { events, assertThreadReadable: async () => undefined },
@@ -64,7 +63,7 @@ function fixture() {
   return { services, events, context, advance, cursor, timers, unrefs: () => unrefCount }
 }
 
-test('reclaims abandoned records after expiry with one unrefed timer and preserves a live stream', async () => {
+void test('reclaims abandoned records after expiry with one unrefed timer and preserves a live stream', async () => {
   const f = fixture()
   const subscription = await f.services.eventsSubscribe(f.context, { scope: 'workspace' })
   const abort = new AbortController()
@@ -97,7 +96,7 @@ test('reclaims abandoned records after expiry with one unrefed timer and preserv
   }
 })
 
-test('stream cancellation retains the bound recovery record and invalid sessions cannot destroy it', async () => {
+void test('stream cancellation retains the bound recovery record and invalid sessions cannot destroy it', async () => {
   const f = fixture()
   const subscription = await f.services.eventsSubscribe(f.context, { scope: 'workspace' })
   const abort = new AbortController()
@@ -109,6 +108,7 @@ test('stream cancellation retains the bound recovery record and invalid sessions
     { ...f.context.owner!, sessionId: 'other-session' },
     { ...f.context.owner!, ownerId: 'other-owner' },
   ])
+    // oxlint-disable-next-line no-await-in-loop -- Exercise sequential allocation and consumption of the same resume lease registry.
     await assert.rejects(f.services.eventsResume({ ...f.context, owner }, request), expired)
   const resumed = await f.services.eventsResume(f.context, request)
   assert.equal(resumed.result.subscriptionId, subscription.result.subscriptionId)
@@ -117,10 +117,11 @@ test('stream cancellation retains the bound recovery record and invalid sessions
   await assert.rejects(f.services.eventsResume(f.context, request), expired)
 })
 
-test('subscription capacity rejects new records without evicting valid recovery and is reclaimed at expiry', async () => {
+void test('subscription capacity rejects new records without evicting valid recovery and is reclaimed at expiry', async () => {
   const f = fixture()
   const first = await f.services.eventsSubscribe(f.context, { scope: 'workspace' })
   for (let index = 1; index < 2048; index += 1)
+    // oxlint-disable-next-line no-await-in-loop -- Exercise sequential allocation and consumption of the same resume lease registry.
     await f.services.eventsSubscribe(f.context, { scope: 'workspace' })
   assert.equal(f.timers.size, 1)
   await assert.rejects(f.services.eventsSubscribe(f.context, { scope: 'workspace' }), {

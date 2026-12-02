@@ -12,7 +12,7 @@ const collector = path.join(root, 'packages/server/scripts/collect-app-server-da
 const fakeServer = path.join(root, 'packages/server/scripts/fake-app-server-capture.ts')
 const tsx = createRequire(import.meta.url).resolve('tsx/cli')
 
-test('collector records RPC samples without persisting the API key', async () => {
+void test('collector records RPC samples without persisting the API key', async () => {
   const runId = `test-${process.pid}-${Date.now()}`
   const temp = await mkdtemp(path.join(os.tmpdir(), 'app-server-capture-test-'))
   const output = path.join(root, '.data/app-server-captures', runId)

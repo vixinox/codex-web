@@ -1,8 +1,9 @@
+import { eventFixture, unexpected } from '../test/quality-fixtures.js'
+import { serverConfig, workspaceFixture, codexFixture } from '../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import WebSocket from 'ws'
+import { WebSocket } from 'ws'
 
-import type { ServerConfig } from '../config.js'
 import { createHttpServer } from '../http/server-base.js'
 import type { OwnerApplicationRuntime } from './runtime.js'
 import { isLoopbackPeer, registerOwnerWebSocket } from './websocket.js'
@@ -20,33 +21,41 @@ function createTestRuntime(): OwnerApplicationRuntime {
     ]),
     resumeSession: async () => null,
     isDeviceAuthorized: async () => false,
-    localManagement: {} as OwnerApplicationRuntime['localManagement'],
+    localManagement: {
+      enrollmentIssue: unexpected,
+      listDevices: unexpected,
+      revokeDevice: unexpected,
+      revokeAllDevices: unexpected,
+    },
     shutdown: async () => {},
   }
 }
 
-test('recognizes IPv4, IPv4-mapped IPv6, and IPv6 loopback peers only', () => {
+void test('recognizes IPv4, IPv4-mapped IPv6, and IPv6 loopback peers only', () => {
   for (const address of ['127.0.0.1', '127.14.2.3', '::1', '::ffff:127.0.0.1'])
     assert.equal(isLoopbackPeer(address), true, address)
   for (const address of [undefined, '', '::ffff:192.168.1.5', '192.168.1.5', '8.8.8.8'])
     assert.equal(isLoopbackPeer(address), false, String(address))
 })
 
-test('local websocket admits a trusted origin and serves owner.status', async () => {
+void test('local websocket admits a trusted origin and serves owner.status', async () => {
   const app = await createHttpServer({
     trustedOrigins: ['http://localhost:5173'],
     enforceOriginChecks: true,
   })
   await registerOwnerWebSocket(app, {
     runtime: createTestRuntime(),
-    config: {
+    config: serverConfig({
       port: 3000,
       trustedOrigins: ['http://localhost:5173', 'https://app.remote.test'],
-    } as ServerConfig,
+    }),
     dependencies: {
-      auth: { api: {} } as never,
-      workspace: { hasOwner: async () => true, getOnlyOwnerId: async () => 'owner-local' } as never,
-      codex: { events: {} } as never,
+      ownerId: 'owner-local',
+      workspace: workspaceFixture({
+        hasOwner: async () => true,
+        getOnlyOwnerId: async () => 'owner-local',
+      }),
+      codex: codexFixture({ events: eventFixture({}) }),
     },
   })
   await app.ready()
@@ -55,7 +64,15 @@ test('local websocket admits a trusted origin and serves owner.status', async ()
     host: '127.0.0.1:3000',
   })
   const messages: string[] = []
-  socket.on('message', (message) => messages.push(message.toString()))
+  socket.on('message', (message) =>
+    messages.push(
+      Array.isArray(message)
+        ? Buffer.concat(message).toString()
+        : message instanceof ArrayBuffer
+          ? Buffer.from(message).toString()
+          : message.toString(),
+    ),
+  )
   socket.send(
     JSON.stringify({
       type: 'hello',
@@ -75,15 +92,18 @@ test('local websocket admits a trusted origin and serves owner.status', async ()
   await app.close()
 })
 
-test('local websocket rejects an untrusted origin before protocol admission', async () => {
+void test('local websocket rejects an untrusted origin before protocol admission', async () => {
   const app = await createHttpServer()
   await registerOwnerWebSocket(app, {
     runtime: createTestRuntime(),
-    config: { trustedOrigins: ['http://localhost:5173'] } as ServerConfig,
+    config: serverConfig({ trustedOrigins: ['http://localhost:5173'] }),
     dependencies: {
-      auth: { api: {} } as never,
-      workspace: { hasOwner: async () => false, getOnlyOwnerId: async () => null } as never,
-      codex: { events: {} } as never,
+      ownerId: 'owner-local',
+      workspace: workspaceFixture({
+        hasOwner: async () => false,
+        getOnlyOwnerId: async () => null,
+      }),
+      codex: codexFixture({ events: eventFixture({}) }),
     },
   })
   await app.ready()
@@ -97,7 +117,7 @@ test('local websocket rejects an untrusted origin before protocol admission', as
   await app.close()
 })
 
-test('does not expand local admission to remote trusted origins or spoofed hosts', async () => {
+void test('does not expand local admission to remote trusted origins or spoofed hosts', async () => {
   for (const headers of [
     { origin: 'https://app.remote.test', host: '127.0.0.1:5173' },
     {
@@ -108,28 +128,38 @@ test('does not expand local admission to remote trusted origins or spoofed hosts
     { origin: 'null', host: 'localhost:5173' },
     { host: 'localhost:5173' },
   ]) {
+    // oxlint-disable-next-line no-await-in-loop -- Each boundary probe owns a server/socket lifecycle and must close it before the next probe.
     const app = await createHttpServer()
+    // oxlint-disable-next-line no-await-in-loop -- Each boundary probe owns a server/socket lifecycle and must close it before the next probe.
     await registerOwnerWebSocket(app, {
       runtime: createTestRuntime(),
-      config: {
+      config: serverConfig({
         port: 3000,
         trustedOrigins: [
           'http://localhost:5173',
           'http://127.0.0.1:5173',
           'https://app.remote.test',
         ],
-      } as ServerConfig,
+      }),
       dependencies: {
-        auth: { api: {} } as never,
-        workspace: { hasOwner: async () => true, getOnlyOwnerId: async () => 'owner-1' } as never,
-        codex: { events: {} } as never,
+        ownerId: 'owner-local',
+        workspace: workspaceFixture({
+          hasOwner: async () => true,
+          getOnlyOwnerId: async () => 'owner-1',
+        }),
+        codex: codexFixture({ events: eventFixture({}) }),
       },
     })
+    // oxlint-disable-next-line no-await-in-loop -- Each boundary probe owns a server/socket lifecycle and must close it before the next probe.
     await app.ready()
+    // oxlint-disable-next-line no-await-in-loop -- Each boundary probe owns a server/socket lifecycle and must close it before the next probe.
     const socket = await connect(app, headers)
+    // oxlint-disable-next-line no-await-in-loop -- Each boundary probe owns a server/socket lifecycle and must close it before the next probe.
     await waitForClose(socket)
     socket.terminate()
+    // oxlint-disable-next-line no-await-in-loop -- Each boundary probe owns a server/socket lifecycle and must close it before the next probe.
     await closeWebSocketServer(app)
+    // oxlint-disable-next-line no-await-in-loop -- Each boundary probe owns a server/socket lifecycle and must close it before the next probe.
     await app.close()
   }
 })
@@ -150,7 +180,7 @@ async function connect(
     listen: (options: { host: string; port: number }) => Promise<string>
     server: import('node:http').Server
   },
-  headers: Record<string, string>,
+  headers: Record<string, string | undefined>,
 ) {
   await app.listen({ host: '127.0.0.1', port: 0 })
   const address = app.server.address()

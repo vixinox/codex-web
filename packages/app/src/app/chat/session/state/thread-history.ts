@@ -1,4 +1,5 @@
-import type { ConversationState, ConversationChange, TurnId } from '@codex-web/conversation'
+import type { ConversationState, ConversationChange } from '@codex-web/conversation'
+import { toTurnId } from '@codex-web/conversation'
 import type {
   HistoryFragment,
   HistoryTurnSummary,
@@ -260,8 +261,7 @@ export class ThreadHistory {
         Object.assign(combined.turns, fragment.turns)
       }
       combined.turns[turnId] ??= {
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The Owner boundary validated this opaque directory identity; only the nominal brand changes.
-        id: turnId as TurnId,
+        id: toTurnId(turnId),
         status: summary?.status ?? 'completed',
         messageIds: Object.values(combined.messages).map((message) => message.id),
         activityIds: Object.values(combined.activities).map((activity) => activity.id),

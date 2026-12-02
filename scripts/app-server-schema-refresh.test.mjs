@@ -24,7 +24,7 @@ const TARGET = targetFor('win32', 'x64')
 const EXECUTABLE_BYTES = Buffer.from('codex-cli-fixture')
 const EXECUTABLE_HASH = createHash('sha256').update(EXECUTABLE_BYTES).digest('hex')
 
-test('schema refresh rejects draft, prerelease, and malformed release tags', () => {
+void test('schema refresh rejects draft, prerelease, and malformed release tags', () => {
   assert.equal(
     parseReleaseVersion({ tag_name: 'rust-v0.172.0', draft: false, prerelease: false }),
     VERSION,
@@ -36,13 +36,13 @@ test('schema refresh rejects draft, prerelease, and malformed release tags', () 
   assert.throws(() => parseReleaseVersion({ tag_name: 'rust-v0.172.0-rc.1' }), /Unsupported/u)
 })
 
-test('schema refresh chooses the matching platform CLI and App Server assets', () => {
+void test('schema refresh chooses the matching platform CLI and App Server assets', () => {
   assert.equal(targetFor('win32', 'x64').cliAsset, 'codex-x86_64-pc-windows-msvc.exe.tar.gz')
   assert.equal(targetFor('darwin', 'arm64').id, 'macos-arm64')
   assert.throws(() => targetFor('freebsd', 'x64'), /unsupported/u)
 })
 
-test('schema diff reports additions and removals without expanding the reviewed catalog', () => {
+void test('schema diff reports additions and removals without expanding the reviewed catalog', () => {
   const differences = compareReviewedCoverage(
     {
       ThreadItem: union(['userMessage', 'newItem']),
@@ -61,10 +61,11 @@ test('schema diff reports additions and removals without expanding the reviewed 
   assert.deepEqual(differences.ServerNotification, { added: ['new/notice'], removed: [] })
 })
 
-test('schema refresh reuses a matching CLI cache and publishes an immutable version snapshot', async (context) => {
+void test('schema refresh reuses a matching CLI cache and publishes an immutable version snapshot', async (context) => {
   const root = createRoot(context)
   const executable = writeCachedGenerator(root)
   const releaseCalls = []
+  /** @type {boolean[]} */
   const downloads = []
   const fake = createFakeRelease()
   const first = await refreshSchema({
@@ -120,11 +121,12 @@ test('schema refresh reuses a matching CLI cache and publishes an immutable vers
   )
 })
 
-test('schema refresh prefers a locally installed Codex CLI when its version matches latest stable', async (context) => {
+void test('schema refresh prefers a locally installed Codex CLI when its version matches latest stable', async (context) => {
   const root = createRoot(context)
   const installed = join(root, TARGET.executable)
   writeFileSync(installed, 'installed codex')
   const fake = createFakeRelease()
+  /** @type {{executable:string,args:string[]}[]} */
   const called = []
   const result = await refreshSchema({
     root,
@@ -149,10 +151,11 @@ test('schema refresh prefers a locally installed Codex CLI when its version matc
   )
 })
 
-test('schema refresh downloads and verifies a matching CLI when no installed or cached CLI exists', async (context) => {
+void test('schema refresh downloads and verifies a matching CLI when no installed or cached CLI exists', async (context) => {
   const root = createRoot(context)
   const fake = createFakeRelease()
   const fetchCalls = []
+  /** @type {string[]} */
   const downloaded = []
   const result = await refreshSchema({
     root,
@@ -194,7 +197,7 @@ test('schema refresh downloads and verifies a matching CLI when no installed or 
   )
 })
 
-test('schema refresh leaves the old pointer untouched when archive digest verification fails', async (context) => {
+void test('schema refresh leaves the old pointer untouched when archive digest verification fails', async (context) => {
   const root = createRoot(context)
   const pointer = join(root, 'docs/vendor/codex-app-server/current-version.txt')
   mkdirSync(join(root, 'docs/vendor/codex-app-server'), { recursive: true })
@@ -218,7 +221,7 @@ test('schema refresh leaves the old pointer untouched when archive digest verifi
   assert.equal(existsSync(join(root, 'docs/vendor/codex-app-server', VERSION)), false)
 })
 
-test('schema refresh leaves the current pointer unchanged when the latest lookup fails', async (context) => {
+void test('schema refresh leaves the current pointer unchanged when the latest lookup fails', async (context) => {
   const root = createRoot(context)
   const pointer = join(root, 'docs/vendor/codex-app-server/current-version.txt')
   mkdirSync(join(root, 'docs/vendor/codex-app-server'), { recursive: true })
@@ -236,7 +239,7 @@ test('schema refresh leaves the current pointer unchanged when the latest lookup
   assert.equal(readFileSync(pointer, 'utf8'), '0.167.0\n')
 })
 
-test('schema refresh refuses to overwrite a different immutable snapshot', async (context) => {
+void test('schema refresh refuses to overwrite a different immutable snapshot', async (context) => {
   const root = createRoot(context)
   writeCachedGenerator(root)
   const snapshot = join(root, 'docs/vendor/codex-app-server', VERSION)
@@ -268,6 +271,7 @@ test('schema refresh refuses to overwrite a different immutable snapshot', async
   assert.equal(readFileSync(join(snapshot, 'ClientRequest.json'), 'utf8'), 'different')
 })
 
+/** @param {import("node:test").TestContext} context */
 function createRoot(context) {
   const root = mkdtempSync(join(tmpdir(), 'codex-schema-refresh-'))
   context.after(() => rmSync(root, { recursive: true, force: true }))
@@ -285,6 +289,7 @@ function createRoot(context) {
   return root
 }
 
+/** @param {string} root */
 function writeCachedGenerator(root) {
   const toolRoot = join(root, '.data/codex/runtime/schema-tools', VERSION, TARGET.id)
   mkdirSync(toolRoot, { recursive: true })
@@ -316,6 +321,7 @@ function createFakeRelease() {
       },
     ],
   }
+  /** @type {typeof import("./app-server-schema-generator.mjs").runCodexTool} */
   const run = async (_executable, args) => {
     if (args[0] === '--version') return { stdout: `codex-cli ${VERSION}\n`, stderr: '' }
     assert.deepEqual(args.slice(0, 3), ['app-server', 'generate-json-schema', '--out'])
@@ -325,8 +331,10 @@ function createFakeRelease() {
   return { response: () => Response.json(release), run }
 }
 
+/** @param {string} directory */
 function writeFakeSchemas(directory) {
   mkdirSync(join(directory, 'v2'), { recursive: true })
+  /** @param {string[]} names @param {string} key */
   const asUnion = (names, key) => ({
     oneOf: names.map((name) => ({ properties: { [key]: { enum: [name] } } })),
   })
@@ -355,6 +363,7 @@ function writeFakeSchemas(directory) {
   writeFileSync(join(directory, 'v2/ThreadStartParams.json'), JSON.stringify({ type: 'object' }))
 }
 
+/** @param {string[]} names @param {string} [discriminator] */
 function union(names, discriminator = 'type') {
   return { oneOf: names.map((name) => ({ properties: { [discriminator]: { enum: [name] } } })) }
 }

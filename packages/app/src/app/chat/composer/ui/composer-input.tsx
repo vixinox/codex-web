@@ -52,7 +52,7 @@ export function ComposerInput({
     [],
   )
   React.useEffect(() => {
-    if (command === null) return
+    if (command === null) return undefined
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target
       if (!(target instanceof Element)) {

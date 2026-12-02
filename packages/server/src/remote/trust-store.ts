@@ -61,7 +61,11 @@ export class RemoteTrustStore {
       const raw = await readFile(this.path(), 'utf8')
       this.state = await parseState(raw)
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      if (
+        (error && typeof error === 'object' && 'code' in error ? error.code : undefined) !==
+        'ENOENT'
+      )
+        throw error
       const keyPair = await serializeKeyPair(await generateKeyPair())
       const signingKeyPair = await serializeSigningKeyPair(await generateSigningKeyPair())
       const identity = await createOwnerIdentity(
@@ -206,8 +210,9 @@ async function parseState(raw: string): Promise<TrustState> {
   const { nodeId, trustEpoch, keyPair, signingKeyPair, peers } = value
   if (
     typeof nodeId !== 'string' ||
+    typeof trustEpoch !== 'number' ||
     !Number.isSafeInteger(trustEpoch) ||
-    (trustEpoch as number) < 0 ||
+    trustEpoch < 0 ||
     !isKeyPair(keyPair) ||
     !isKeyPair(signingKeyPair) ||
     !Array.isArray(peers) ||
@@ -248,14 +253,14 @@ async function parseState(raw: string): Promise<TrustState> {
     await importSigningPrivateKey(signingKeyPair.privateKey),
     {
       ownerPublicKey: keyPair.publicKey,
-      trustEpoch: trustEpoch as number,
+      trustEpoch: trustEpoch,
     },
   )
   if (identity.nodeId !== nodeId) throw new Error('Remote trust node identity mismatch')
   return {
     version: 2,
     nodeId,
-    trustEpoch: trustEpoch as number,
+    trustEpoch: trustEpoch,
     keyPair,
     signingKeyPair,
     peers: parsedPeers,

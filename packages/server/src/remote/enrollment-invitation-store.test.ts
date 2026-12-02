@@ -9,7 +9,7 @@ const binding = {
   issuer: 'owner-local' as const,
 }
 
-test('replaces an active invitation and binds its single redemption to the browser key', () => {
+void test('replaces an active invitation and binds its single redemption to the browser key', () => {
   let now = 10
   const store = new EnrollmentInvitationStore(() => now)
   const old = store.issue(binding)
@@ -28,7 +28,7 @@ test('replaces an active invitation and binds its single redemption to the brows
   assert.equal(store.status(), null)
 })
 
-test('rejects identity, epoch, and key mismatches without consuming the invitation', () => {
+void test('rejects identity, epoch, and key mismatches without consuming the invitation', () => {
   const store = new EnrollmentInvitationStore(() => 10)
   const invitation = store.issue(binding)
   assert.equal(
@@ -43,7 +43,7 @@ test('rejects identity, epoch, and key mismatches without consuming the invitati
   assert.equal(store.consume(invitation.reference, { ...binding, clientPublicKey: 'key-b' }), false)
 })
 
-test('cancel and runtime invalidation discard active invitations', () => {
+void test('cancel and runtime invalidation discard active invitations', () => {
   const store = new EnrollmentInvitationStore(() => 10)
   store.issue(binding)
   assert.equal(store.cancel(), true)

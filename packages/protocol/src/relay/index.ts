@@ -204,9 +204,11 @@ export function parseFrame(value: string): RelayFrame | null {
   try {
     const parsed: unknown = JSON.parse(value)
     if (!isRecord(parsed) || parsed.version !== RELAY_PROTOCOL_VERSION) return null
-    if (typeof parsed.type !== 'string' || !frameTypes.has(parsed.type as RelayFrame['type']))
+    if (typeof parsed.type !== 'string' || ![...frameTypes].some((type) => type === parsed.type))
       return null
-    if (!hasOnlyKeys(parsed, frameKeys[parsed.type as RelayFrame['type']])) return null
+    if (!hasOnlyKeys(parsed, Object.entries(frameKeys).find(([type]) => type === parsed.type)![1]))
+      return null
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Preliminary union view is passed only to exhaustive runtime shape validation below.
     const frame = parsed as RelayFrame
     return isFrameShape(frame) ? frame : null
   } catch {
@@ -282,8 +284,9 @@ export function isOwnerIdentity(value: unknown): value is OwnerIdentity {
     isCanonicalBase64Url(value.signingPublicKey, 65) &&
     typeof value.ownerPublicKey === 'string' &&
     value.ownerPublicKey.length > 0 &&
+    typeof value.trustEpoch === 'number' &&
     Number.isSafeInteger(value.trustEpoch) &&
-    (value.trustEpoch as number) >= 0 &&
+    value.trustEpoch >= 0 &&
     isCanonicalBase64Url(value.signature, 64)
   )
 }
@@ -525,6 +528,8 @@ function isFrameShape(frame: RelayFrame): boolean {
           (typeof frame.message === 'string' && frame.message.length <= 1024))
       )
   }
+
+  throw new Error('Unreachable discriminant')
 }
 
 function isCanonicalEcdhPublicKey(value: unknown): boolean {

@@ -1,6 +1,6 @@
-import type { ConversationChange } from '@codex-web/conversation'
 import {
   isConversationSnapshot,
+  isConversationChange,
   isOwnerEventErrorCode,
   parseOwnerEventCursor,
   parseOwnerEventStreamMessage,
@@ -34,6 +34,7 @@ export function createOwnerConversationClient(
       try {
         while (!signal.aborted) {
           observer.syncStatus?.(false)
+          // oxlint-disable-next-line no-await-in-loop -- Each read or stream continuation depends on the cursor and reset result of the previous attempt.
           const { snapshot, cursor: rawCursor, history } = await port.read(target, signal)
           if (signal.aborted) return
           const initialCursor = parseOwnerEventCursor(rawCursor)
@@ -57,6 +58,7 @@ export function createOwnerConversationClient(
             params: { scope: 'thread', threadId, cursor },
           }
           while (!signal.aborted) {
+            // oxlint-disable-next-line no-await-in-loop -- Each read or stream continuation depends on the cursor and reset result of the previous attempt.
             const exit = await consumeStream(port, request, signal, {
               onOpen(meta) {
                 observer.syncStatus?.(true)
@@ -70,17 +72,19 @@ export function createOwnerConversationClient(
                 if ('method' in parsed.message) return 'reset'
 
                 const { cursor: next, event } = parsed.message
-                if (next.epoch !== cursor.epoch) return
+                if (next.epoch !== cursor.epoch) return undefined
                 if (event.threadId !== threadId) throw new Error('Unexpected Owner event thread.')
                 const encoding = canonicalJson(event)
                 const previous = seen.get(next.sequence)
                 if (previous !== undefined && previous !== encoding) {
                   throw new Error('Conflicting Owner event identity.')
                 }
-                if (next.sequence <= cursor.sequence) return
+                if (next.sequence <= cursor.sequence) return undefined
                 if (event.type === 'conversation.change') {
                   // The envelope parser already validates the change at the wire boundary.
-                  observer.applyChange(event.payload.change as ConversationChange)
+                  if (!isConversationChange(event.payload.change))
+                    throw new Error('Invalid Conversation change')
+                  observer.applyChange(event.payload.change)
                 }
                 seen.set(next.sequence, encoding)
                 if (seen.size > 2048) {
@@ -88,6 +92,8 @@ export function createOwnerConversationClient(
                   if (!oldest.done) seen.delete(oldest.value)
                 }
                 cursor = next
+
+                return undefined
               },
             })
             observer.syncStatus?.(false)
@@ -120,7 +126,7 @@ export async function readOwnerConversation(
   signal?: AbortSignal,
 ) {
   const response = await waitForThreadAvailability(
-    () => getOwnerBridge().request<unknown>('threads.read', { projectId, threadId }, { signal }),
+    () => getOwnerBridge().request('threads.read', { projectId, threadId }, { signal }),
     signal,
   )
   const snapshot = isRecord(response) ? response.snapshot : undefined
@@ -142,7 +148,7 @@ export async function readOwnerConversation(
 export function createOwnerHistoryPort(projectId: string | null, threadId: string) {
   return {
     async list(cursor: string, signal: AbortSignal) {
-      const page = await getOwnerBridge().request<unknown>(
+      const page = await getOwnerBridge().request(
         'threads.history.list',
         { projectId, threadId, cursor },
         { signal },
@@ -152,7 +158,7 @@ export function createOwnerHistoryPort(projectId: string | null, threadId: strin
       return page
     },
     async items(turnId: string, cursor: string | null, signal: AbortSignal) {
-      const page = await getOwnerBridge().request<unknown>(
+      const page = await getOwnerBridge().request(
         'threads.history.items',
         { projectId, threadId, turnId, cursor },
         { signal },

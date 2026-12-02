@@ -1,3 +1,4 @@
+import { serverConfig, workspaceFixture } from '../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -7,8 +8,6 @@ import { CodexManager } from './manager.js'
 import { CodexRpcClient, type RpcTransport } from './rpc-client.js'
 import { TurnScheduler } from './turn-scheduler.js'
 import type { JsonRpcMessage } from './stdio-transport.js'
-import type { ServerConfig } from '../config.js'
-import type { WorkspaceService } from '../workspace.js'
 
 class Transport implements RpcTransport {
   sent: JsonRpcMessage[] = []
@@ -18,7 +17,12 @@ class Transport implements RpcTransport {
   private exit?: (code: number | null, signal: NodeJS.Signals | null) => void
   send(message: JsonRpcMessage) {
     this.sent.push(message)
-    if (message.id === undefined || !message.method || this.hold.has(String(message.method))) return
+    if (
+      message.id === undefined ||
+      typeof message.method !== 'string' ||
+      this.hold.has(message.method)
+    )
+      return
     queueMicrotask(() =>
       this.receive({
         id: message.id,
@@ -59,14 +63,16 @@ async function fixture(context: test.TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), 'codex-reliability-'))
   const transports: Transport[] = []
   const manager = new CodexManager(
-    { dataRoot: root } as ServerConfig,
-    {
+    serverConfig({ dataRoot: root }),
+    workspaceFixture({
       getCredential: async () => ({
+        id: 'credential',
+        encryptedApiKey: 'encrypted',
         provider: 'test',
         baseUrl: 'https://example.invalid',
         apiKey: 'fixture',
       }),
-    } as unknown as WorkspaceService,
+    }),
     () => {
       const transport = new Transport()
       transports.push(transport)
@@ -78,10 +84,10 @@ async function fixture(context: test.TestContext) {
     await rm(root, { recursive: true, force: true })
   })
   const client = await manager.start('owner', 'project', 'credential')
-  return { manager, transports, client, transport: transports[0]! }
+  return { manager, transports, client, transport: transports[0] }
 }
 
-test('crash fails active Turns, expires interactions, and resumes old Threads on the new client', async (context) => {
+void test('crash fails active Turns, expires interactions, and resumes old Threads on the new client', async (context) => {
   const { manager, client, transports, transport } = await fixture(context)
   const changes: unknown[] = []
   manager.events.subscribe('owner', 'thread', 0, ({ message }) =>
@@ -100,9 +106,9 @@ test('crash fails active Turns, expires interactions, and resumes old Threads on
   transport.crash()
   await manager.start('owner', 'project', 'credential')
   await manager.ensureThread('owner', 'thread')
-  assert.equal(transports[1]!.count('thread/resume'), 1)
+  assert.equal(transports[1].count('thread/resume'), 1)
   assert.deepEqual(
-    transports[1]!.sent.find((message) => message.method === 'thread/resume')?.params,
+    transports[1].sent.find((message) => message.method === 'thread/resume')?.params,
     { threadId: 'thread', excludeTurns: true },
   )
   assert.equal(manager.getStatus('owner').activeTurns, 0)
@@ -117,7 +123,7 @@ test('crash fails active Turns, expires interactions, and resumes old Threads on
   assert.throws(() => manager.markThreadLoaded('owner', 'stale', client), /changed/)
 })
 
-test('explicit stop cancels active Turns and unload notifications invalidate the cache', async (context) => {
+void test('explicit stop cancels active Turns and unload notifications invalidate the cache', async (context) => {
   const { manager, client, transport } = await fixture(context)
   manager.markThreadLoaded('owner', 'thread', client)
   for (const notification of [
@@ -128,6 +134,7 @@ test('explicit stop cancels active Turns and unload notifications invalidate the
     },
   ]) {
     transport.receive(notification)
+    // oxlint-disable-next-line no-await-in-loop -- Each notification is processed before ensuring the thread again.
     await manager.ensureThread('owner', 'thread')
   }
   assert.equal(transport.count('thread/resume'), 2)
@@ -143,7 +150,7 @@ test('explicit stop cancels active Turns and unload notifications invalidate the
   )
 })
 
-test('failed process cleanup fences replacement starts', async (context) => {
+void test('failed process cleanup fences replacement starts', async (context) => {
   const { manager, transports, transport } = await fixture(context)
   transport.stop = () => {
     transport.stops += 1
@@ -155,7 +162,7 @@ test('failed process cleanup fences replacement starts', async (context) => {
   assert.equal(manager.getStatus('owner').status, 'failed')
 })
 
-test('scheduler abort cancels the RPC, releases its scope, and never runs cancelled queued work', async () => {
+void test('scheduler abort cancels the RPC, releases its scope, and never runs cancelled queued work', async () => {
   const transport = new Transport()
   transport.hold.add('turn/start')
   const client = new CodexRpcClient(transport)
@@ -193,7 +200,7 @@ test('scheduler abort cancels the RPC, releases its scope, and never runs cancel
   await client.stop()
 })
 
-test('scheduler timeout releases an unresponsive request scope', async () => {
+void test('scheduler timeout releases an unresponsive request scope', async () => {
   const transport = new Transport()
   transport.hold.add('turn/start')
   const client = new CodexRpcClient(transport)
@@ -211,7 +218,7 @@ test('scheduler timeout releases an unresponsive request scope', async () => {
   await client.stop()
 })
 
-test('accepted interrupt cleans only its Turn, catches late process notifications, and gates next submission', async (context) => {
+void test('accepted interrupt cleans only its Turn, catches late process notifications, and gates next submission', async (context) => {
   const { manager, transport } = await fixture(context)
   const command = (turnId: string, processId: string) => ({
     method: 'item/started',
@@ -265,7 +272,11 @@ test('accepted interrupt cleans only its Turn, catches late process notification
   await new Promise((resolve) => setImmediate(resolve))
   const terminated = transport.sent
     .filter((message) => message.method === 'thread/backgroundTerminals/terminate')
-    .map((message) => (message.params as { processId: string }).processId)
+    .map((message) =>
+      message.params && typeof message.params === 'object' && 'processId' in message.params
+        ? message.params.processId
+        : undefined,
+    )
   assert.deepEqual(terminated, ['stop-command', 'late-command'])
   transport.hold.delete('turn/interrupt')
   await manager.interruptTurn('owner', 'thread', 'previous')

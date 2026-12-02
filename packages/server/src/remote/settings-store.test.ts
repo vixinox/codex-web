@@ -8,7 +8,7 @@ import { DEFAULT_REMOTE_DEPLOYMENT } from '@codex-web/protocol/deployment'
 
 const settings = { appOrigin: 'https://app.example.test', relayUrl: 'wss://relay.example.test/ws' }
 
-test('accepts only complete HTTPS/WSS deployment settings and normalizes them', () => {
+void test('accepts only complete HTTPS/WSS deployment settings and normalizes them', () => {
   assert.equal(parseRemoteSettings(null), null)
   assert.deepEqual(
     parseRemoteSettings({ ...settings, appOrigin: ' https://app.example.test/ ' }),
@@ -30,7 +30,7 @@ test('accepts only complete HTTPS/WSS deployment settings and normalizes them', 
     assert.throws(() => parseRemoteSettings(invalid))
 })
 
-test('serializes atomic saves, preserves the old file on invalid input and persists disabling', async () => {
+void test('serializes atomic saves, preserves the old file on invalid input and persists disabling', async () => {
   const root = await mkdtemp(join(tmpdir(), 'codex-remote-settings-'))
   try {
     const store = new RemoteSettingsStore(root)

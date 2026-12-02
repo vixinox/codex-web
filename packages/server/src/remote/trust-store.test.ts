@@ -30,7 +30,7 @@ async function writeTrustFile(dataRoot: string, value: unknown) {
   )
 }
 
-test('lists paired devices and revokes one device without disturbing another', async () => {
+void test('lists paired devices and revokes one device without disturbing another', async () => {
   await withDataRoot(async (dataRoot) => {
     const store = new RemoteTrustStore(dataRoot)
     const clientA = await serializeKeyPair(await generateKeyPair())
@@ -59,7 +59,7 @@ test('lists paired devices and revokes one device without disturbing another', a
   })
 })
 
-test('persists a stable v2 signing identity without a rotation operation', async () => {
+void test('persists a stable v2 signing identity without a rotation operation', async () => {
   await withDataRoot(async (dataRoot) => {
     const store = new RemoteTrustStore(dataRoot)
     const first = await store.identity()
@@ -72,17 +72,17 @@ test('persists a stable v2 signing identity without a rotation operation', async
   })
 })
 
-test('concurrent initialization shares one identity and completes its persistence before returning', async () => {
+void test('concurrent initialization shares one identity and completes its persistence before returning', async () => {
   await withDataRoot(async (dataRoot) => {
     const store = new RemoteTrustStore(dataRoot)
     const identities = await Promise.all(Array.from({ length: 8 }, () => store.identity()))
     assert.equal(new Set(identities.map((identity) => identity.nodeId)).size, 1)
     const saved = JSON.parse(await readFile(join(dataRoot, 'remote-trust.json'), 'utf8'))
-    assert.equal(saved.nodeId, identities[0]!.nodeId)
+    assert.equal(saved.nodeId, identities[0].nodeId)
   })
 })
 
-test('valid v2 trust data rejects unknown fields, invalid peer dates and mismatched key pairs', async () => {
+void test('valid v2 trust data rejects unknown fields, invalid peer dates and mismatched key pairs', async () => {
   await withDataRoot(async (dataRoot) => {
     const store = new RemoteTrustStore(dataRoot)
     await store.trustPeer((await validKeyPair()).publicKey)
@@ -97,10 +97,10 @@ test('valid v2 trust data rejects unknown fields, invalid peer dates and mismatc
         state.extra = true
       },
       (state) => {
-        state.peers[0]!.extra = true
+        state.peers[0].extra = true
       },
       (state) => {
-        state.peers[0]!.createdAt = 'invalid'
+        state.peers[0].createdAt = 'invalid'
       },
       (state) => {
         state.keyPair.publicKey = other.publicKey
@@ -116,14 +116,17 @@ test('valid v2 trust data rejects unknown fields, invalid peer dates and mismatc
       const state = JSON.parse(raw)
       mutate(state)
       const changed = JSON.stringify(state)
+      // oxlint-disable-next-line no-await-in-loop -- Each corruption probe writes and verifies the same trust file before the next probe.
       await writeTrustFile(dataRoot, changed)
+      // oxlint-disable-next-line no-await-in-loop -- Each corruption probe writes and verifies the same trust file before the next probe.
       await assert.rejects(new RemoteTrustStore(dataRoot).load())
+      // oxlint-disable-next-line no-await-in-loop -- Each corruption probe writes and verifies the same trust file before the next probe.
       assert.equal(await readFile(join(dataRoot, 'remote-trust.json'), 'utf8'), changed)
     }
   })
 })
 
-test('reports whether trusting a client key created or reused a device', async () => {
+void test('reports whether trusting a client key created or reused a device', async () => {
   await withDataRoot(async (dataRoot) => {
     const store = new RemoteTrustStore(dataRoot)
     const clientKey = (await validKeyPair()).publicKey
@@ -137,7 +140,7 @@ test('reports whether trusting a client key created or reused a device', async (
   })
 })
 
-test('rejects a corrupt trust file instead of repairing it', async () => {
+void test('rejects a corrupt trust file instead of repairing it', async () => {
   const keyPair = await validKeyPair()
   const clientKey = (await validKeyPair()).publicKey
   const base = () => ({
@@ -190,6 +193,7 @@ test('rejects a corrupt trust file instead of repairing it', async () => {
   ]
 
   for (const { name, mutate } of cases) {
+    // oxlint-disable-next-line no-await-in-loop -- Each corruption probe writes and verifies the same trust file before the next probe.
     await withDataRoot(async (dataRoot) => {
       const state = base()
       mutate(state)
@@ -205,7 +209,7 @@ test('rejects a corrupt trust file instead of repairing it', async () => {
   }
 })
 
-test('rejects an old trust file without a v2 identity rather than repairing it', async () => {
+void test('rejects an old trust file without a v2 identity rather than repairing it', async () => {
   await withDataRoot(async (dataRoot) => {
     const keyPair = await validKeyPair()
     const clientKey = (await validKeyPair()).publicKey

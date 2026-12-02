@@ -73,6 +73,7 @@ export function projectConversation(
     )
   const pending = pendingInputs[0]
   const userInput = pending && projectUserInput(pending)
+  // oxlint-disable-next-line oxc/no-map-spread -- Projection caching preserves prior immutable models; copies occur only when the dependency set changes.
   const turns = Object.values(state.turns).map((turn): ChatTurnPresentation => {
     const messages = messagesByTurn.get(turn.id) ?? []
     const activities = activitiesByTurn.get(turn.id) ?? []
@@ -299,9 +300,9 @@ function appendActivity(blocks: ChatBlock[], activity: Activity, state: Conversa
     })
     return
   }
-  const [kind, defaultTitle] = Object.hasOwn(activityDisplay, activity.kind)
-    ? activityDisplay[activity.kind as keyof typeof activityDisplay]
-    : ['system' as const, activity.title ?? `Unsupported activity: ${activity.kind}`]
+  const [kind, defaultTitle] = Object.entries(activityDisplay).find(
+    ([displayKind]) => displayKind === activity.kind,
+  )?.[1] ?? ['system' as const, activity.title ?? `Unsupported activity: ${activity.kind}`]
   const agentCount =
     kind === 'agent'
       ? Object.values(state.agentLinks).filter((link) => link.activityId === activity.id).length

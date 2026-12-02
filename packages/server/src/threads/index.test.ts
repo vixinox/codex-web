@@ -10,7 +10,7 @@ const workspace = {
   listProjectLocations: async () => [{ id: 'project-id', path: 'C:/test/demo' }],
 }
 
-test('combines thread access, collection, and safe summary projection', async () => {
+void test('combines thread access, collection, and safe summary projection', async () => {
   const domain = createThreadDomain({
     workspace,
     codex: {

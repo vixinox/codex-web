@@ -96,7 +96,7 @@ export function WorkSummary({
 function useWorkingClock(working: boolean) {
   const [nowMs, setNowMs] = React.useState(() => Date.now())
   React.useEffect(() => {
-    if (!working) return
+    if (!working) return undefined
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [working])

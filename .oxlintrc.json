@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "extends": ["./.oxlintrc.architecture.json"],
-  "plugins": ["typescript", "oxc", "import", "promise"],
+  "plugins": ["typescript", "oxc", "import", "promise", "vitest"],
   "categories": {
     "correctness": "error",
     "suspicious": "warn",
@@ -19,9 +19,23 @@
   "env": { "browser": true, "es2024": true },
   "overrides": [
     {
-      "files": ["**/*.test.ts", "**/*.test.tsx", "**/__tests__/**"],
+      "files": [
+        "packages/app/src/**/*.test.ts",
+        "packages/app/src/**/*.test.tsx",
+        "packages/app/src/**/*.integration.ts",
+        "packages/app/src/**/*.integration.tsx"
+      ],
       "env": { "vitest": true },
-      "rules": { "no-console": "off" }
+      "rules": {
+        "no-console": "off",
+        "vitest/require-mock-type-parameters": "off",
+        "vitest/require-to-throw-message": "off",
+        "vitest/no-conditional-expect": "off",
+        "vitest/no-focused-tests": "error",
+        "vitest/no-disabled-tests": "error",
+        "vitest/valid-expect": ["error", { "alwaysAwait": false }],
+        "vitest/valid-expect-in-promise": "error"
+      }
     },
     {
       "files": ["scripts/**", "*.config.*"],
@@ -29,13 +43,5 @@
       "rules": { "no-console": "off" }
     }
   ],
-  "ignorePatterns": [
-    ".data/**",
-    "archived/**",
-    "dist/**",
-    "docs/vendor/**",
-    "src/components/ui/**",
-    "*.test.*",
-    "*.integration.ts",
-  ],
+  "ignorePatterns": [".data/**", "archived/**", "dist/**", "docs/vendor/**", "src/components/ui/**"]
 }

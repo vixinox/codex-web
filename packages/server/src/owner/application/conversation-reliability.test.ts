@@ -1,9 +1,14 @@
+import {
+  methodContext,
+  workspaceFixture,
+  codexFixture,
+  eventFixture,
+} from '../../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createConversationCommands } from './conversation-commands.js'
 import { createThreadOperations } from './threads.js'
 import { TurnScheduler } from '../../codex/turn-scheduler.js'
-import type { OwnerMethodContext } from '../session-runtime.js'
 
 function fixture(context: test.TestContext) {
   const scheduler = new TurnScheduler()
@@ -26,9 +31,16 @@ function fixture(context: test.TestContext) {
       return method === 'turn/steer' ? { turnId: params?.expectedTurnId } : { turn: { id: 'turn' } }
     },
   }
-  const codex = {
+  const codex = codexFixture({
     getReady: async () => client,
-    modelCatalog: async () => [{ id: 'model', reasoningEfforts: [{ id: 'medium' }] }],
+    modelCatalog: async () => [
+      {
+        id: 'model',
+        displayName: 'Model',
+        inputModalities: ['text'],
+        reasoningEfforts: [{ id: 'medium' }],
+      },
+    ],
     ensureThread: async (_owner: string, _thread: string, signal?: AbortSignal) => {
       signal?.throwIfAborted()
       loaded = true
@@ -39,9 +51,12 @@ function fixture(context: test.TestContext) {
     enqueueTurn: scheduler.enqueue.bind(scheduler),
     interruptTurn: async () => ({}),
     respondToServerRequest: () => undefined,
-    events: { threadHistory: async () => [] },
-  }
-  const workspace = { getUserRoot: () => 'fixture-root', getProject: async () => null }
+    events: eventFixture({ threadHistory: async () => [] }),
+  })
+  const workspace = workspaceFixture({
+    getUserRoot: () => 'fixture-root',
+    getProject: async () => undefined,
+  })
   const threadDomain = {
     access: async () => ({
       kind: 'owned' as const,
@@ -51,10 +66,10 @@ function fixture(context: test.TestContext) {
       rawThread: {},
       projectId: null,
     }),
-    list: async () => ({ kind: 'ok' as const, threads: [] }),
+    list: async () => ({ kind: 'ok' as const, data: [], nextCursor: null }),
     pathIsWithin: () => true,
   }
-  const threads = createThreadOperations({ workspace, codex, threadDomain } as never)
+  const threads = createThreadOperations({ workspace, codex, threadDomain })
   const commands = createConversationCommands({ workspace, codex, threadDomain, threads })
   return {
     commands,
@@ -75,10 +90,9 @@ const start = {
   reasoningEffort: 'medium',
   skills: [],
 }
-const owner = (signal?: AbortSignal) =>
-  ({ owner: { ownerId: 'owner' }, signal }) as OwnerMethodContext
+const owner = (signal?: AbortSignal) => methodContext({ owner: { ownerId: 'owner' }, signal })
 
-test('Owner abort reaches an in-flight Turn RPC and the next submission can use the same scope', async (context) => {
+void test('Owner abort reaches an in-flight Turn RPC and the next submission can use the same scope', async (context) => {
   const fixtureState = fixture(context)
   fixtureState.setHold()
   const controller = new AbortController()
@@ -97,7 +111,7 @@ test('Owner abort reaches an in-flight Turn RPC and the next submission can use 
   await secondCancelled
 })
 
-test('compact and steer do not mutate when loading fails', async (context) => {
+void test('compact and steer do not mutate when loading fails', async (context) => {
   const state = fixture(context)
   state.codex.ensureThread = async () => {
     throw new Error('resume failed')
@@ -112,6 +126,7 @@ test('compact and steer do not mutate when loading fails', async (context) => {
       skills: [],
     },
   ]) {
+    // oxlint-disable-next-line no-await-in-loop -- Check commands against the same stopped runtime one at a time.
     await assert.rejects(state.commands.conversationCommand(owner(), command), {
       code: 'owner.runtime.unavailable',
     })
@@ -119,7 +134,7 @@ test('compact and steer do not mutate when loading fails', async (context) => {
   assert.deepEqual(state.sent, [])
 })
 
-test('new Thread initial Turn forwards Owner cancellation without replay', async (context) => {
+void test('new Thread initial Turn forwards Owner cancellation without replay', async (context) => {
   const state = fixture(context)
   state.setHold()
   const controller = new AbortController()

@@ -170,7 +170,7 @@ export class CodexRpcClient {
       sequence,
       method,
       id: formatRpcMessageId(requestId),
-      shape: String(shape).slice(0, 120),
+      shape: shape.slice(0, 120),
     })
 
     if (isRequestId(message.id) && ('result' in message || 'error' in message)) {

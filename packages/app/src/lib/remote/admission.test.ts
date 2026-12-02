@@ -10,6 +10,9 @@ describe('authenticateWithPasskey', () => {
     'requires Owner identity after successful Passkey verification: %s',
     async (hasOwnerId) => {
       class Credential {
+        static parseRequestOptionsFromJSON(options: PublicKeyCredentialRequestOptionsJSON) {
+          return { challenge: Uint8Array.from(atob(options.challenge), (c) => c.charCodeAt(0)) }
+        }
         id = 'credential'
         rawId = new ArrayBuffer(1)
         type = 'public-key'
@@ -42,30 +45,18 @@ describe('authenticateWithPasskey', () => {
     },
   )
 
-  it('directs users to configure a Passkey when none is registered', async () => {
-    const request = vi.fn().mockRejectedValue(
-      new OwnerRequestError({
-        code: TelemetryErrorCode.ownerAuthPasskeyRequired,
-        message: 'A Passkey is required.',
-      }),
-    )
+  it('maps the Owner Passkey requirement and retains its cause', async () => {
+    const cause = new OwnerRequestError({
+      code: TelemetryErrorCode.ownerAuthPasskeyRequired,
+      message: 'A Passkey is required.',
+      retryable: false,
+    })
+    const request = vi.fn().mockRejectedValue(cause)
 
-    await expect(authenticateWithPasskey({ request })).rejects.toThrow(
-      'No Passkey is registered. Register one from a signed-in Owner device, then try again.',
-    )
+    await expect(authenticateWithPasskey({ request })).rejects.toMatchObject({
+      code: 'app.owner.auth.passkey-required',
+      cause,
+    })
     expect(request).toHaveBeenCalledWith('owner.passkey.authentication.options')
-  })
-
-  it('directs remote users to configure a remote Passkey when none is registered', async () => {
-    const request = vi.fn().mockRejectedValue(
-      new OwnerRequestError({
-        code: TelemetryErrorCode.ownerAuthPasskeyRequired,
-        message: 'A Passkey is required.',
-      }),
-    )
-
-    await expect(authenticateWithPasskey({ request })).rejects.toThrow(
-      'No Passkey is registered. Register one from a signed-in Owner device, then try again.',
-    )
   })
 })

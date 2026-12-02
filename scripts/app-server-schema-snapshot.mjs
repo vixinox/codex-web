@@ -1,3 +1,7 @@
+/** @typedef {{definitions?:Record<string,Schema>,oneOf?:Schema[],anyOf?:Schema[],properties?:Record<string,Schema>,const?:string,enum?:string[]}} Schema */
+/** @typedef {{ThreadItem:Schema,ThreadRealtimeItem:Schema,ServerRequest:Schema,ServerNotification:Schema}} SchemaSet */
+/** @typedef {{threadItems:string[],threadRealtimeItems:string[],serverRequests:string[],serverNotifications:Record<string,string[]>}} Catalog */
+/** @typedef {Record<string,{added:string[],removed:string[]}>} Differences */
 import { randomUUID } from 'node:crypto'
 import { access, copyFile, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { constants } from 'node:fs'
@@ -13,8 +17,11 @@ const REQUIRED_SCHEMAS = [
   'ServerNotification.json',
 ]
 
+/** @param {SchemaSet} latestSchemas @param {Catalog} catalog */
 export function compareReviewedCoverage(latestSchemas, catalog) {
+  /** @type {Record<string,string[]>} */
   const latest = extractCoverageMembers(latestSchemas)
+  /** @type {Record<string,string[]>} */
   const reviewed = {
     ThreadItem: catalog.threadItems,
     ThreadRealtimeItem: catalog.threadRealtimeItems,
@@ -40,6 +47,7 @@ export function compareReviewedCoverage(latestSchemas, catalog) {
   )
 }
 
+/** @param {string} directory @param {string} version */
 export async function validateGeneratedSchemas(directory, version) {
   const files = await listFiles(directory)
   await Promise.all(
@@ -57,6 +65,7 @@ export async function validateGeneratedSchemas(directory, version) {
   return files
 }
 
+/** @param {string} directory @returns {Promise<SchemaSet>} */
 export async function readSchemaSet(directory) {
   const v2 = await readJson(join(directory, 'codex_app_server_protocol.v2.schemas.json'))
   const schemas = {
@@ -72,6 +81,7 @@ export async function readSchemaSet(directory) {
   return schemas
 }
 
+/** @param {Differences} differences @param {(message:string)=>void} log */
 export function reportDifferences(differences, log) {
   const changes = Object.entries(differences).filter(
     ([, difference]) => difference.added.length || difference.removed.length,
@@ -87,6 +97,7 @@ export function reportDifferences(differences, log) {
   }
 }
 
+/** @param {{snapshotPath:string,stagingPath:string,generatedFiles:string[]}} options */
 export async function publishSnapshot({ snapshotPath, stagingPath, generatedFiles }) {
   if (await fileExists(snapshotPath)) {
     const existing = await listFiles(snapshotPath, SNAPSHOT_METADATA)
@@ -116,6 +127,7 @@ export async function publishSnapshot({ snapshotPath, stagingPath, generatedFile
   return true
 }
 
+/** @param {string} schemaRoot @param {string} version */
 export async function writeCurrentPointer(schemaRoot, version) {
   const pointer = join(schemaRoot, CURRENT_POINTER)
   const temporary = `${pointer}.${randomUUID()}.tmp`
@@ -128,6 +140,7 @@ export async function writeCurrentPointer(schemaRoot, version) {
   }
 }
 
+/** @param {SchemaSet} schemas */
 function extractCoverageMembers(schemas) {
   return {
     ThreadItem: unionNames(schemas.ThreadItem, 'type'),
@@ -137,13 +150,15 @@ function extractCoverageMembers(schemas) {
   }
 }
 
+/** @param {Schema} schema @param {string} discriminator */
 function unionNames(schema, discriminator) {
   return (schema?.oneOf ?? [])
     .map((branch) => branch.properties?.[discriminator]?.enum)
     .filter((value) => Array.isArray(value) && value.length === 1 && typeof value[0] === 'string')
-    .map((value) => value[0])
+    .flatMap((value) => (value ? [value[0]] : []))
 }
 
+/** @param {Schema} schema @param {string} discriminator @param {string} name */
 function requireUnion(schema, discriminator, name) {
   if (!Array.isArray(schema?.oneOf) || schema.oneOf.length === 0)
     throw new Error(`Generated schema is missing the ${name} union`)
@@ -154,7 +169,9 @@ function requireUnion(schema, discriminator, name) {
   }
 }
 
+/** @param {string} directory @param {string} [ignoredName] */
 async function listFiles(directory, ignoredName) {
+  /** @param {string} current @returns {Promise<string[]>} */
   async function visit(current, relative = '') {
     const entries = await readdir(current, { withFileTypes: true })
     const children = entries
@@ -174,10 +191,12 @@ async function listFiles(directory, ignoredName) {
   return visit(directory)
 }
 
+/** @param {string} filePath */
 async function readJson(filePath) {
   return JSON.parse(await readFile(filePath, 'utf8'))
 }
 
+/** @param {string} filePath */
 async function fileExists(filePath) {
   try {
     await access(filePath, constants.F_OK)

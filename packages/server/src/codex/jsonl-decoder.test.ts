@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { JsonlDecoder, oversizedResponseId, PROVIDER_LINE_BYTES } from './jsonl-decoder.js'
 
-test('byte limits preserve UTF-8 split across chunks and reject only above the limit', () => {
+void test('byte limits preserve UTF-8 split across chunks and reject only above the limit', () => {
   const lines: string[] = []
   const decoder = new JsonlDecoder(
     (line) => lines.push(line),
@@ -18,7 +18,7 @@ test('byte limits preserve UTF-8 split across chunks and reject only above the l
   assert.deepEqual(lines, ['你', '1234'])
 })
 
-test('an oversized response is discarded through newline while subsequent lines survive', () => {
+void test('an oversized response is discarded through newline while subsequent lines survive', () => {
   const ids: unknown[] = []
   const lines: string[] = []
   const decoder = new JsonlDecoder(
@@ -35,7 +35,7 @@ test('an oversized response is discarded through newline while subsequent lines 
   assert.deepEqual(lines, ['{"ok":true}'])
 })
 
-test('unidentifiable or notification headers cannot be isolated as responses', () => {
+void test('unidentifiable or notification headers cannot be isolated as responses', () => {
   for (const head of [
     '{"method":"item/started","params":',
     '{"result":{},"id":1}',
@@ -54,7 +54,7 @@ test('unidentifiable or notification headers cannot be isolated as responses', (
   assert.deepEqual(lines, [])
 })
 
-test('production 128 MiB boundary handles an exact-size line and rejects the next byte', () => {
+void test('production 128 MiB boundary handles an exact-size line and rejects the next byte', () => {
   let received = 0
   let oversized = 0
   const decoder = new JsonlDecoder(

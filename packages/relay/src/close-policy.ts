@@ -38,4 +38,6 @@ export function mapRelayConnectionClose(code: RelayConnectionCloseCode): RelaySo
     case TelemetryErrorCode.relayConnectionClosedByOwner:
       return { code: 4002, reason: 'closed_by_owner' }
   }
+
+  throw new Error('Unreachable discriminant')
 }

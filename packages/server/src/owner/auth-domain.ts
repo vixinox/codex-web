@@ -143,9 +143,11 @@ export function createOwnerAuthDomain(
 
   async function register(
     challengeId: string,
-    response: RegistrationResponseJSON,
+    rawResponse: unknown,
     binding: Pick<Challenge, 'origin' | 'rpId' | 'connectionId' | 'clientPublicKey'>,
   ) {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SimpleWebAuthn owns runtime validation; malformed input is passed to its verifier and rejected before persistence.
+    const response = rawResponse as RegistrationResponseJSON
     const challenge = consumeChallenge(challengeId, 'register', binding)
     challenges.delete(challengeId)
     try {
@@ -187,10 +189,12 @@ export function createOwnerAuthDomain(
 
   async function authenticate(
     challengeId: string,
-    response: AuthenticationResponseJSON,
+    rawResponse: unknown,
     binding: Pick<Challenge, 'origin' | 'rpId' | 'connectionId' | 'clientPublicKey'>,
     deviceId: string,
   ) {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SimpleWebAuthn validates this untrusted assertion; all lookups and verification failures are caught below.
+    const response = rawResponse as AuthenticationResponseJSON
     const challenge = consumeChallenge(challengeId, 'authenticate', binding)
     try {
       const [credential] = await db

@@ -1,12 +1,16 @@
+import { toSourceId, toSourceEventId } from '@codex-web/conversation'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { ConversationId, EventIdentity } from '@codex-web/conversation'
+import { toConversationId } from '@codex-web/conversation'
 
 import { createDomainEvent } from './domain-events.js'
 import { EventHub } from './event-hub.js'
 
-function publishFixture(hub: EventHub, userId: string, value: unknown) {
-  const message = value as { method: string; params: { threadId?: string } }
+function publishFixture(
+  hub: EventHub,
+  userId: string,
+  message: { method: string; params: { threadId?: string } },
+) {
   return hub.publishDomain(
     userId,
     createDomainEvent(
@@ -27,12 +31,12 @@ function storedEvent(id: number, method: string, threadId: string) {
   }
 }
 
-test('assigns one global sequence and stores a domain envelope before notifying listeners', () => {
+void test('assigns one global sequence and stores a domain envelope before notifying listeners', async () => {
   const hub = new EventHub()
   const received: Array<{ id: number; message: Record<string, unknown> }> = []
   hub.subscribe('user-a', undefined, 0, (event) => received.push(event))
-  publishFixture(hub, 'user-a', { method: 'thread/closed', params: { threadId: 'thread-a' } })
-  publishFixture(hub, 'user-a', { method: 'thread/closed', params: { threadId: 'thread-b' } })
+  await publishFixture(hub, 'user-a', { method: 'thread/closed', params: { threadId: 'thread-a' } })
+  await publishFixture(hub, 'user-a', { method: 'thread/closed', params: { threadId: 'thread-b' } })
 
   assert.deepEqual(
     received.map(({ id, message }) => ({
@@ -48,14 +52,17 @@ test('assigns one global sequence and stores a domain envelope before notifying 
   )
 })
 
-test('isolates users, filters threads, and replays after Last-Event-ID', () => {
+void test('isolates users, filters threads, and replays after Last-Event-ID', async () => {
   const hub = new EventHub()
-  publishFixture(hub, 'user-a', { method: 'turn/started', params: { threadId: 'thread-a' } })
-  publishFixture(hub, 'user-b', { method: 'turn/started', params: { threadId: 'thread-a' } })
-  publishFixture(hub, 'user-a', { method: 'turn/started', params: { threadId: 'thread-b' } })
+  await publishFixture(hub, 'user-a', { method: 'turn/started', params: { threadId: 'thread-a' } })
+  await publishFixture(hub, 'user-b', { method: 'turn/started', params: { threadId: 'thread-a' } })
+  await publishFixture(hub, 'user-a', { method: 'turn/started', params: { threadId: 'thread-b' } })
   const received: number[] = []
   const unsubscribe = hub.subscribe('user-a', 'thread-a', 0, (event) => received.push(event.id))
-  publishFixture(hub, 'user-a', { method: 'turn/completed', params: { threadId: 'thread-a' } })
+  await publishFixture(hub, 'user-a', {
+    method: 'turn/completed',
+    params: { threadId: 'thread-a' },
+  })
   unsubscribe()
   assert.equal(received.length, 2)
   const replayed: number[] = []
@@ -63,7 +70,7 @@ test('isolates users, filters threads, and replays after Last-Event-ID', () => {
   assert.deepEqual(replayed, [received[1]])
 })
 
-test('does not deliver a replayed event twice when subscription is reentrant', () => {
+void test('does not deliver a replayed event twice when subscription is reentrant', async () => {
   const hub = new EventHub()
   const received: number[] = []
   let subscribed = false
@@ -74,53 +81,68 @@ test('does not deliver a replayed event twice when subscription is reentrant', (
     assert.equal(event.id, 1)
   })
 
-  publishFixture(hub, 'user-a', { method: 'turn/started', params: { threadId: 'thread-a' } })
-  publishFixture(hub, 'user-a', { method: 'turn/completed', params: { threadId: 'thread-a' } })
+  await publishFixture(hub, 'user-a', { method: 'turn/started', params: { threadId: 'thread-a' } })
+  await publishFixture(hub, 'user-a', {
+    method: 'turn/completed',
+    params: { threadId: 'thread-a' },
+  })
 
   assert.deepEqual(received, [1, 2])
 })
 
-test('keeps live events after the remaining replay when a replay listener publishes', () => {
+void test('keeps live events after the remaining replay when a replay listener publishes', async () => {
   const hub = new EventHub()
-  publishFixture(hub, 'user-a', { method: 'turn/started', params: { threadId: 'thread-a' } })
-  publishFixture(hub, 'user-a', { method: 'item/started', params: { threadId: 'thread-a' } })
+  await publishFixture(hub, 'user-a', { method: 'turn/started', params: { threadId: 'thread-a' } })
+  await publishFixture(hub, 'user-a', { method: 'item/started', params: { threadId: 'thread-a' } })
   const received: number[] = []
   hub.subscribe('user-a', 'thread-a', 0, (event) => {
     received.push(event.id)
     if (event.id === 1)
-      publishFixture(hub, 'user-a', { method: 'turn/completed', params: { threadId: 'thread-a' } })
+      void publishFixture(hub, 'user-a', {
+        method: 'turn/completed',
+        params: { threadId: 'thread-a' },
+      })
   })
 
   assert.deepEqual(received, [1, 2, 3])
 })
 
-test('reports the latest retained event id per user without advancing on other users events', () => {
+void test('reports the latest retained event id per user without advancing on other users events', async () => {
   const hub = new EventHub()
   assert.equal(hub.latestEventId('user-a'), 0)
-  publishFixture(hub, 'user-a', { method: 'turn/started', params: { threadId: 'thread-a' } })
+  await publishFixture(hub, 'user-a', { method: 'turn/started', params: { threadId: 'thread-a' } })
   assert.equal(hub.latestEventId('user-a'), 1)
-  publishFixture(hub, 'user-b', { method: 'turn/started', params: { threadId: 'thread-b' } })
+  await publishFixture(hub, 'user-b', { method: 'turn/started', params: { threadId: 'thread-b' } })
   assert.equal(hub.latestEventId('user-a'), 1)
   assert.equal(hub.latestEventId('user-a', 'thread-a'), 1)
-  publishFixture(hub, 'user-a', { method: 'turn/completed', params: { threadId: 'thread-a' } })
+  await publishFixture(hub, 'user-a', {
+    method: 'turn/completed',
+    params: { threadId: 'thread-a' },
+  })
   assert.equal(hub.latestEventId('user-a'), 3)
   assert.equal(hub.latestEventId('user-a', 'thread-b'), 0)
 })
 
-test('exports and restores a bounded event snapshot without reusing ids', () => {
+void test('exports and restores a bounded event snapshot without reusing ids', async () => {
   const first = new EventHub()
-  publishFixture(first, 'user-a', { method: 'turn/started', params: { threadId: 'thread-a' } })
+  await publishFixture(first, 'user-a', {
+    method: 'turn/started',
+    params: { threadId: 'thread-a' },
+  })
   const snapshot = first.snapshot()
   const restored = new EventHub()
   restored.restore(snapshot)
   const ids: number[] = []
   restored.subscribe('user-a', undefined, 0, (event) => ids.push(event.id))
-  publishFixture(restored, 'user-a', { method: 'turn/completed', params: { threadId: 'thread-a' } })
+  await publishFixture(restored, 'user-a', {
+    method: 'turn/completed',
+    params: { threadId: 'thread-a' },
+  })
   assert.deepEqual(ids, [1, 2])
 })
 
-test('resets affected streams on write failure without poisoning other streams or later writes', async () => {
-  const conversationId = 'thread-a' as ConversationId
+void test('resets affected streams on write failure without poisoning other streams or later writes', async () => {
+  const conversationId = toConversationId('thread-a')
   const saved: number[] = []
   let fail = true
   const hub = new EventHub({
@@ -162,20 +184,20 @@ test('resets affected streams on write failure without poisoning other streams o
       conversationId: target,
       status: 'active',
       identity: {
-        sourceId: 'test-adapter' as EventIdentity['sourceId'],
-        sourceEventId: sourceEventId as EventIdentity['sourceEventId'],
+        sourceId: toSourceId('test-adapter'),
+        sourceEventId: toSourceEventId(sourceEventId),
         receivedAt: '2026-01-01T00:00:00.000Z',
       },
     })
   await publish('first')
-  assert.deepEqual(delivered, [])
+  assert.equal(delivered.length, 0)
   assert.deepEqual(resets, ['thread', 'workspace'])
   await assert.rejects(hub.flush(), /database unavailable/)
   await publish('second')
-  await publish('other', 'thread-b' as ConversationId)
+  await publish('other', toConversationId('thread-b'))
   await hub.flush()
   assert.deepEqual(saved, [2, 3])
-  assert.deepEqual(delivered, [])
+  assert.equal(delivered.length, 0)
   assert.deepEqual(otherDelivered, [3])
   assert.equal(await hub.isCursorExpired('user-a', conversationId, 0), true)
   assert.equal(await hub.isCursorExpired('user-a', 'thread-b', 0), false)
@@ -195,8 +217,8 @@ test('resets affected streams on write failure without poisoning other streams o
   for (const stop of [stopThread, stopWorkspace, stopOther, stopRecovered]) stop()
 })
 
-test('rejects a snapshot cut after a failed tail write without a later append', async () => {
-  const conversationId = 'thread-a' as ConversationId
+void test('rejects a snapshot cut after a failed tail write without a later append', async () => {
+  const conversationId = toConversationId('thread-a')
   const hub = new EventHub({
     append: async (_userId, event) => {
       if (event.id === 2) throw new Error('database unavailable')
@@ -208,8 +230,8 @@ test('rejects a snapshot cut after a failed tail write without a later append', 
       conversationId,
       status: 'active',
       identity: {
-        sourceId: 'test-adapter' as EventIdentity['sourceId'],
-        sourceEventId: sourceEventId as EventIdentity['sourceEventId'],
+        sourceId: toSourceId('test-adapter'),
+        sourceEventId: toSourceEventId(sourceEventId),
         receivedAt: '2026-01-01T00:00:00.000Z',
       },
     })
@@ -230,7 +252,7 @@ test('rejects a snapshot cut after a failed tail write without a later append', 
     await assert.rejects(hub.captureThreadSnapshot('user-a', conversationId))
     await failedWrite
     assert.equal(hub.latestEventId('user-a', conversationId), sequence)
-    assert.deepEqual(delivered, [])
+    assert.equal(delivered.length, 0)
     assert.equal(resets, 1)
     await assert.rejects(hub.flush(), /database unavailable/)
     await assert.rejects(hub.captureThreadSnapshot('user-a', conversationId))
@@ -239,10 +261,12 @@ test('rejects a snapshot cut after a failed tail write without a later append', 
   }
 })
 
-test('delivers non-thread events live without writing them to the store', async () => {
+void test('delivers non-thread events live without writing them to the store', async () => {
   const saved: number[] = []
   const hub = new EventHub({
-    append: async (_userId, event) => saved.push(event.id),
+    append: async (_userId, event) => {
+      saved.push(event.id)
+    },
   })
   const delivered: number[] = []
   hub.subscribe('user-a', undefined, 0, (event) => delivered.push(event.id))
@@ -251,7 +275,7 @@ test('delivers non-thread events live without writing them to the store', async 
   assert.deepEqual(saved, [])
 })
 
-test('merges persisted and in-memory history for one thread without leaking others', async () => {
+void test('merges persisted and in-memory history for one thread without leaking others', async () => {
   const hub = new EventHub({
     append: async () => {},
     loadThread: async (_userId, threadId) => {
@@ -264,7 +288,7 @@ test('merges persisted and in-memory history for one thread without leaking othe
     },
   })
   hub.restore({ nextId: 6, events: {} })
-  publishFixture(hub, 'user-a', { method: 'item/started', params: { threadId: 'thread-a' } })
+  await publishFixture(hub, 'user-a', { method: 'item/started', params: { threadId: 'thread-a' } })
   const history = await hub.threadHistory('user-a', 'thread-a')
   assert.deepEqual(
     history.map((event) => event.id),
@@ -272,7 +296,7 @@ test('merges persisted and in-memory history for one thread without leaking othe
   )
 })
 
-test('dedupes restored in-memory events that also exist in the store', async () => {
+void test('dedupes restored in-memory events that also exist in the store', async () => {
   const hub = new EventHub({
     append: async () => {},
     loadThread: async () => [storedEvent(2, 'turn/started', 'thread-a')],
@@ -293,7 +317,7 @@ test('dedupes restored in-memory events that also exist in the store', async () 
   )
 })
 
-test('rejects oversized changes explicitly and marks the stream incomplete', async () => {
+void test('rejects oversized changes explicitly and marks the stream incomplete', async () => {
   const hub = new EventHub()
   let gaps = 0
   const delivered: unknown[] = []
@@ -307,18 +331,18 @@ test('rejects oversized changes explicitly and marks the stream incomplete', asy
   await assert.rejects(
     hub.publishConversationChange('owner', 'thread-a', {
       type: 'conversation.updated',
-      conversationId: 'thread-a' as ConversationId,
+      conversationId: toConversationId('thread-a'),
       title: 'x'.repeat(128_001),
       identity: {
-        sourceId: 'fixture' as EventIdentity['sourceId'],
-        sourceEventId: 'large' as EventIdentity['sourceEventId'],
+        sourceId: toSourceId('fixture'),
+        sourceEventId: toSourceEventId('large'),
         receivedAt: '2026-01-01T00:00:00.000Z',
       },
     }),
     /oversized/u,
   )
   assert.equal(gaps, 1)
-  assert.deepEqual(delivered, [])
+  assert.equal(delivered.length, 0)
   await assert.rejects(hub.captureThreadSnapshot('owner', 'thread-a'), /incomplete/u)
   await assert.rejects(hub.flush(), /oversized/u)
 })

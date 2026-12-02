@@ -39,11 +39,14 @@ export function prepareOwnerDatabase(config: ServerConfig) {
   )
   const serverRoot = path.dirname(drizzleConfig)
   const packageJsonPath = path.join(serverRoot, 'node_modules', 'drizzle-kit', 'package.json')
-  const packageInfo = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as {
-    bin?: Record<string, string> | string
-  }
+  const packageInfo: unknown = JSON.parse(readFileSync(packageJsonPath, 'utf8'))
+  const binValue = isRecord(packageInfo) ? packageInfo.bin : undefined
   const bin =
-    typeof packageInfo.bin === 'string' ? packageInfo.bin : packageInfo.bin?.['drizzle-kit']
+    typeof binValue === 'string'
+      ? binValue
+      : isRecord(binValue) && typeof binValue['drizzle-kit'] === 'string'
+        ? binValue['drizzle-kit']
+        : undefined
   if (!bin) throw new Error('Could not locate drizzle-kit executable.')
   const executable = path.resolve(path.dirname(packageJsonPath), bin)
   const result = spawnSync(process.execPath, [executable, 'push', '--config', drizzleConfig], {
@@ -57,11 +60,10 @@ export function prepareOwnerDatabase(config: ServerConfig) {
 
 function assertCurrentSchema(driver: DatabaseDriver.Database) {
   const tables = new Set(
-    (
-      driver.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
-        name: string
-      }>
-    ).map(({ name }) => name),
+    driver
+      .prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map(({ name }) => name),
   )
   const missingTables = [
     'owner',
@@ -85,21 +87,20 @@ function assertCurrentSchema(driver: DatabaseDriver.Database) {
   const legacyTablesPresent = tables.has('local_enrollment_ticket')
   const ownerColumns = tables.has('owner')
     ? new Set(
-        (driver.prepare("PRAGMA table_info('owner')").all() as Array<{ name: string }>).map(
-          ({ name }) => name,
-        ),
+        driver
+          .prepare<[], { name: string }>("PRAGMA table_info('owner')")
+          .all()
+          .map(({ name }) => name),
       )
     : new Set<string>()
   const hasLegacyOwnerColumns =
     ownerColumns.has('local_passkey_configured_at') ||
     ownerColumns.has('remote_passkey_configured_at')
   const sessionDeviceId = tables.has('owner_session')
-    ? (
-        driver.prepare("PRAGMA table_info('owner_session')").all() as Array<{
-          name: string
-          notnull: number
-        }>
-      ).find(({ name }) => name === 'device_id')
+    ? driver
+        .prepare<[], { name: string; notnull: number }>("PRAGMA table_info('owner_session')")
+        .all()
+        .find(({ name }) => name === 'device_id')
     : undefined
   const nullableSessionDeviceId = sessionDeviceId !== undefined && sessionDeviceId.notnull !== 1
   if (
@@ -117,3 +118,7 @@ function assertCurrentSchema(driver: DatabaseDriver.Database) {
 }
 
 export type Database = ReturnType<typeof createDatabase>['db']
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}

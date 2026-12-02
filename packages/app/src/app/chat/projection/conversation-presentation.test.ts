@@ -1,17 +1,17 @@
+import { toInteractionId } from '@codex-web/conversation'
+import { createConversationSnapshot, type ConversationSnapshot } from '@codex-web/conversation'
 import {
-  createConversationSnapshot,
-  type ActivityId,
-  type ConversationId,
-  type ConversationSnapshot,
-  type MessageId,
-  type MessagePartId,
-  type TurnId,
+  toConversationId,
+  toTurnId,
+  toMessageId,
+  toMessagePartId,
+  toActivityId,
 } from '@codex-web/conversation'
 import { describe, expect, it } from 'vitest'
 import { createConversationProjector, projectConversation } from './conversation-presentation'
 
-const conversationId = 'thread-1' as ConversationId
-const turnId = 'turn-1' as TurnId
+const conversationId = toConversationId('thread-1')
+const turnId = toTurnId('turn-1')
 const diff = '--- a/src/report.ts\n+++ b/src/summary.ts\n@@ -1 +1 @@\n-old\n+new'
 
 function fixture(): ConversationSnapshot {
@@ -52,7 +52,7 @@ describe('Conversation presentation', () => {
 
   it('preserves interleaved messages, final answer, command, file and plan details', () => {
     const state = fixture()
-    const turn = state.turns[turnId]!
+    const turn = state.turns[turnId]
     turn.diff = diff
     turn.durationMs = 1150
     turn.plan = {
@@ -60,19 +60,19 @@ describe('Conversation presentation', () => {
       explanation: 'One file needs an update.',
     }
     for (const [index, id] of ['user', 'intro', 'progress', 'answer', 'follow-up'].entries()) {
-      const messageId = id as MessageId
+      const messageId = toMessageId(id)
       state.messages[id] = {
         id: messageId,
         turnId,
         role: index === 0 ? 'user' : 'assistant',
         status: 'completed',
         ...(id === 'answer' ? { phase: 'final_answer' } : {}),
-        parts: [{ id: `${id}:text` as MessagePartId, type: 'text', text: id }],
+        parts: [{ id: toMessagePartId(`${id}:text`), type: 'text', text: id }],
       }
       turn.messageIds.push(messageId)
     }
     for (const id of ['check', 'edit', 'verify', 'plan']) {
-      const activityId = id as ActivityId
+      const activityId = toActivityId(id)
       state.activities[id] = {
         id: activityId,
         turnId,
@@ -108,10 +108,10 @@ describe('Conversation presentation', () => {
       'follow-up',
     ].map((id) =>
       state.messages[id]
-        ? { type: 'message', id: id as MessageId }
-        : { type: 'activity', id: id as ActivityId },
+        ? { type: 'message', id: toMessageId(id) }
+        : { type: 'activity', id: toActivityId(id) },
     )
-    const projected = projectConversation(state, null).turns[0]!
+    const projected = projectConversation(state, null).turns[0]
     expect(projected.blocks.map(({ id }) => id)).toEqual([
       'user',
       'intro',
@@ -159,11 +159,11 @@ describe('Conversation presentation', () => {
     'preserves %s compaction lifecycle',
     (status) => {
       const state = fixture()
-      const id = 'compact-1' as ActivityId
-      state.turns[turnId]!.status = status
-      state.turns[turnId]!.activityIds = [id]
+      const id = toActivityId('compact-1')
+      state.turns[turnId].status = status
+      state.turns[turnId].activityIds = [id]
       state.activities[id] = { id, turnId, kind: 'contextCompaction', status }
-      const projected = projectConversation(state, null).turns[0]!
+      const projected = projectConversation(state, null).turns[0]
       expect(projected.status).toBe(status === 'cancelled' ? 'interrupted' : status)
       expect(projected.blocks).toMatchObject([
         {
@@ -172,13 +172,13 @@ describe('Conversation presentation', () => {
           status: status === 'inProgress' ? 'running' : status,
         },
       ])
-      expect(state.turns[turnId]!.activityIds).toEqual([id])
+      expect(state.turns[turnId].activityIds).toEqual([id])
     },
   )
 
   it('projects pending questions and terminal summaries with original answers', () => {
     const state = fixture()
-    const id = 'questionnaire' as import('@codex-web/conversation').InteractionId
+    const id = toInteractionId('questionnaire')
     state.interactions[id] = {
       id,
       turnId,
@@ -203,7 +203,7 @@ describe('Conversation presentation', () => {
       ],
     })
     state.interactions[id] = {
-      ...state.interactions[id]!,
+      ...state.interactions[id],
       status: 'resolved',
       outcome: { kind: 'answers', answers: { choice: ['Focused'], secret: ['must-not-display'] } },
     }
@@ -219,8 +219,8 @@ describe('Conversation presentation', () => {
 
   it('preserves interrupted output, timestamps and a fallback aggregated file diff', () => {
     const state = fixture()
-    const id = 'reply' as MessageId
-    const turn = state.turns[turnId]!
+    const id = toMessageId('reply')
+    const turn = state.turns[turnId]
     Object.assign(turn, {
       status: 'cancelled',
       startedAt: '2026-01-01T00:00:00Z',
@@ -234,9 +234,9 @@ describe('Conversation presentation', () => {
       turnId,
       role: 'assistant',
       status: 'interrupted',
-      parts: [{ id: 'reply:text' as MessagePartId, type: 'text', text: 'Partial output' }],
+      parts: [{ id: toMessagePartId('reply:text'), type: 'text', text: 'Partial output' }],
     }
-    const projected = projectConversation(state, null).turns[0]!
+    const projected = projectConversation(state, null).turns[0]
     expect(projected).toMatchObject({
       status: 'interrupted',
       startedAt: 1767225600000,
@@ -261,7 +261,7 @@ it('preserves every MCP invocation with a server/tool label and expandable detai
   const state = fixture()
   for (const id of ['first', 'second']) {
     state.activities[id] = {
-      id: id as ActivityId,
+      id: toActivityId(id),
       turnId,
       kind: 'mcpToolCall',
       status: id === 'first' ? 'completed' : 'failed',
@@ -274,14 +274,18 @@ it('preserves every MCP invocation with a server/tool label and expandable detai
           : { result: { content: [{ type: 'text', text: 'Found' }] } }),
       },
     }
-    state.turns[turnId]!.activityIds.push(id as ActivityId)
+    state.turns[turnId].activityIds.push(toActivityId(id))
   }
-  const activities = projectConversation(state, null).turns[0]!.blocks.flatMap((block) =>
+  const activities = projectConversation(state, null).turns[0].blocks.flatMap((block) =>
     block.type === 'activity' ? block.activities : [],
   )
-  expect(activities.map(({ id, title, status }) => ({ id, title, status }))).toEqual([
-    { id: 'first', title: 'docs / lookup', status: 'completed' },
-    { id: 'second', title: 'docs / lookup', status: 'failed' },
+  expect(activities.map(({ id, status }) => ({ id, status }))).toEqual([
+    { id: 'first', status: 'completed' },
+    { id: 'second', status: 'failed' },
+  ])
+  expect(activities.map((activity) => activity.mcp)).toMatchObject([
+    { server: 'docs', tool: 'lookup', arguments: { query: 'first' } },
+    { server: 'docs', tool: 'lookup', arguments: { query: 'second' } },
   ])
   expect(activities[1]?.mcp?.error?.message).toBe('No result')
 })
@@ -290,13 +294,13 @@ it.each(['completed', 'failed', 'cancelled'] as const)(
   'keeps an answer without final phase visible after %s',
   (status) => {
     const state = fixture()
-    state.turns[turnId]!.status = status
+    state.turns[turnId].status = status
     state.messages.answer = {
-      id: 'answer' as MessageId,
+      id: toMessageId('answer'),
       turnId,
       role: 'assistant',
       status: 'completed',
-      parts: [{ id: 'text' as MessagePartId, type: 'text', text: 'Available output' }],
+      parts: [{ id: toMessagePartId('text'), type: 'text', text: 'Available output' }],
     }
     expect(projectConversation(state, null).turns[0]?.blocks).toMatchObject([
       { type: 'assistant', final: true, text: 'Available output' },

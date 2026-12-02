@@ -97,7 +97,7 @@ export function oversizedResponseId(head: string): number | string | undefined {
   )
   if (!match) return undefined
   try {
-    const id: unknown = JSON.parse(match[1]!)
+    const id: unknown = JSON.parse(match[1])
     return typeof id === 'string' || (typeof id === 'number' && Number.isSafeInteger(id))
       ? id
       : undefined

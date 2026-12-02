@@ -7,7 +7,6 @@ import { buildEnrollmentUrl } from '@codex-web/protocol/relay/crypto'
 import { OwnerConnector } from '../src/remote/connector.js'
 import { RemoteTrustStore } from '../src/remote/trust-store.js'
 import { createDeviceManagement } from '../src/owner/device-management.js'
-import type { ServerConfig } from '../src/config.js'
 import type { OwnerAdmission, OwnerMethodDefinition } from '../src/owner/session-runtime.js'
 
 const relayUrl = process.env.SMOKE_RELAY_URL ?? 'ws://127.0.0.1:8787/ws'
@@ -23,7 +22,14 @@ async function createFixture(name: string) {
   const ownerId = `smoke-owner-${name}`
   const trust = new RemoteTrustStore(join(temporaryRoot, name))
   const connector = new OwnerConnector(
-    { dataRoot: join(temporaryRoot, name), remoteRelayUrl: relayUrl } as ServerConfig,
+    {
+      host: '127.0.0.1',
+      port: 3000,
+      trustedOrigins: [],
+      credentialEncryptionKey: 'synthetic',
+      dataRoot: join(temporaryRoot, name),
+      remoteRelayUrl: relayUrl,
+    },
     trust,
   )
   const devices = new Set<string>()
@@ -52,13 +58,13 @@ async function createFixture(name: string) {
       sessions.clear()
     },
   }
-  const management = createDeviceManagement(connector, auth as never, ownerId, appOrigin)
+  const management = createDeviceManagement(connector, auth, ownerId, appOrigin)
   const registry = new Map<string, OwnerMethodDefinition>([
     [
       'owner.enrollment.redeem',
       {
         access: 'public',
-        handle: (params, ctx) => management.redeem(ctx, params as Record<string, unknown>),
+        handle: (params, ctx) => management.redeem(ctx, isRecord(params) ? params : {}),
       },
     ],
     [
@@ -94,7 +100,10 @@ async function createFixture(name: string) {
       'remote.devices.revoke',
       {
         access: 'authenticated',
-        handle: (params) => management.revokeDevice((params as { deviceId: string }).deviceId),
+        handle: (params) =>
+          management.revokeDevice(
+            isRecord(params) && typeof params.deviceId === 'string' ? params.deviceId : '',
+          ),
       },
     ],
     [
@@ -212,4 +221,8 @@ try {
 } catch (error) {
   await cleanup()
   throw error
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

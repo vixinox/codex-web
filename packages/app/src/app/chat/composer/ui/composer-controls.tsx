@@ -88,7 +88,7 @@ export function ComposerControls({
   }))
   React.useEffect(() => {
     const element = controlsRef.current
-    if (!element) return
+    if (!element) return undefined
     const update = () => setCompact(element.clientWidth < 420)
     update()
     const observer = new ResizeObserver(update)

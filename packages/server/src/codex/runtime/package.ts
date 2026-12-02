@@ -50,15 +50,19 @@ export class RuntimePackage {
       if (!isPathWithin(outputPath, destination))
         throw new Error('Codex runtime archive contains an unsafe entry')
       if (type === '5') {
+        // oxlint-disable-next-line no-await-in-loop -- Archive entries and required files are processed in order with early rejection.
         await mkdir(outputPath, { recursive: true })
       } else if (type === '0' || type === '\0') {
         if (extracted.has(entryName))
           throw new Error('Codex runtime archive contains a duplicate entry')
+        // oxlint-disable-next-line no-await-in-loop -- Archive entries and required files are processed in order with early rejection.
         await mkdir(dirname(outputPath), { recursive: true })
+        // oxlint-disable-next-line no-await-in-loop -- Archive entries and required files are processed in order with early rejection.
         await writeFile(outputPath, buffer.subarray(contentOffset, contentOffset + size), {
           flag: 'wx',
           mode: 0o700,
         })
+        // oxlint-disable-next-line no-await-in-loop -- Archive entries and required files are processed in order with early rejection.
         await chmod(outputPath, 0o700).catch(() => undefined)
         extracted.add(entryName)
       } else {
@@ -76,11 +80,11 @@ export class RuntimePackage {
     if (
       !metadata ||
       typeof metadata !== 'object' ||
-      (metadata as Record<string, unknown>).layoutVersion !== 1 ||
-      (metadata as Record<string, unknown>).variant !== 'codex-app-server' ||
-      (metadata as Record<string, unknown>).entrypoint !== `bin/${this.target.executableName}` ||
-      (metadata as Record<string, unknown>).resourcesDir !== 'codex-resources' ||
-      (metadata as Record<string, unknown>).pathDir !== 'codex-path'
+      (isRecord(metadata) ? metadata : {}).layoutVersion !== 1 ||
+      (isRecord(metadata) ? metadata : {}).variant !== 'codex-app-server' ||
+      (isRecord(metadata) ? metadata : {}).entrypoint !== `bin/${this.target.executableName}` ||
+      (isRecord(metadata) ? metadata : {}).resourcesDir !== 'codex-resources' ||
+      (isRecord(metadata) ? metadata : {}).pathDir !== 'codex-path'
     )
       throw new Error('Codex runtime package metadata does not match the selected target')
     const missing = this.target.requiredFiles.filter((relativePath) => {
@@ -104,6 +108,7 @@ export class RuntimePackage {
     const expectedExecutable = join(packageRoot, 'bin', this.target.executableName)
     if (resolve(entry.executablePath) !== resolve(expectedExecutable)) return false
     for (const relativePath of this.target.requiredFiles) {
+      // oxlint-disable-next-line no-await-in-loop -- Archive entries and required files are processed in order with early rejection.
       const file = await stat(join(packageRoot, ...relativePath.split('/'))).catch(() => null)
       if (!file?.isFile()) return false
     }
@@ -143,4 +148,8 @@ function tarNumber(buffer: Buffer) {
   if (!Number.isSafeInteger(parsed) || parsed < 0)
     throw new Error('Codex runtime archive has an invalid entry size')
   return parsed
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

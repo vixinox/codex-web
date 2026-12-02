@@ -1,3 +1,4 @@
+import { cliFixture } from '../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
 import test from 'node:test'
@@ -12,7 +13,7 @@ import {
   selectOwnerCliMenuAction,
 } from './cli.js'
 
-test('uses a menu only for no-argument TTY invocation', () => {
+void test('uses a menu only for no-argument TTY invocation', () => {
   assert.deepEqual(parseOwnerCliInvocation([], true), { mode: 'menu' })
   assert.throws(() => parseOwnerCliInvocation([], false), /Usage:/u)
   assert.deepEqual(parseOwnerCliInvocation(['devices', 'list'], false), {
@@ -21,7 +22,7 @@ test('uses a menu only for no-argument TTY invocation', () => {
   })
 })
 
-test('maps menu selections and cancellation to command actions', async () => {
+void test('maps menu selections and cancellation to command actions', async () => {
   const stdin = Object.assign(new PassThrough(), { isTTY: true })
   const stdout = Object.assign(new PassThrough(), { isTTY: true })
   const selection = await selectOwnerCliMenuAction({ stdin, stdout }, async (options) => {
@@ -35,7 +36,7 @@ test('maps menu selections and cancellation to command actions', async () => {
   assert.deepEqual(cancelled, { kind: 'menu-exit' })
 })
 
-test('device selection handles empty lists, a chosen device, and cancellation', async () => {
+void test('device selection handles empty lists, a chosen device, and cancellation', async () => {
   const stdin = Object.assign(new PassThrough(), { isTTY: true })
   const stdout = Object.assign(new PassThrough(), { isTTY: true })
   assert.equal(await selectOwnerCliDevice([], { stdin, stdout }), null)
@@ -58,7 +59,7 @@ test('device selection handles empty lists, a chosen device, and cancellation', 
   )
 })
 
-test('menu handles empty devices, cancellation, selected removal and failures before returning to the next action', async () => {
+void test('menu handles empty devices, cancellation, selected removal and failures before returning to the next action', async () => {
   const actions = [
     { kind: 'devices-revoke-menu' },
     { kind: 'devices-revoke-menu' },
@@ -72,9 +73,7 @@ test('menu handles empty devices, cancellation, selected removal and failures be
   const events: string[] = []
   await runOwnerCliMenu({
     async connectClient() {
-      return {
-        localManagement: { listDevices: async () => (++listed === 1 ? [] : [{ id: 'device-1' }]) },
-      } as never
+      return cliFixture({ listDevices: async () => (++listed === 1 ? [] : [{ id: 'device-1' }]) })
     },
     selectAction: async () => actions[index++],
     selectDevice: async () => (++selected === 1 ? null : 'device-1'),
@@ -93,7 +92,7 @@ test('menu handles empty devices, cancellation, selected removal and failures be
   assert.equal(index, actions.length)
 })
 
-test('rejects unknown commands and unsafe device identifiers', () => {
+void test('rejects unknown commands and unsafe device identifiers', () => {
   assert.throws(() => parseOwnerCliCommand(['auth', 'secret']), /Usage:/u)
   assert.throws(
     () => parseOwnerCliCommand(['devices', 'revoke', '../owner.sqlite']),
@@ -101,7 +100,7 @@ test('rejects unknown commands and unsafe device identifiers', () => {
   )
 })
 
-test('only device and invitation commands remain, and removal requires confirmation', async () => {
+void test('only device and invitation commands remain, and removal requires confirmation', async () => {
   assert.deepEqual(parseOwnerCliCommand(['enrollment', 'issue']), { kind: 'enrollment-issue' })
   assert.deepEqual(parseOwnerCliCommand(['devices', 'revoke-all']), { kind: 'devices-revoke-all' })
   for (const args of [
@@ -115,18 +114,16 @@ test('only device and invitation commands remain, and removal requires confirmat
   let removed = false
   const stdin = Object.assign(new PassThrough(), { isTTY: true })
   const stdout = Object.assign(new PassThrough(), { isTTY: true })
-  const services = {
-    localManagement: {
-      revokeAllDevices: async () => {
-        removed = true
-        return {}
-      },
+  const services = cliFixture({
+    revokeAllDevices: async () => {
+      removed = true
+      return {}
     },
-  } as never
+  })
   await runOwnerCliCommand(
     { kind: 'devices-revoke-all' },
     services,
-    { stdin, stdout, stderr: stdout } as never,
+    { stdin, stdout, stderr: stdout },
     { confirm: async () => false },
   )
   assert.equal(removed, false)
@@ -136,12 +133,12 @@ test('only device and invitation commands remain, and removal requires confirmat
       stdin,
       stdout,
       stderr: stdout,
-    } as never),
+    }),
     /interactive terminal/,
   )
 })
 
-test('enrollment issue prints a one-time login URL and QR without confirmation', async () => {
+void test('enrollment issue prints a one-time login URL and QR without confirmation', async () => {
   const stdin = Object.assign(new PassThrough(), { isTTY: true })
   const stdout = Object.assign(new PassThrough(), { isTTY: true })
   let output = ''
@@ -150,20 +147,18 @@ test('enrollment issue prints a one-time login URL and QR without confirmation',
 
   await runOwnerCliCommand(
     { kind: 'enrollment-issue' },
-    {
-      localManagement: {
-        enrollmentIssue: async () => {
-          rotateCalled = true
-          return {
-            reference: 'A'.repeat(24),
-            nodeId: 'A'.repeat(43),
-            expiresAt: '2026-10-30T13:08:00.000Z',
-            appOrigin: 'http://localhost:5173',
-          }
-        },
+    cliFixture({
+      enrollmentIssue: async () => {
+        rotateCalled = true
+        return {
+          reference: 'A'.repeat(24),
+          nodeId: 'A'.repeat(43),
+          expiresAt: '2026-10-30T13:08:00.000Z',
+          appOrigin: 'http://localhost:5173',
+        }
       },
-    } as never,
-    { stdin, stdout, stderr: stdout } as never,
+    }),
+    { stdin, stdout, stderr: stdout },
     {
       confirm: async () => {
         throw new Error('invitation issuance should not ask for confirmation')
@@ -179,15 +174,15 @@ test('enrollment issue prints a one-time login URL and QR without confirmation',
   assert.equal(output.includes('Result'), false)
 })
 
-test('read-only commands keep JSON output in non-interactive terminals', async () => {
+void test('read-only commands keep JSON output in non-interactive terminals', async () => {
   const stdin = Object.assign(new PassThrough(), { isTTY: false })
   const stdout = new PassThrough()
   let output = ''
   stdout.on('data', (chunk) => (output += chunk.toString()))
   await runOwnerCliCommand(
     { kind: 'devices-list' },
-    { localManagement: { listDevices: async () => [{ id: 'device-1' }] } } as never,
-    { stdin, stdout, stderr: stdout } as never,
+    cliFixture({ listDevices: async () => [{ id: 'device-1' }] }),
+    { stdin, stdout, stderr: stdout },
   )
   assert.deepEqual(JSON.parse(output), [{ id: 'device-1' }])
 })

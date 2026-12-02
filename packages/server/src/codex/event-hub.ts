@@ -1,6 +1,7 @@
 import type { ConversationChange } from '@codex-web/conversation'
 import {
   parseDomainEventEnvelope,
+  isConversationChange,
   type DomainEventEnvelope,
   type DomainEventInput,
 } from '@codex-web/protocol/owner'
@@ -161,7 +162,9 @@ export class EventHub {
     const id = this.nextId
     const change =
       input.type === 'conversation.change'
-        ? (input.payload.change as ConversationChange)
+        ? isConversationChange(input.payload.change)
+          ? input.payload.change
+          : undefined
         : undefined
     const payload = change
       ? { change: { ...change, identity: { ...change.identity, applicationSequence: id } } }
@@ -356,6 +359,7 @@ export class EventHub {
         let cursor = afterId
         while (cursor < replayThrough) {
           if (stopped) break
+          // oxlint-disable-next-line no-await-in-loop -- Replay pages must be delivered in cursor order before switching to live delivery.
           const page = await this.store.loadAfter(userId, cursor, filterThreadId, replayThrough)
           if (stopped) break
           let gapAt = page.gapAt ?? Infinity

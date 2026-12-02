@@ -33,7 +33,7 @@ export function ShikiCodeBlock({
 
   React.useEffect(() => {
     let cancelled = false
-    if (!highlight) return
+    if (!highlight) return undefined
     void highlightCode(code, normalizedLanguage, resolvedVariant)
       .then((html) => {
         if (!cancelled && html !== undefined) setHighlightedCode({ key: highlightKey, html })
@@ -75,9 +75,9 @@ export function ShikiCodeBlock({
         )}
         {...(highlightedCode?.key === highlightKey
           ? {
-            // Shiki generates this HTML from the code string; it is not user-authored HTML.
-            dangerouslySetInnerHTML: { __html: highlightedCode.html },
-          }
+              // Shiki generates this HTML from the code string; it is not user-authored HTML.
+              dangerouslySetInnerHTML: { __html: highlightedCode.html },
+            }
           : {})}
       >
         {highlightedCode?.key !== highlightKey ? (

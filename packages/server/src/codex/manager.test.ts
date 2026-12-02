@@ -1,3 +1,4 @@
+import { serverConfig, workspaceFixture } from '../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -5,8 +6,6 @@ import os from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
 
-import type { ServerConfig } from '../config.js'
-import type { WorkspaceService } from '../workspace.js'
 import { CodexManager } from './manager.js'
 import { CodexRuntimeManager } from './runtime-manager.js'
 import type { RpcTransport } from './rpc-client.js'
@@ -17,7 +16,7 @@ import { isConversationChange } from '@codex-web/protocol/owner'
 class AutoTransport implements RpcTransport {
   sent: JsonRpcMessage[] = []
   private message?: (message: JsonRpcMessage) => void
-  private exit?: (code: number | null, signal: string | null) => void
+  private exit?: (code: number | null, signal: NodeJS.Signals | null) => void
   send(message: JsonRpcMessage) {
     this.sent.push(message)
     if (message.method === 'initialize' || message.method === 'account/login/start')
@@ -40,7 +39,7 @@ class AutoTransport implements RpcTransport {
   onError() {
     return () => true
   }
-  onExit(listener: (code: number | null, signal: string | null) => void) {
+  onExit(listener: (code: number | null, signal: NodeJS.Signals | null) => void) {
     this.exit = listener
     return () => true
   }
@@ -54,9 +53,9 @@ class AutoTransport implements RpcTransport {
 
 const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-suite-'))
 after(() => rm(dataRoot, { recursive: true, force: true }))
-const config = { dataRoot } as ServerConfig
+const config = serverConfig({ dataRoot })
 
-const workspace = {
+const workspace = workspaceFixture({
   getProject: async () => ({ id: 'project', name: 'project', path: 'C:/workspace/project' }),
   getCredential: async () => ({
     id: 'credential',
@@ -65,9 +64,9 @@ const workspace = {
     encryptedApiKey: 'encrypted',
     apiKey: 'secret',
   }),
-} as unknown as WorkspaceService
+})
 
-test('startup completion waits for runtime manifest bookkeeping', async () => {
+void test('startup completion waits for runtime manifest bookkeeping', async () => {
   let release!: () => void
   let entered!: () => void
   const bookkeeping = new Promise<void>((resolve) => {
@@ -97,7 +96,7 @@ test('startup completion waits for runtime manifest bookkeeping', async () => {
   }
 })
 
-test('shares one process per user and restarts after exit', async () => {
+void test('shares one process per user and restarts after exit', async () => {
   const transports: AutoTransport[] = []
   const manager = new CodexManager(config, workspace, () => {
     const transport = new AutoTransport()
@@ -117,26 +116,30 @@ test('shares one process per user and restarts after exit', async () => {
   await manager.shutdown()
 })
 
-test('creates CODEX_HOME before starting the user process', async () => {
-  const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
-  const manager = new CodexManager({ ...config, dataRoot }, workspace, (_command, options) => {
-    assert.equal(options.env?.CODEX_HOME, path.join(dataRoot, 'users', 'user-a', '.codex'))
-    assert.equal(existsSync(options.env.CODEX_HOME), true)
-    return new AutoTransport()
-  })
+void test('creates CODEX_HOME before starting the user process', async () => {
+  const caseDataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
+  const manager = new CodexManager(
+    { ...config, dataRoot: caseDataRoot },
+    workspace,
+    (_command, options) => {
+      assert.equal(options.env?.CODEX_HOME, path.join(caseDataRoot, 'users', 'user-a', '.codex'))
+      assert.equal(existsSync(options.env.CODEX_HOME), true)
+      return new AutoTransport()
+    },
+  )
 
   try {
     await manager.get('user-a', 'project', 'credential')
     await manager.shutdown()
   } finally {
-    await rm(dataRoot, { recursive: true, force: true })
+    await rm(caseDataRoot, { recursive: true, force: true })
   }
 })
 
-test('uses the credential provider as the configured custom provider id', async () => {
-  const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
+void test('uses the credential provider as the configured custom provider id', async () => {
+  const caseDataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
   const provider = 'example.proxy'
-  const namedWorkspace = {
+  const namedWorkspace = workspaceFixture({
     ...workspace,
     getCredential: async () => ({
       id: 'credential',
@@ -145,9 +148,9 @@ test('uses the credential provider as the configured custom provider id', async 
       encryptedApiKey: 'encrypted',
       apiKey: 'secret',
     }),
-  } as unknown as WorkspaceService
+  })
   const manager = new CodexManager(
-    { ...config, dataRoot },
+    { ...config, dataRoot: caseDataRoot },
     namedWorkspace,
     () => new AutoTransport(),
   )
@@ -155,7 +158,7 @@ test('uses the credential provider as the configured custom provider id', async 
   try {
     await manager.get('user-a', 'project', 'credential')
     const configText = await readFile(
-      path.join(dataRoot, 'users', 'user-a', '.codex', 'config.toml'),
+      path.join(caseDataRoot, 'users', 'user-a', '.codex', 'config.toml'),
       'utf8',
     )
     assert.equal(
@@ -177,16 +180,16 @@ test('uses the credential provider as the configured custom provider id', async 
     )
     await manager.shutdown()
   } finally {
-    await rm(dataRoot, { recursive: true, force: true })
+    await rm(caseDataRoot, { recursive: true, force: true })
   }
 })
 
-test('provider endpoint logging excludes URL credentials, paths, and query values', async (context) => {
+void test('provider endpoint logging excludes URL credentials, paths, and query values', async (context) => {
   const fieldsCaptured: Record<string, unknown>[] = []
   context.mock.method(log, 'info', (event: string, fields: Record<string, unknown>) => {
     if (event === 'codex.provider.configured') fieldsCaptured.push(fields)
   })
-  const privateEndpointWorkspace = {
+  const privateEndpointWorkspace = workspaceFixture({
     ...workspace,
     getCredential: async () => ({
       id: 'credential',
@@ -195,7 +198,7 @@ test('provider endpoint logging excludes URL credentials, paths, and query value
       encryptedApiKey: 'encrypted',
       apiKey: 'secret',
     }),
-  } as unknown as WorkspaceService
+  })
   const manager = new CodexManager(config, privateEndpointWorkspace, () => new AutoTransport())
   await manager.get('user-a', 'project', 'credential')
   assert.equal(fieldsCaptured[0]?.endpointHost, 'api.example.com')
@@ -203,13 +206,17 @@ test('provider endpoint logging excludes URL credentials, paths, and query value
   await manager.shutdown()
 })
 
-test('routes server requests by user and thread and responds with the original JSON-RPC id', async (context) => {
+void test('routes server requests by user and thread and responds with the original JSON-RPC id', async (context) => {
   const transport = new AutoTransport()
-  const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
-  const manager = new CodexManager({ ...config, dataRoot }, workspace, () => transport)
+  const caseDataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
+  const manager = new CodexManager(
+    { ...config, dataRoot: caseDataRoot },
+    workspace,
+    () => transport,
+  )
   context.after(async () => {
     await manager.shutdown()
-    await rm(dataRoot, { recursive: true, force: true })
+    await rm(caseDataRoot, { recursive: true, force: true })
   })
   await manager.get('user-a', 'project', 'credential')
   const changes = observeInteractionChanges(manager, 'thread-a')
@@ -292,13 +299,17 @@ test('routes server requests by user and thread and responds with the original J
   }
 })
 
-test('terminates pending interactions on turn interruption and runtime disconnect without reusing public ids', async (context) => {
-  const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
+void test('terminates pending interactions on turn interruption and runtime disconnect without reusing public ids', async (context) => {
+  const caseDataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
   let transport = new AutoTransport()
-  const manager = new CodexManager({ ...config, dataRoot }, workspace, () => transport)
+  const manager = new CodexManager(
+    { ...config, dataRoot: caseDataRoot },
+    workspace,
+    () => transport,
+  )
   context.after(async () => {
     await manager.shutdown()
-    await rm(dataRoot, { recursive: true, force: true })
+    await rm(caseDataRoot, { recursive: true, force: true })
   })
   await manager.get('user-a', 'project', 'credential')
   const changes = observeInteractionChanges(manager, 'thread-a')
@@ -353,13 +364,17 @@ test('terminates pending interactions on turn interruption and runtime disconnec
   assert.deepEqual(externallyResolved.outcome, { kind: 'dismissed' })
 })
 
-test('routes plain file approvals and rejects unsupported Codex 0.167.0 requests', async (context) => {
-  const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
+void test('routes plain file approvals and rejects unsupported Codex 0.167.0 requests', async (context) => {
+  const caseDataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
   const transport = new AutoTransport()
-  const manager = new CodexManager({ ...config, dataRoot }, workspace, () => transport)
+  const manager = new CodexManager(
+    { ...config, dataRoot: caseDataRoot },
+    workspace,
+    () => transport,
+  )
   context.after(async () => {
     await manager.shutdown()
-    await rm(dataRoot, { recursive: true, force: true })
+    await rm(caseDataRoot, { recursive: true, force: true })
   })
   await manager.get('user-a', 'project', 'credential')
   const changes = observeInteractionChanges(manager, 'thread-a')
@@ -452,7 +467,7 @@ function observeInteractionChanges(manager: CodexManager, threadId: string) {
   return changes
 }
 
-test('logs server requests before rejecting requests without a thread id', async (context) => {
+void test('logs server requests before rejecting requests without a thread id', async (context) => {
   const lines: string[] = []
   context.mock.method(log, 'info', (event: string, fields: Record<string, unknown>) => {
     if (event === 'codex.rpc.message') lines.push(JSON.stringify(fields))
@@ -468,14 +483,14 @@ test('logs server requests before rejecting requests without a thread id', async
   assert.equal(transport.sent.at(-1)?.error && typeof transport.sent.at(-1)?.error, 'object')
   assert.equal(lines.length, 1)
   assert.match(
-    lines[0]!,
+    lines[0],
     /"direction":"server-request".*"method":"future\/request".*futureField:string\(chars=13\)/,
   )
-  assert.doesNotMatch(lines[0]!, /private value/)
+  assert.doesNotMatch(lines[0], /private value/)
   await manager.shutdown()
 })
 
-test('shutdown rejects queued turns and clears their timers', async () => {
+void test('shutdown rejects queued turns and clears their timers', async () => {
   const manager = new CodexManager(config, workspace)
   const running = manager.enqueueTurn(
     'user-a',
@@ -492,7 +507,7 @@ test('shutdown rejects queued turns and clears their timers', async () => {
   await shutdown
 })
 
-test('cancels the requested queued task instead of the queue head', async () => {
+void test('cancels the requested queued task instead of the queue head', async () => {
   const manager = new CodexManager(config, workspace)
   let release!: () => void
   const first = manager.enqueueTurn(
@@ -515,7 +530,7 @@ test('cancels the requested queued task instead of the queue head', async () => 
   await manager.shutdown()
 })
 
-test('runs all distinct thread scopes concurrently without an app-level task cap', async () => {
+void test('runs all distinct thread scopes concurrently without an app-level task cap', async () => {
   const manager = new CodexManager(config, workspace)
   let running = 0
   let peak = 0
@@ -538,7 +553,7 @@ test('runs all distinct thread scopes concurrently without an app-level task cap
   await manager.shutdown()
 })
 
-test('does not share processes across users', async () => {
+void test('does not share processes across users', async () => {
   let starts = 0
   const manager = new CodexManager(config, workspace, () => {
     starts += 1
@@ -552,10 +567,10 @@ test('does not share processes across users', async () => {
   await manager.shutdown()
 })
 
-test('keeps the active process when resources change and restarts explicitly', async () => {
+void test('keeps the active process when resources change and restarts explicitly', async () => {
   const transports: AutoTransport[] = []
   const starts: Array<{ cwd?: string; envKey?: string }> = []
-  const switchingWorkspace = {
+  const switchingWorkspace = workspaceFixture({
     getProject: async (_userId: string, projectId: string) => ({
       id: projectId,
       name: projectId,
@@ -568,7 +583,7 @@ test('keeps the active process when resources change and restarts explicitly', a
       encryptedApiKey: 'encrypted',
       apiKey: `key-${credentialId}`,
     }),
-  } as unknown as WorkspaceService
+  })
   const manager = new CodexManager(config, switchingWorkspace, (_command, options) => {
     starts.push({ cwd: options.cwd, envKey: options.env?.OPENAI_API_KEY })
     const transport = new AutoTransport()

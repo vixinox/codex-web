@@ -10,7 +10,7 @@ import {
   startOwnerIpcServer,
 } from './ipc.js'
 
-test('Owner IPC dispatches allowlisted commands over a protected local endpoint', async () => {
+void test('Owner IPC dispatches allowlisted commands over a protected local endpoint', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'codex-owner-ipc-'))
   const allowed = new Set(['status'])
   const server = await startOwnerIpcServer(
@@ -38,14 +38,14 @@ test('Owner IPC dispatches allowlisted commands over a protected local endpoint'
   }
 })
 
-test('Owner IPC endpoint is derived from the canonical data root without embedding it', async () => {
+void test('Owner IPC endpoint is derived from the canonical data root without embedding it', async () => {
   const endpoint = ownerIpcEndpoint(path.join(tmpdir(), 'private-owner-data'))
   assert.equal(endpoint.includes('private-owner-data'), false)
   if (process.platform === 'win32') assert.match(endpoint, /^\\\\\.\\pipe\\codex-web-owner-/u)
   else assert.match(endpoint, /\.owner-ipc-[a-f0-9]{24}\.sock$/u)
 })
 
-test('Owner IPC client fails when the Owner is not listening', async () => {
+void test('Owner IPC client fails when the Owner is not listening', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'codex-owner-ipc-offline-'))
   try {
     const endpoint = ownerIpcEndpoint(root)

@@ -10,14 +10,22 @@ const defaults = {
     'xcode-light': 'light',
     'xcode-dark': 'dark',
   } as const,
-  defaultSelection: { lightThemeId: 'codex-light', darkThemeId: 'codex-dark', mode: 'system' },
+  defaultSelection: {
+    lightThemeId: 'codex-light',
+    darkThemeId: 'codex-dark',
+    mode: 'system' as const,
+  },
 }
 
 describe('theme selection storage', () => {
   it('reads and serializes two registered themes', () => {
     const selection = parseStoredThemeSelection({
       ...defaults,
-      storedValue: '{"lightThemeId":"xcode-light","darkThemeId":"xcode-dark","mode":"dark"}',
+      storedValue: JSON.stringify({
+        lightThemeId: 'xcode-light',
+        darkThemeId: 'xcode-dark',
+        mode: 'dark',
+      }),
     })
 
     expect(selection).toEqual({
@@ -25,9 +33,11 @@ describe('theme selection storage', () => {
       darkThemeId: 'xcode-dark',
       mode: 'dark',
     })
-    expect(serializeThemeSelection(selection)).toBe(
-      '{"lightThemeId":"xcode-light","darkThemeId":"xcode-dark","mode":"dark"}',
-    )
+    expect(JSON.parse(serializeThemeSelection(selection))).toEqual({
+      lightThemeId: 'xcode-light',
+      darkThemeId: 'xcode-dark',
+      mode: 'dark',
+    })
   })
 
   it.each([

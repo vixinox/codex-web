@@ -4,11 +4,30 @@ import type { createOwnerAuthDomain } from './auth-domain.js'
 import { OwnerMethodError } from './errors.js'
 import type { OwnerMethodContext } from './session-runtime.js'
 
-type Auth = ReturnType<typeof createOwnerAuthDomain>
+type Auth = Pick<
+  ReturnType<typeof createOwnerAuthDomain>,
+  'isDeviceAuthorized' | 'listActiveDeviceIds' | 'registerDevice' | 'createSession'
+> & {
+  logout(token: string): Promise<unknown>
+  markDeviceRevoked(deviceId: string): Promise<unknown>
+  revokeAllDevices(): Promise<unknown>
+}
+type Remote = Pick<
+  OwnerConnector,
+  | 'isConnected'
+  | 'hasEnrollmentReference'
+  | 'registerEnrollmentReference'
+  | 'unregisterEnrollmentReference'
+  | 'listDevices'
+  | 'disconnectDevice'
+  | 'revokeDevice'
+  | 'revokeAllDevices'
+  | 'createPairedClientToken'
+> & { trust: Pick<OwnerConnector['trust'], 'identity' | 'trustPeerWithStatus'> }
 
 /** Owns the complete device lifecycle shared by authenticated Web and local IPC callers. */
 export function createDeviceManagement(
-  remote: OwnerConnector | undefined,
+  remote: Remote | undefined,
   auth: Auth | undefined,
   ownerId: string | undefined,
   appOrigin: string,

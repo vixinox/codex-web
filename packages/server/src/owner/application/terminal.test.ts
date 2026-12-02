@@ -4,7 +4,7 @@ import { createTerminalOperations } from './terminal.js'
 import { TerminalManager, type TerminalClient } from '../../terminal/manager.js'
 import type { OwnerMethodContext } from '../session-runtime.js'
 
-test('terminal methods derive cwd and shell from authorized state and reject foreign page tokens', async () => {
+void test('terminal methods derive cwd and shell from authorized state and reject foreign page tokens', async () => {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = []
   const client: TerminalClient = {
     request(method, params = {}) {

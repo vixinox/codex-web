@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 
-test('logs the database failure reason before exiting', async () => {
+void test('logs the database failure reason before exiting', async () => {
   const dataRoot = mkdtempSync(join(tmpdir(), 'codex-web-db-start-'))
   writeFileSync(join(dataRoot, 'owner.sqlite'), '')
   const tsxCli = resolve('node_modules/tsx/dist/cli.mjs')

@@ -15,13 +15,13 @@ export type QuestionnaireQuestion = {
   header?: string
   question: string
   options?:
-  | readonly {
-    value?: string
-    label: string
-    description?: string
-    recommended?: boolean
-  }[]
-  | null
+    | readonly {
+        value?: string
+        label: string
+        description?: string
+        recommended?: boolean
+      }[]
+    | null
   isSecret?: boolean
 }
 
@@ -323,9 +323,7 @@ export function Questionnaire({
                         {recommended ? <span className="ml-2">(Recommended)</span> : null}
                       </span>
                       {option.description ? (
-                        <span className="leading-6 text-app-text-muted">
-                          {option.description}
-                        </span>
+                        <span className="leading-6 text-app-text-muted">{option.description}</span>
                       ) : null}
                     </span>
                   </Button>

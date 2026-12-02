@@ -52,7 +52,7 @@ function fixture(grace = 1000) {
   }
 }
 
-test('one standalone shell per page/thread with explicit PTY configuration and ordered output', async () => {
+void test('one standalone shell per page/thread with explicit PTY configuration and ordered output', async () => {
   const f = fixture()
   const [first, second] = await Promise.all([
     f.manager.open(f.identity, f.client, 'thread', '/fixture', 90, 30),
@@ -93,7 +93,7 @@ test('one standalone shell per page/thread with explicit PTY configuration and o
   await f.manager.closeMatching(() => true)
 })
 
-test('identity and token ownership fence input and resize after exit', async () => {
+void test('identity and token ownership fence input and resize after exit', async () => {
   const f = fixture()
   const opened = await f.manager.open(f.identity, f.client, 'thread', '/fixture', 80, 24)
   assert.throws(() =>
@@ -112,7 +112,7 @@ test('identity and token ownership fence input and resize after exit', async () 
   await f.manager.closeMatching(() => true)
 })
 
-test('short reconnect replays a gap while expired page sessions terminate', async () => {
+void test('short reconnect replays a gap while expired page sessions terminate', async () => {
   const f = fixture(20)
   const opened = await f.manager.open(f.identity, f.client, 'thread', '/fixture', 80, 24)
   const entry = f.manager.resolve(f.identity, opened.terminalId, opened.token)
@@ -139,7 +139,7 @@ test('short reconnect replays a gap while expired page sessions terminate', asyn
   )
 })
 
-test('runtime shutdown publishes an explicit terminal exit and rejects subsequent input', async () => {
+void test('runtime shutdown publishes an explicit terminal exit and rejects subsequent input', async () => {
   const f = fixture()
   const opened = await f.manager.open(f.identity, f.client, 'thread', '/fixture', 80, 24)
   const entry = f.manager.resolve(f.identity, opened.terminalId, opened.token)
@@ -159,7 +159,7 @@ test('runtime shutdown publishes an explicit terminal exit and rejects subsequen
   await f.manager.closeMatching(() => true)
 })
 
-test('terminal exit includes the App Server launch rejection detail', async () => {
+void test('terminal exit includes the App Server launch rejection detail', async () => {
   const f = fixture()
   const opened = await f.manager.open(f.identity, f.client, 'thread', '/fixture', 80, 24)
   const entry = f.manager.resolve(f.identity, opened.terminalId, opened.token)
@@ -188,7 +188,7 @@ test('terminal exit includes the App Server launch rejection detail', async () =
   await f.manager.shutdown()
 })
 
-test('terminal startup errors stay within the wire limit and omit error objects and control characters', async () => {
+void test('terminal startup errors stay within the wire limit and omit error objects and control characters', async () => {
   const f = fixture()
   const opened = await f.manager.open(f.identity, f.client, 'thread', '/fixture', 80, 24)
   const entry = f.manager.resolve(f.identity, opened.terminalId, opened.token)
@@ -221,7 +221,7 @@ test('terminal startup errors stay within the wire limit and omit error objects 
   await f.manager.shutdown()
 })
 
-test('disconnected output overflow terminates instead of losing synchronized bytes', async () => {
+void test('disconnected output overflow terminates instead of losing synchronized bytes', async () => {
   const f = fixture()
   const opened = await f.manager.open(f.identity, f.client, 'thread', '/fixture', 80, 24)
   f.output(opened.terminalId, 'x'.repeat(300 * 1024))

@@ -7,7 +7,8 @@ const reply = (message: Record<string, unknown>) =>
   process.stdout.write(`${JSON.stringify(message)}\n`)
 
 lines.on('line', (line) => {
-  const message = JSON.parse(line) as Record<string, unknown>
+  const messageRaw: unknown = JSON.parse(line)
+  const message = isRecord(messageRaw) ? messageRaw : {}
   const id = message.id
   if (message.method === 'initialize') {
     reply({ id, result: { userAgent: 'fake-app-server/0.0.1' } })
@@ -41,3 +42,7 @@ lines.on('line', (line) => {
     reply({ id, result: { thread: { id: threadId } } })
   }
 })
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}

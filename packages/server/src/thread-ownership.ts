@@ -32,7 +32,8 @@ export async function threadAppearsInCwd(
 ) {
   let cursor: string | undefined
   do {
-    const result = (await client.request(
+    // oxlint-disable-next-line no-await-in-loop -- The next page depends on the preceding cursor and ownership results.
+    const rawResult = await client.request(
       'thread/list',
       {
         archived,
@@ -43,15 +44,16 @@ export async function threadAppearsInCwd(
         sortKey: 'updated_at',
       },
       signal,
-    )) as { data?: unknown; nextCursor?: unknown }
+    )
+    const result = isRecord(rawResult) ? rawResult : {}
     if (
       Array.isArray(result.data) &&
       result.data.some(
         (value) =>
           value !== null &&
-          typeof value === 'object' &&
-          (value as { id?: unknown }).id === threadId &&
-          (!allowedRoot || pathIsWithin((value as { cwd?: unknown }).cwd, allowedRoot)),
+          isRecord(value) &&
+          value.id === threadId &&
+          (!allowedRoot || pathIsWithin(value.cwd, allowedRoot)),
       )
     )
       return true
@@ -70,4 +72,8 @@ export function projectIsAllowed(
   return requestedProjectId === undefined
     ? actualProjectId === null && pathIsWithin(cwd, userRoot)
     : actualProjectId === requestedProjectId && Boolean(project?.path)
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

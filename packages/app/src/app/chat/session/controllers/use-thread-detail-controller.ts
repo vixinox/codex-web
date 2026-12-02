@@ -1,5 +1,6 @@
 import * as React from 'react'
-import type { ConversationId } from '@codex-web/conversation'
+
+import { toConversationId } from '@codex-web/conversation'
 import {
   ownerConversationClient,
   createOwnerHistoryPort,
@@ -36,7 +37,7 @@ export function useThreadDetailController(
   const retry = React.useCallback(() => setRetryKey((value) => value + 1), [])
 
   React.useEffect(() => {
-    if (projectId === undefined || !threadId || !session) return
+    if (projectId === undefined || !threadId || !session) return undefined
     const controller = new AbortController()
     registry.retain(projectId, threadId)
     setSyncKey(null)
@@ -53,7 +54,7 @@ export function useThreadDetailController(
     }
     void conversationClient
       .watch(
-        { projectId, conversationId: threadId as ConversationId },
+        { projectId, conversationId: toConversationId(threadId) },
         {
           syncStatus(ready) {
             if (!controller.signal.aborted) setSyncKey(ready ? session.key : null)
@@ -135,11 +136,15 @@ export function useThreadDetailController(
 }
 
 function isCodexUnavailable(error: unknown) {
-  const candidate = error as { code?: unknown; status?: unknown }
+  const candidate = isRecord(error) ? error : {}
   return (
     candidate?.code === 'owner.runtime.unavailable' ||
     candidate?.code === 'owner.runtime.start-required' ||
     candidate?.status === 409 ||
     candidate?.status === 502
   )
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

@@ -5,7 +5,7 @@ import { TelemetryErrorCode } from '@codex-web/telemetry/errors'
 import { AuthDomainError } from './errors.js'
 import { mapOwnerErrorCode, OwnerMethodError, projectOwnerError } from './errors.js'
 
-test('legacy Owner and auth codes map into the frozen namespaced catalog', () => {
+void test('legacy Owner and auth codes map into the frozen namespaced catalog', () => {
   const legacyCodes = {
     INVALID_JSON: 'owner.protocol.invalid-frame',
     FRAME_TOO_LARGE: 'owner.protocol.frame-too-large',
@@ -23,7 +23,7 @@ test('legacy Owner and auth codes map into the frozen namespaced catalog', () =>
   assert.ok(Object.values(TelemetryErrorCode).includes('owner.auth.unauthorized'))
 })
 
-test('unknown diagnostics project to a generic safe Owner DTO', () => {
+void test('unknown diagnostics project to a generic safe Owner DTO', () => {
   const error = new OwnerMethodError('unknown legacy code', true, {
     cause: new Error('secret token=abc C:\\private\\path'),
   })
@@ -39,14 +39,14 @@ test('unknown diagnostics project to a generic safe Owner DTO', () => {
   })
 })
 
-test('auth diagnostics use explicit non-retryable classifications', () => {
+void test('auth diagnostics use explicit non-retryable classifications', () => {
   const error = new AuthDomainError('PASSKEY_INVALID', { cause: new Error('sensitive detail') })
   assert.equal(error.code, 'owner.auth.passkey-invalid')
   assert.equal(error.retryable, false)
   assert.equal(projectOwnerError(error).message, 'Passkey verification failed.')
 })
 
-test('retains original causes as Owner details only when explicitly requested', () => {
+void test('retains original causes as Owner details only when explicitly requested', () => {
   const cause = new Error('failed at C:/private/path')
   Object.assign(cause, { details: 'upstream diagnostic' })
   const error = new OwnerMethodError('CODEX_UNAVAILABLE', true, { cause })

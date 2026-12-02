@@ -19,10 +19,10 @@ Do not expand work into unrelated features, architecture, dependencies, or docum
 
 - Keep changes within the requested files and behavior. Preserve unrelated user changes.
 - Keep durable, cross-module architecture facts in the appropriate topic documentation; update `docs/architecture.md` only when its system map or package responsibilities change. Do not create a second root architecture summary.
-- Do not rely on Git history or Git rollback. The sole exception is `pnpm lint:staged`: it compares the Git index with `HEAD` to report only warnings newly introduced by the intended staged changes.
+- Do not rely on Git history or Git rollback. `pnpm lint:staged` may use Git to identify staged paths and materialize the index snapshot; it does not subtract a `HEAD` warning baseline.
 - When searching source, exclude `.data/**` and `docs/vendor/**`.
 - Use `oxfmt` for TypeScript; Prettier is not used.
-- `pnpm lint` intentionally suppresses the existing warning baseline. Before a change is committed, stage its intended files and run `pnpm lint:staged`; it exits nonzero for staged errors or warnings not present in `HEAD`.
+- `pnpm lint` requires zero errors and warnings across first-party production, test and tool code. Before an authorized commit, stage only its intended files and run `pnpm lint:staged`; it checks the index snapshot strictly, including unchanged code when configuration changes. Do not stage unrelated work to run this check.
 - Pin every shadcn CLI command to `shadcn@4.21.0`.
 - Prefer reusing an already-running Vite, Fastify, database, preview server, or test harness. If no suitable instance is available, the Agent may start the service needed for the task; use only Vite `5173` and Fastify `3000` unless the task requires another documented port. The Agent must stop services it started when the work is complete, while leaving pre-existing user-operated services untouched.
 - Always use `pnpm` as the package manager. Do not use `npm`, `yarn`, or `bun` for package management.
@@ -43,5 +43,7 @@ Choose the smallest check that covers the change:
 Frontend automated tests cover transport, security projections, controller state, SSE behavior, and pure logic. Do not add React DOM, renderer, page-flow, Playwright, screenshot, or visual tests unless explicitly requested; UI acceptance uses manual browser regression. The user operates required services for verification — report the required command when a running service is needed.
 
 New tests must protect a current behavior, boundary, or invariant, prefer pure logic over rendered UI, and be removed or rewritten when the behavior or boundary is removed. Do not add tests only to increase counts, mirror implementation details, or preserve retired `/api/*`, Guest, preview, or compatibility flows. Run the smallest affected package test during iteration; run `pnpm test` before a milestone is considered complete.
+
+Product wording is not a test contract. Preserve exact input data and protocol values where relevant; avoid fixing current labels, translations or third-party output. Assert an observable result that fails for a concrete regression, at its primary owning boundary. Tests and fixtures are included in lint and typecheck; do not bypass diagnostics with `as never`, incomplete service casts, broad ignores or warning baselines. Use complete typed fixtures with throwing defaults, controlled asynchronous work and unconditional cleanup. See `docs/testing.md` for the normative rules.
 
 - `pnpm quality:report` observes core quality-command duration; `pnpm quality:check` applies the checked-in environment-specific baseline for milestone verification. Recalibrate only with an explicit reason via `pnpm quality:calibrate --reason "<reason>"`; do not roll baselines automatically.
