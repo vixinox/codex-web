@@ -15,29 +15,25 @@ export function canResumeConnection(profile: ConnectionProfileSummary, now = Dat
 export function signInCopy(locale: string) {
   const text = (en: string, zh: string) => (locale.toLowerCase().startsWith('zh') ? zh : en)
   return {
-    title: text('Connect to your remote workspace.', '连接你的远程工作台。'),
+    title: text('Connect to your Codex Web.', '连接到你的 Codex Web。'),
     savedConnections: text('Saved connections', '已保存的连接'),
-    newBrowser: text('Use in a new browser', '在新浏览器中使用'),
-    firstConnection: text('Connect this browser', '连接此浏览器'),
+    firstConnection: text('Connect this browser', '首次连接'),
     firstConnectionHint: text(
-      'Use a sign-in link for your first connection. Once this browser is registered, you can sign in again with a Passkey.',
-      '首次连接需要登录链接。完成登记后，可使用 Passkey 再次登录。',
+      'Start with a sign-in link. You can use a configured Passkey for later sign-ins.',
+      '首次使用登录链接连接，以后可通过已配置的 Passkey 再次登录。',
     ),
     getLink: text('Get a sign-in link', '获取登录链接'),
     openLink: text('Open it in this browser', '在此浏览器打开'),
     passkey: text('Sign in with Passkey', '使用 Passkey 登录'),
     passkeyHint: text(
-      'Use your configured Passkey to verify your identity, or sign in with a new link.',
-      '使用已配置的 Passkey 验证身份，或通过新的登录链接登录。',
+      'Sign in with your Passkey, or open a new sign-in link.',
+      '使用已配置的 Passkey 登录，或打开新的登录链接。',
     ),
     verificationRequired: text(
       'Verify your identity with “Sign in with Passkey”, or use a new sign-in link.',
       '请点击“使用 Passkey 登录”验证身份，或使用新的登录链接。',
     ),
-    description: text(
-      'Choose a saved connection to continue to your workspace.',
-      '选择已保存的连接，继续使用你的工作台。',
-    ),
+    description: text('Choose a connection to continue.', '选择一个连接，继续使用。'),
     loading: text('Loading saved connections…', '正在读取已保存的连接…'),
     readError: text(
       'Saved connections could not be loaded. Please try again.',
@@ -46,7 +42,7 @@ export function signInCopy(locale: string) {
     defaultName: text('Saved connection', '已保存的连接'),
     lastConnected: text('Last connected: ', '上次连接：'),
     neverConnected: text('Not connected yet', '尚未连接'),
-    connect: text('Open workspace', '进入工作台'),
+    connect: text('Open Codex Web', '打开 Codex Web'),
     connecting: text('Connecting…', '正在连接…'),
     verifying: text('Complete identity verification to continue.', '请完成身份验证。'),
     more: (name: string) => text(`More actions for ${name}`, `${name} 的更多操作`),
@@ -54,23 +50,23 @@ export function signInCopy(locale: string) {
     testing: text('Testing connection…', '正在测试连接…'),
     testPassed: text('Connection test passed.', '连接测试通过。'),
     reachable: text(
-      'Your workspace is reachable, but identity verification is required to continue.',
-      '工作台可连接，但需要验证身份后才能进入。',
+      'Codex Web is reachable. Verify your identity to continue.',
+      '可以连接到 Codex Web，请验证身份后继续。',
     ),
-    logout: text('Sign out of this connection', '退出此连接的会话'),
+    logout: text('Sign out of this connection', '退出此连接'),
     loggedOut: text(
-      'Signed out of this connection. Its details remain saved in this browser.',
-      '已退出此连接的会话，连接信息仍保留在此浏览器中。',
+      'Signed out. This connection remains saved in this browser.',
+      '已退出，连接信息仍保留在此浏览器中。',
     ),
     remove: text('Remove connection from this browser', '从此浏览器移除连接'),
     removed: text('Connection removed from this browser.', '已从此浏览器移除连接。'),
     storage: text('Connection details are saved in this browser.', '连接信息保存在此浏览器中。'),
     retry: text('Try again', '重试'),
-    back: text('Back to sign-in', '返回入口'),
+    back: text('Back to sign-in', '返回登录页'),
     signingIn: text('Signing in', '正在登录'),
     signingInDescription: text(
-      'Your workspace will open automatically when this is complete.',
-      '完成后会自动打开工作台。',
+      'Codex Web will open automatically when this is complete.',
+      '完成后会自动打开 Codex Web。',
     ),
     linkFailed: text('Unable to sign in', '暂时无法登录'),
     linkError: text(
@@ -90,8 +86,8 @@ export function signInCopy(locale: string) {
       '此连接需要新的登录链接。请从已登录设备或运行 Codex Web 的电脑获取。',
     ),
     identityMismatch: text(
-      'The workspace identity does not match this saved connection. Get a new sign-in link to continue.',
-      '工作台身份与已保存的连接不匹配，请获取新的登录链接。',
+      'The connection target’s identity does not match the saved record. Get a new sign-in link to continue.',
+      '连接目标的身份与已保存的记录不匹配，请获取新的登录链接。',
     ),
     sessionExpired: text(
       'The saved session expired. Verify your identity again or use a new sign-in link.',
@@ -105,23 +101,25 @@ export function signInCopy(locale: string) {
       'No remote Passkey is configured. Set one up on a signed-in device, or use a new sign-in link.',
       '尚未配置远程 Passkey。请在已登录设备上配置，或使用新的登录链接。',
     ),
-    help: text('View detailed steps', '查看详细步骤'),
+    help: text('Get a link from the terminal', '从终端获取链接'),
     stepOne: text(
-      'On a signed-in device, create a link under Settings → Connection → Sign-in link. You can also use the CLI on the computer running Codex Web.',
-      '在已登录设备的“设置 → Connection → Sign-in link”中创建登录链接；也可在运行 Codex Web 的电脑上使用 CLI 获取。',
+      'Use the link shown in the terminal on the computer running Codex Web. You can also create one on a signed-in device under Settings → Connection → Sign-in link.',
+      '在运行 Codex Web 的电脑上，从终端获取登录链接。也可以在已登录设备的 Settings → Connection → Sign-in link 中创建。',
     ),
     stepTwo: text(
-      'Open the link in this browser, or scan its QR code with your device and open it in the browser you want to sign in.',
-      '在此浏览器打开登录链接，或使用设备系统扫描登录二维码后在目标浏览器打开。',
+      'Open the link in the browser you want to sign in, or scan the QR code with that device.',
+      '在要登录的浏览器中打开链接，也可以用该设备扫描二维码。',
     ),
     linkHint: text(
-      'Sign-in links work once and expire after five minutes. Only open links you created or whose source you have verified.',
-      '登录链接仅可使用一次，五分钟内有效。请只打开你自己生成或确认来源的链接。',
+      'Each link works once and expires after five minutes. Only open links from a trusted source.',
+      '链接五分钟内有效，仅可使用一次。请确认链接来源可信。',
     ),
     helpDetails: text(
-      'In Connection settings, select “Create sign-in link”, then use “Copy link” to send it to your target device. Open it in the browser you want to sign in. If no signed-in device is available, use the CLI on the computer running Codex Web.',
-      '在 Connection 设置中点击“Create sign-in link”，使用“Copy link”将链接发送到目标设备，并在希望登录的浏览器中打开。如果没有可用的已登录设备，请回到运行 Codex Web 的电脑，使用 CLI 获取登录链接。',
+      'Keep Codex Web running. In another terminal on the same computer, run this command to create a new link.',
+      '保持 Codex Web 运行，在同一台电脑的另一个终端中运行以下命令，获取新的登录链接。',
     ),
+    copyCommand: text('Copy command', '复制命令'),
+    commandCopied: text('Command copied', '已复制命令'),
   }
 }
 

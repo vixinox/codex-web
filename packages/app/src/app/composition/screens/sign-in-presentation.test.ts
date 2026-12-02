@@ -70,9 +70,9 @@ describe('sign-in error recovery', () => {
 
 describe('sign-in locale', () => {
   it('uses simplified Chinese for the zh language family and English otherwise', () => {
-    expect(signInCopy('zh-TW').connect).toBe('进入工作台')
-    expect(signInCopy('ZH-cn').connect).toBe('进入工作台')
-    expect(signInCopy('fr-FR').connect).toBe('Open workspace')
+    expect(signInCopy('zh-TW').connect).toBe('打开 Codex Web')
+    expect(signInCopy('ZH-cn').connect).toBe('打开 Codex Web')
+    expect(signInCopy('fr-FR').connect).toBe('Open Codex Web')
   })
 })
 

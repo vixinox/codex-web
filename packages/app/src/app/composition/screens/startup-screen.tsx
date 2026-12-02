@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router'
 import { ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyButton } from '@/components/shared/copy-button'
+import { GridBackground } from '@/components/shared/grid-background'
+import { StepTimeline, StepTimelineItem } from '@/components/shared/step-timeline'
 import { useTheme } from '@/components/shared/theme-provider'
 import { highlightCode } from '@/app/chat/content/shiki-highlighter'
 import { MockWorkspacePreview } from '@/app/preview/mock/mock-workspace-preview'
@@ -54,8 +56,8 @@ export function StartupScreen() {
   const isZh = typeof navigator !== 'undefined' && /^zh\b/i.test(navigator.language)
 
   return (
-    <div className="relative w-full overflow-x-hidden bg-background">
-      <div className="absolute inset-0 -z-10 bg-[linear-gradient(to_right,var(--border)_1px,transparent_1px),linear-gradient(to_bottom,var(--border)_1px,transparent_1px)] mask-[radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)] bg-size-[24px_24px] opacity-[0.15]" />
+    <div className="relative isolate w-full overflow-x-hidden bg-background">
+      <GridBackground />
       <main className="mx-auto flex min-h-screen w-full max-w-7xl flex-col gap-14 px-5 py-10 text-foreground selection:bg-foreground selection:text-background sm:gap-16 sm:px-8 sm:py-14 lg:gap-20 lg:px-12 lg:py-16">
         <div className="relative mt-8 flex flex-col gap-6 pl-0 sm:mt-10 md:pl-8 lg:mt-12">
           <h1 className="split hero-text text-3xl font-medium tracking-tight text-foreground sm:text-4xl lg:text-5xl">
@@ -72,7 +74,7 @@ export function StartupScreen() {
               className="group rounded-full bg-foreground px-6 font-medium text-background transition-all hover:bg-foreground/90"
               onClick={() => navigate('/')}
             >
-              {isZh ? '进入工作台' : 'Open workspace'}
+              {isZh ? '开始使用' : 'Get started'}
               <ArrowRight className="ml-1.5 size-4" />
             </Button>
             <Button
@@ -94,17 +96,11 @@ export function StartupScreen() {
                 {isZh ? '开始使用' : 'Get started'}
               </h2>
             </div>
-            <div className="relative">
-              <div
-                className="absolute top-7 bottom-7 left-5 w-px bg-border sm:left-6"
-                aria-hidden="true"
-              />
-              <div className="relative flex flex-col gap-10 sm:gap-12">
-                {quickStartSteps.map((step, index) => (
-                  <QuickStartStepView key={step.title} step={step} index={index} isZh={isZh} />
-                ))}
-              </div>
-            </div>
+            <StepTimeline>
+              {quickStartSteps.map((step, index) => (
+                <QuickStartStepView key={step.title} step={step} index={index} isZh={isZh} />
+              ))}
+            </StepTimeline>
             <StartupResources isZh={isZh} />
           </section>
           <section className="workspace-section relative flex w-full flex-col gap-4">
@@ -152,40 +148,31 @@ function QuickStartStepView({
   isZh: boolean
 }) {
   return (
-    <article className="relative grid grid-cols-[2.75rem_minmax(0,1fr)] gap-4 sm:grid-cols-[3rem_minmax(0,1fr)] sm:gap-6">
-      <div className="relative z-10 grid size-10 place-items-center rounded-full border border-border bg-background text-lg font-medium sm:size-12">
-        {index + 1}
-      </div>
-      <div className="flex min-w-0 flex-col gap-4 pt-1.5 sm:pt-2.5">
+    <StepTimelineItem
+      step={index + 1}
+      title={isZh ? step.zhTitle : step.title}
+      description={isZh ? step.zhDescription : step.description}
+    >
+      {step.commands.length ? (
         <div className="flex flex-col gap-2">
-          <h3 className="text-lg leading-7 font-medium tracking-tight text-foreground sm:text-xl">
-            {isZh ? step.zhTitle : step.title}
-          </h3>
-          <p className="max-w-3xl leading-relaxed text-muted-foreground">
-            {isZh ? step.zhDescription : step.description}
-          </p>
+          {step.commands.map(({ command, label, zhLabel }) => (
+            <div key={command} className="flex flex-col gap-1.5">
+              {label ? (
+                <p className="text-xs font-medium text-muted-foreground">
+                  {isZh ? zhLabel : label}
+                </p>
+              ) : null}
+              <CommandBlock command={command} isZh={isZh} />
+            </div>
+          ))}
         </div>
-        {step.commands.length ? (
-          <div className="flex flex-col gap-2">
-            {step.commands.map(({ command, label, zhLabel }) => (
-              <div key={command} className="flex flex-col gap-1.5">
-                {label ? (
-                  <p className="text-xs font-medium text-muted-foreground">
-                    {isZh ? zhLabel : label}
-                  </p>
-                ) : null}
-                <CommandBlock command={command} isZh={isZh} />
-              </div>
-            ))}
-          </div>
-        ) : null}
-        {step.note ? (
-          <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
-            {isZh ? step.zhNote : step.note}
-          </p>
-        ) : null}
-      </div>
-    </article>
+      ) : null}
+      {step.note ? (
+        <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
+          {isZh ? step.zhNote : step.note}
+        </p>
+      ) : null}
+    </StepTimelineItem>
   )
 }
 

@@ -29,7 +29,7 @@ Relay URL 对标准部署来自受信任的应用 profile。自定义 Relay 只�
 
 “进入工作台”使用已登记设备密钥和加密 session 尝试恢复；需要重新认证时保留连接，提示用户点击 Passkey，不自动弹出验证。“使用 Passkey 登录”不携带旧 session，明确发起远程 Passkey 验证，身份匹配后保存新 session。30 天 paired token 过期时，客户端用本地设备私钥发起受限 `reauth` attach；Owner 验证设备 E2EE 持有证明后只允许 Passkey options/verify。成功后同一 profile 保存新 token 和 session；失败保留已有 profile。被撤销设备不能通过 Passkey 恢复。没有可用设备私钥时，使用已登录设备、Owner 本机或 CLI 签发的新登录链接，复用原设备身份。连接失败保留可读错误和 `Test connection`，不显示内部 Owner code 或 fingerprint。
 
-无已登记连接的浏览器只显示获取及打开一次性登录链接的编号指引，并说明首次登记后才能使用 Passkey 重新登录；已有连接时，这部分收进“在新浏览器中使用”折叠区。
+登录页直接展示获取及打开一次性登录链接的编号指引、终端命令和链接有效期说明，并说明首次登记后才能使用 Passkey 重新登录；已有连接时，指引显示在连接列表下方，不再折叠。
 
 `Test connection` 只执行 Relay 可达、Owner 在线、E2EE handshake、设备授权和 session 状态检查，不登记设备、不替代 Passkey、不批准新设备。
 
