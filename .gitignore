@@ -11,6 +11,7 @@ dist
 dist-ssr
 *.local
 .quality/
+.wrangler/
 .data/
 /restart-relay.ps1
 /docs/vendor

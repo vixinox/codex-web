@@ -1,0 +1,8 @@
+{
+  "name": "codex-web",
+  "compatibility_date": "2026-12-02",
+  "assets": {
+    "directory": "./packages/app/dist",
+    "not_found_handling": "single-page-application"
+  }
+}
