@@ -1,4 +1,5 @@
 export const RELAY_PROTOCOL_VERSION = 2 as const
+export const RELAY_CHALLENGE_TTL_MS = 10_000
 
 export { buildEnrollmentUrl, parseEnrollmentUrl } from './crypto.js'
 

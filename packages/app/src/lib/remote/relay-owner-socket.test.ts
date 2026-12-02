@@ -100,7 +100,7 @@ describe('relay Owner socket admission', () => {
     expect(socket.readyState).toBe(3)
     runtime.close()
   })
-  it.each(['paired', 'native', 'invalid'])(
+  it.each(['paired', 'routing', 'native', 'invalid'])(
     'drains messages before %s close and fails closed on decryption errors',
     async (mode) => {
       let socket!: FakeWebSocket
@@ -243,8 +243,21 @@ describe('relay Owner socket admission', () => {
         if (runtime.state === 'disconnected') order.push('close')
       })
       deliver(response)
-      await waitFor(() => spy.mock.calls.length > 0)
+      if (mode !== 'routing') await waitFor(() => spy.mock.calls.length > 0)
       if (mode !== 'native') deliver(closing)
+      if (mode === 'routing')
+        deliver(
+          encodeFrame({
+            type: 'relay.forward',
+            version: RELAY_PROTOCOL_VERSION,
+            connectionId: attachment.connectionId,
+            payload: encodeFrame({
+              type: 'connection.close',
+              version: RELAY_PROTOCOL_VERSION,
+              code: 'paired',
+            }),
+          }),
+        )
       socket.readyState = 3
       socket.onclose?.(new CloseEvent('close', { code: 4002, reason: 'closed_by_owner' }))
       await Promise.resolve()
@@ -257,7 +270,7 @@ describe('relay Owner socket admission', () => {
       else expect(await outcome).toEqual({ value: { signedIn: true } })
       await waitFor(() => runtime.state === 'disconnected')
       expect(order).toEqual(mode === 'invalid' ? ['close'] : ['response', 'close'])
-      expect(spy).toHaveBeenCalledTimes(mode === 'paired' ? 2 : 1)
+      expect(spy).toHaveBeenCalledTimes(mode === 'paired' || mode === 'routing' ? 2 : 1)
       runtime.close()
     },
   )

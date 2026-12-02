@@ -14,6 +14,7 @@ import {
   importPublicKey,
   createSessionContext,
   serializeKeyPair,
+  verifyPairedClientToken,
   type SerializedKeyPair,
   type SessionKey,
 } from '@codex-web/protocol/relay/crypto'
@@ -374,6 +375,41 @@ void test('keeps the relay owner connection alive while pong responses arrive', 
     assert.ok(socket.pingCount >= 4)
     assert.equal(socket.closeReason, undefined)
   })
+})
+
+void test('registers five-minute invitations in the Relay clock when the Owner clock is ahead', async (t) => {
+  const ownerNow = 1_000_000
+  t.mock.method(Date, 'now', () => ownerNow)
+  await withHarness(async ({ connector, socket }) => {
+    // The harness challenge has five seconds left of its ten-second Relay lifetime.
+    const relayNow = ownerNow - 5_000
+    await connector.registerEnrollmentReference('AAAAAAAAAAAAAAAAAAAAAAAA', ownerNow + 300_000)
+    const registration = socket.sent
+      .map(parseRelayFrame)
+      .find((frame) => frame?.type === 'relay.enrollment.register')
+    assert.ok(registration?.type === 'relay.enrollment.register')
+    assert.equal(registration.expiresAt, relayNow + 300_000)
+    assert.equal(connector.hasEnrollmentReference(registration.reference), true)
+  }, true)
+})
+
+void test('issues paired tokens within the Relay thirty-day limit when the Owner clock is ahead', async (t) => {
+  const ownerNow = 1_000_000
+  t.mock.method(Date, 'now', () => ownerNow)
+  await withHarness(async ({ connector }) => {
+    const identity = await connector.trust.identity()
+    const relayNow = ownerNow - 5_000
+    const token = await connector.createPairedClientToken('device')
+    const claims = await verifyPairedClientToken(
+      token,
+      identity.signingPublicKey,
+      { nodeId: identity.nodeId, deviceId: 'device', trustEpoch: identity.trustEpoch },
+      { now: relayNow },
+    )
+    assert.ok(claims)
+    assert.equal(claims.expiresAt, relayNow + 30 * 24 * 60 * 60 * 1000)
+    assert.equal(claims.expired, false)
+  }, true)
 })
 
 void test('rejects repeated challenges instead of replacing an authenticated socket identity', async () => {

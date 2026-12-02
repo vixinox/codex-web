@@ -58,6 +58,8 @@ Owner code、普通 `remote.loginQr` management request 和 fingerprint 人工�
 
 Relay v2 使用 Owner 本地持有的 ECDSA P-256 身份签署 challenge proof 与 paired token。Relay 不需要 Owner/Relay 共享 admission secret；它验证节点身份、设备 token 和路由字段，但 Owner 仍独占设备授权、Passkey、session 及业务方法。Relay 资源上限、可信代理和来源封禁在 Relay 部署配置中设置。
 
+Relay challenge 的有效期固定为 10 秒。Owner 根据该 challenge 的到期时间与本机接收时间估算 Relay 时钟，将 enrollment reference 注册与 paired token 签发的 `expiresAt` 换算到 Relay 时钟；传输延迟只会保守缩短有效期，避免 Owner 时钟略快时触发 Relay 最长 5 分钟邀请或 30 天 token 的上限。Owner 自身仍独立按本机到期时间校验邀请和 session，不延长邀请或放宽 Relay 上限。
+
 已认证 Owner 可接收业务正文、宿主路径、命令、diff、工具输出和 Interaction 结果；服务端不按内容特征脱敏、替换路径或静默截断。凭据库、私钥和服务端密钥不新增读取入口，认证授权、受控目录检查与资源容量限制继续有效。未知 runtime 通知不建立任意 raw extension 外发通道：Conversation adapter 明确映射或产生诊断，workspace 事件按实际消费者路由。
 
 已认证业务方法的错误使用 Owner 专用 DTO：稳定 `code`、`retryable`、可选 `params`，以及原始 `message?: string`、`details?: string`。仅提取显式 Error/cause 的消息及字符串详情，不返回 stack、请求对象或凭据对象。未认证、握手、admission 和 Relay 错误维持原公开合同；Owner 详细错误不自动进入日志。

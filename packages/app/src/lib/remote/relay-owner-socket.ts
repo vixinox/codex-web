@@ -183,6 +183,9 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
     if (frame.type !== 'relay.forward' || frame.connectionId !== connectionId) return
     const payload = parseFrame(frame.payload)
     if (!payload) return
+    // The Relay forwards its routing-close marker before closing the socket. Only encrypted
+    // close records are authoritative; let the native close drain earlier encrypted responses.
+    if (payload.type === 'connection.close') return
     if (!key || !isEncryptedFrame(payload) || payload.sequence !== receiveSequence + 1) {
       failed = true
       socket.close(1008, 'owner_record_invalid')

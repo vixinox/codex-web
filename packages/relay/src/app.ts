@@ -8,6 +8,7 @@ import {
   isRelayEnrollmentUnregisterFrame,
   parseFrame,
   RELAY_PROTOCOL_VERSION,
+  RELAY_CHALLENGE_TTL_MS,
   type ConnectionRole,
 } from '@codex-web/protocol/relay'
 import { TelemetryErrorCode } from '@codex-web/telemetry/errors'
@@ -173,7 +174,10 @@ function createWebSocketHandlers(
         return
       }
       reservation.onExpired?.(() => closeSocket(ws, 1008, 'attach_timeout'))
-      challenge = { nonce: randomBytes(32).toString('base64url'), expiresAt: Date.now() + 10_000 }
+      challenge = {
+        nonce: randomBytes(32).toString('base64url'),
+        expiresAt: Date.now() + RELAY_CHALLENGE_TTL_MS,
+      }
       ws.send(
         encodeFrame({ type: 'relay.challenge', version: RELAY_PROTOCOL_VERSION, ...challenge }),
       )

@@ -5,6 +5,7 @@ import {
   isRelayClientConnectedFrame,
   parseFrame,
   RELAY_PROTOCOL_VERSION,
+  RELAY_CHALLENGE_TTL_MS,
   type OwnerIdentity,
 } from '@codex-web/protocol/relay'
 import {
@@ -57,6 +58,7 @@ export class OwnerConnector {
   private running = false
   private protocolVersionMismatch = false
   private lastRelayActivity = 0
+  private relayClockOffsetMs = 0
   private reconnectTimer?: ReturnType<typeof setTimeout>
   private relayReadyTimer?: ReturnType<typeof setTimeout>
   private heartbeatTimer?: ReturnType<typeof setInterval>
@@ -138,7 +140,7 @@ export class OwnerConnector {
       nodeId: identity.nodeId,
       trustEpoch: identity.trustEpoch,
       deviceId,
-      expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+      expiresAt: Date.now() + this.relayClockOffsetMs + 30 * 24 * 60 * 60 * 1000,
     })
   }
 
@@ -149,7 +151,7 @@ export class OwnerConnector {
         type: 'relay.enrollment.register',
         version: RELAY_PROTOCOL_VERSION,
         reference,
-        expiresAt,
+        expiresAt: expiresAt + this.relayClockOffsetMs,
       })
   }
 
@@ -365,12 +367,14 @@ export class OwnerConnector {
       if (
         this.relayPhase !== 'challenge' ||
         frame.expiresAt <= Date.now() ||
-        frame.expiresAt - Date.now() > 10_000
+        frame.expiresAt - Date.now() > RELAY_CHALLENGE_TTL_MS
       ) {
         this.socket?.close?.(1008, 'invalid_relay_challenge')
         return
       }
       this.relayPhase = 'ready'
+      // Receipt time conservatively includes transit delay, so registration never gains extra TTL.
+      this.relayClockOffsetMs = frame.expiresAt - RELAY_CHALLENGE_TTL_MS - Date.now()
       await this.sendRelayAttach(frame.nonce, socket, frame.expiresAt)
       return
     }

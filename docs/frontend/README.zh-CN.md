@@ -45,6 +45,8 @@ Passkey 参数由浏览器原生 `PublicKeyCredential.parseRequestOptionsFromJSO
 
 Relay adapter 串行解密已收到的加密帧。原生 socket close 到达时，Owner runtime 先等待该 socket 的已收消息交付，再处理关闭；避免成功登录响应被正常的 paired 收尾抢先判为失败。解密失败后不交付排队的后续消息，旧 socket 的延迟消息/关闭不得影响替代连接。
 
+Relay 转发的明文 `connection.close` 只用于结束路由，前端不将其作为可信关闭原因或非法加密记录；只有 E2EE 关闭消息可传递认证原因，原生 socket 关闭仍须等待已收到的加密响应处理完成。
+
 已登记设备可以从管理面生成登录链接。生成链接需要当前有效的已配对 session；如果 remote Passkey 已配置，还需要一次 step-up。首次消费登记设备，重复登录不增加设备条目。
 
 ## Connection 设置页面
