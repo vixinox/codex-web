@@ -1,6 +1,6 @@
 import { TelemetryErrorCode, type KnownTelemetryErrorCode } from '@codex-web/telemetry/errors'
 
-export type RelayFailureCode = Extract<KnownTelemetryErrorCode, `relay.${string}`>
+export type RelayFailureCode = Extract<KnownTelemetryErrorCode, `relay.${string}`> | 'relay.busy'
 
 export type RelayCloseContext = 'attach' | 'enrollment' | 'frame' | 'text-frame' | 'session-missing'
 
@@ -17,11 +17,8 @@ export function mapRelaySocketClose(
   failure: RelayFailureCode,
   context: RelayCloseContext,
 ): RelaySocketClose {
-  if (context === 'attach') {
-    return failure === TelemetryErrorCode.relayAttachOwnerConflict
-      ? { code: 1008, reason: 'owner_code_conflict' }
-      : { code: 1008, reason: 'attach_rejected' }
-  }
+  if (failure === 'relay.busy') return { code: 1013, reason: 'relay_busy' }
+  if (context === 'attach') return { code: 1008, reason: 'attach_rejected' }
   if (context === 'enrollment') return { code: 1008, reason: 'invalid_enrollment_reference' }
   if (context === 'session-missing') return { code: 1008, reason: 'session_not_found' }
   if (context === 'text-frame') return { code: 1003, reason: 'text frames required' }

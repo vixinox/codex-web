@@ -34,6 +34,39 @@ function ready(socket: FakeSocket) {
 }
 
 describe('Owner runtime controller', () => {
+  it('stops automatic reconnect after a protocol version failure and permits explicit retry', async () => {
+    vi.useFakeTimers()
+    const sockets: FakeSocket[] = []
+    const factory = vi.fn(() => {
+      const socket = new FakeSocket()
+      sockets.push(socket)
+      return socket
+    })
+    const controller = createOwnerRuntimeController(createOwnerRuntime(factory))
+    try {
+      const connected = controller.connect({ url: 'ws://owner' })
+      sockets[0].open()
+      ready(sockets[0])
+      await connected
+      sockets[0].receive({ type: 'close', code: 'protocol_version_mismatch' })
+      expect(controller.state).toMatchObject({
+        transport: 'failed',
+        authentication: 'version-mismatch',
+        runtime: 'blocked',
+        reconnectAttempt: 0,
+      })
+      await vi.runAllTimersAsync()
+      expect(factory).toHaveBeenCalledTimes(1)
+      const retried = controller.retry()
+      sockets[1].open()
+      ready(sockets[1])
+      await retried
+      expect(controller.state.transport).toBe('connected')
+    } finally {
+      controller.close()
+      vi.useRealTimers()
+    }
+  })
   it('does not reconnect a healthy connection after connect replaces the previous transport', async () => {
     vi.useFakeTimers()
     const sockets: FakeSocket[] = []
@@ -165,6 +198,9 @@ describe('Owner runtime controller', () => {
     await vi.advanceTimersByTimeAsync(10)
     sockets[1].onerror?.(new Event('error'))
     expect(controller.state).toMatchObject({ transport: 'failed', reconnectAttempt: 0 })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(sockets).toHaveLength(2)
+    expect(controller.state.transport).toBe('failed')
 
     controller.close()
     vi.useRealTimers()

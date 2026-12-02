@@ -19,6 +19,11 @@ import type {
   OwnerTransport,
 } from './session/contracts.js'
 import { OrderedOwnerSender } from './session/ordered-sender.js'
+import {
+  isCandidateRequestBlocked,
+  isInitialAdmissionInvalid,
+  isRecoveryRequestBlocked,
+} from './session/recovery-admission.js'
 export { OwnerMethodError } from './errors.js'
 export type {
   OwnerAdmission,
@@ -91,11 +96,7 @@ export class OwnerSessionRuntime {
     })
     this.removeCloseListener = this.transport.onClose(() => this.shutdown())
 
-    if (
-      this.transport.kind === 'relay' &&
-      ((!this.transport.pairedDeviceId && !this.transport.enrollmentCandidate) ||
-        this.transport.e2eeVerified !== true)
-    ) {
+    if (isInitialAdmissionInvalid(this.transport)) {
       void this.rejectConnection('UNAUTHORIZED', 'Remote admission is not valid.', 1008)
     }
   }
@@ -150,6 +151,7 @@ export class OwnerSessionRuntime {
       this.session = this.options.localAdmission
     } else if (
       this.transport.kind === 'relay' &&
+      !this.transport.recoveryOnly &&
       frame.sessionToken &&
       this.options.resumeSession
     ) {
@@ -206,12 +208,11 @@ export class OwnerSessionRuntime {
       })
       return
     }
-    if (
-      this.transport.kind === 'relay' &&
-      this.transport.enrollmentCandidate &&
-      !this.transport.promoted &&
-      !['owner.enrollment.redeem'].includes(methodName)
-    ) {
+    if (isRecoveryRequestBlocked(this.transport, methodName)) {
+      await this.respondError(requestId, AUTH_FAILURE)
+      return
+    }
+    if (isCandidateRequestBlocked(this.transport, methodName)) {
       await this.respondError(requestId, AUTH_FAILURE)
       return
     }
@@ -294,13 +295,8 @@ export class OwnerSessionRuntime {
       signal,
       requestId,
       authenticate: async (admission) => {
-        if (
-          this.transport.kind === 'relay' &&
-          ((!this.transport.pairedDeviceId && !this.transport.enrollmentCandidate) ||
-            this.transport.e2eeVerified !== true)
-        ) {
-          throw new OwnerMethodError('UNAUTHORIZED')
-        }
+        if (this.closed || signal.aborted) throw new OwnerMethodError('UNAUTHORIZED')
+        if (isInitialAdmissionInvalid(this.transport)) throw new OwnerMethodError('UNAUTHORIZED')
         if (!admission.ownerId || !admission.sessionId) throw new OwnerMethodError('UNAUTHORIZED')
         this.session = admission
       },

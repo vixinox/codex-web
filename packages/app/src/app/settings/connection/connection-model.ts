@@ -13,6 +13,7 @@ export type ConnectionSnapshot = {
 
 export type EnrollmentInvitation = {
   reference: string
+  nodeId: string
   expiresAt: string
   appOrigin: string
 }
@@ -24,10 +25,14 @@ export function parseEnrollmentInvitation(value: unknown): EnrollmentInvitation 
   if (
     Object.keys(invitation).some(
       (key) =>
-        !['reference', 'expiresAt', 'appOrigin', 'active', 'consumed', 'issuer'].includes(key),
+        !['reference', 'nodeId', 'expiresAt', 'appOrigin', 'active', 'consumed', 'issuer'].includes(
+          key,
+        ),
     ) ||
     typeof invitation.reference !== 'string' ||
     !/^[A-Za-z0-9_-]{16,256}$/u.test(invitation.reference) ||
+    typeof invitation.nodeId !== 'string' ||
+    !/^[A-Za-z0-9_-]{43}$/u.test(invitation.nodeId) ||
     typeof invitation.expiresAt !== 'string' ||
     typeof invitation.appOrigin !== 'string' ||
     !Number.isFinite(Date.parse(invitation.expiresAt))
@@ -35,6 +40,7 @@ export function parseEnrollmentInvitation(value: unknown): EnrollmentInvitation 
     throw new Error('Invalid enrollment invitation response')
   return {
     reference: invitation.reference,
+    nodeId: invitation.nodeId,
     expiresAt: invitation.expiresAt,
     appOrigin: invitation.appOrigin,
   }

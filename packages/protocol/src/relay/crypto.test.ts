@@ -10,11 +10,122 @@ import {
   serializeKeyPair,
   importPrivateKey,
   importPublicKey,
+  generateSigningKeyPair,
+  serializeSigningKeyPair,
+  createOwnerIdentity,
+  verifyOwnerIdentity,
+  signOwnerAttachProof,
+  verifyOwnerAttachProof,
+  signPairedClientToken,
+  verifyPairedClientToken,
+  createSessionContext,
+  validateEcdhKeyPair,
+  validateSigningKeyPair,
+  buildEnrollmentUrl,
+  parseEnrollmentUrl,
 } from './crypto.js'
 
 test('persistent device keys are non-exportable', async () => {
   const pair = await generatePersistentDeviceKeyPair()
   assert.equal((pair.privateKey as CryptoKey).extractable, false)
+})
+
+test('v2 identities, attach proofs, and paired tokens bind to the intended owner and socket', async () => {
+  const owner = await generateSigningKeyPair()
+  const serialized = await serializeSigningKeyPair(owner)
+  assert.equal(await validateSigningKeyPair(serialized), true)
+  const identity = await createOwnerIdentity(owner.privateKey, {
+    ownerPublicKey: (await serializeKeyPair(await generateKeyPair())).publicKey,
+    trustEpoch: 3,
+  })
+  assert.equal(await verifyOwnerIdentity(identity), true)
+  assert.equal(await verifyOwnerIdentity({ ...identity, trustEpoch: 4 }), false)
+
+  const nonce = Buffer.alloc(32, 7).toString('base64url')
+  const proof = await signOwnerAttachProof(owner.privateKey, identity, nonce, 'socket-a')
+  assert.equal(await verifyOwnerAttachProof(identity, nonce, 'socket-a', proof), true)
+  assert.equal(await verifyOwnerAttachProof(identity, nonce, 'socket-b', proof), false)
+
+  const claims = { nodeId: identity.nodeId, deviceId: 'device-a', trustEpoch: 3, expiresAt: 1_000 }
+  const token = await signPairedClientToken(owner.privateKey, claims)
+  assert.deepEqual(
+    await verifyPairedClientToken(token, serialized.publicKey, claims, { now: 999 }),
+    { ...claims, expired: false },
+  )
+  assert.deepEqual(
+    await verifyPairedClientToken(token, serialized.publicKey, claims, {
+      now: 1_000,
+      allowExpired: true,
+    }),
+    { ...claims, expired: true },
+  )
+  assert.equal(
+    await verifyPairedClientToken(
+      token,
+      serialized.publicKey,
+      { ...claims, deviceId: 'device-b' },
+      { now: 999 },
+    ),
+    null,
+  )
+})
+
+test('identity verification validates the ECDH key and strict runtime shape, not just the signature', async () => {
+  const owner = await generateSigningKeyPair()
+  const ownerPublicKey = (await serializeKeyPair(await generateKeyPair())).publicKey
+  const identity = await createOwnerIdentity(owner.privateKey, { ownerPublicKey, trustEpoch: 0 })
+  assert.equal(await verifyOwnerIdentity({ ...identity, trustEpoch: -1 }), false)
+  assert.equal(await verifyOwnerIdentity({ ...identity, extra: true } as never), false)
+  const jwk = JSON.parse(ownerPublicKey)
+  await assert.rejects(importPublicKey(JSON.stringify({ ...jwk, d: 'A'.repeat(43) })))
+  await assert.rejects(importPublicKey(JSON.stringify({ ...jwk, ext: true })))
+  await assert.rejects(
+    createOwnerIdentity(owner.privateKey, {
+      ownerPublicKey: JSON.stringify({ ...jwk, x: 'A'.repeat(43), y: 'A'.repeat(43) }),
+      trustEpoch: 0,
+    }),
+  )
+})
+
+test('enrollment URLs bind exactly one node and reference in a fragment', () => {
+  const reference = Buffer.alloc(18, 7).toString('base64url')
+  const nodeId = Buffer.alloc(32, 8).toString('base64url')
+  const url = buildEnrollmentUrl('https://app.test', reference, nodeId, 'connection')
+  for (const origin of ['http://app.test', 'ftp://localhost', 'https://user:password@app.test'])
+    assert.throws(() => buildEnrollmentUrl(origin, reference, nodeId))
+  assert.throws(() => buildEnrollmentUrl('https://app.test', 'invalid', nodeId))
+  assert.throws(() => buildEnrollmentUrl('https://app.test', reference, 'invalid'))
+  assert.deepEqual(parseEnrollmentUrl(url, 'https://app.test'), {
+    reference,
+    nodeId,
+    next: 'connection',
+  })
+  for (const invalid of [
+    `${url}&ref=${reference}`,
+    `${url}&unknown=1`,
+    url.replace('#', '?'),
+    url.replace('next=connection', 'next=https://evil.test'),
+    url.replace(`node=${nodeId}`, 'node=missing'),
+  ])
+    assert.equal(parseEnrollmentUrl(invalid, 'https://app.test'), null)
+})
+
+test('v2 session context fences each socket and validates stored key-pair correspondence', async () => {
+  const keys = await serializeKeyPair(await generateKeyPair())
+  assert.equal(await validateEcdhKeyPair(keys), true)
+  const mismatched = await serializeKeyPair(await generateKeyPair())
+  assert.equal(await validateEcdhKeyPair({ ...keys, publicKey: mismatched.publicKey }), false)
+  const input = {
+    nodeId: 'n',
+    trustEpoch: 1,
+    ownerPublicKey: 'owner',
+    clientPublicKey: 'client',
+    connectionId: 'socket-a',
+  }
+  assert.notEqual(
+    createSessionContext(input),
+    createSessionContext({ ...input, connectionId: 'socket-b' }),
+  )
 })
 
 const ECDH_ALGORITHM = { name: 'ECDH', namedCurve: 'P-256' } as const

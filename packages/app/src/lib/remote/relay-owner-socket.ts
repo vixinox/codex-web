@@ -2,9 +2,13 @@ import { deriveSessionKey, decryptPayload, encryptPayload, importPublicKey } fro
 import {
   encodeFrame,
   isEncryptedFrame,
+  isOwnerIdentity,
+  isRelayChallengeFrame,
+  hasRelayVersionMismatch,
   parseFrame,
   RELAY_PROTOCOL_VERSION,
 } from '@codex-web/protocol/relay'
+import { createSessionContext, verifyOwnerIdentity } from '@codex-web/protocol/relay/crypto'
 import type { RelayAttachFrame } from '@codex-web/protocol/relay'
 
 export type RelayTarget = {
@@ -16,6 +20,8 @@ export type RelayTarget = {
   privateKey: CryptoKey
   enrollmentReference?: string
   expectedOwnerPublicKey?: string
+  expectedSigningPublicKey?: string
+  reauth?: boolean
 }
 
 export function createRelayOwnerSocket(url: string, target: RelayTarget) {
@@ -30,29 +36,81 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
   let received = Promise.resolve()
   let failed = false
   let handshakeStarted = false
+  let handshakeConfirmed = false
+  let attached = false
+  let transportClosed = false
+  let sendChain = Promise.resolve()
+  let queuedBytes = 0
+  const attachConnectionId = crypto.randomUUID()
   const queued: string[] = []
   const originalSend = socket.send.bind(socket)
+  socket.addEventListener('close', () => {
+    transportClosed = true
+  })
 
   socket.send = ((value: string) => {
-    if (!key || !connectionId) {
+    if (failed || transportClosed) return
+    const bytes = new TextEncoder().encode(value).byteLength
+    if (queuedBytes + bytes > 1024 * 1024) {
+      failed = true
+      socket.close(1013, 'slow_consumer')
+      return
+    }
+    if (!key || !connectionId || !handshakeConfirmed) {
+      queuedBytes += bytes
       queued.push(value)
       return
     }
-    void encryptPayload(key, value, ++sendSequence).then((encrypted) => {
-      originalSend(
-        encodeFrame({
-          type: 'relay.forward',
-          version: RELAY_PROTOCOL_VERSION,
-          connectionId: connectionId!,
-          payload: encodeFrame(encrypted),
-        }),
-      )
-      return undefined
-    })
+    queuedBytes += bytes
+    const sessionKey = key
+    const routeId = connectionId
+    sendChain = sendChain
+      .then(async () => {
+        if (failed || transportClosed) return undefined
+        const encrypted = await encryptPayload(sessionKey, value, ++sendSequence)
+        if (failed || transportClosed) return undefined
+        originalSend(
+          encodeFrame({
+            type: 'relay.forward',
+            version: RELAY_PROTOCOL_VERSION,
+            connectionId: routeId,
+            payload: encodeFrame(encrypted),
+          }),
+        )
+        return undefined
+      })
+      .catch(() => {
+        failed = true
+        socket.close(1008, 'owner_channel_failed')
+      })
+      .finally(() => {
+        queuedBytes -= bytes
+      })
   }) as typeof socket.send
 
   socket.addEventListener('open', () => {
-    const attachConnectionId = crypto.randomUUID()
+    // Relay sends a v2 challenge before accepting the single attach frame.
+  })
+  socket.addEventListener('message', (event) => {
+    if (hasRelayVersionMismatch(String(event.data))) {
+      event.stopImmediatePropagation()
+      failed = true
+      socket.dispatchEvent(
+        new MessageEvent('message', {
+          data: JSON.stringify({ type: 'close', code: 'protocol_version_mismatch' }),
+        }),
+      )
+      socket.close(1002, 'protocol_version_mismatch')
+      return
+    }
+    const challenge = parseFrame(String(event.data))
+    if (!challenge || !isRelayChallengeFrame(challenge)) return
+    event.stopImmediatePropagation()
+    if (attached || challenge.expiresAt <= Date.now()) {
+      socket.close(1008, 'relay_challenge_expired')
+      return
+    }
+    attached = true
     let frame: RelayAttachFrame
     if (target.enrollmentReference) {
       frame = {
@@ -61,6 +119,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
         role: 'client',
         connectionId: attachConnectionId,
         admission: 'enrollment',
+        nodeId: target.nodeId!,
         reference: target.enrollmentReference,
       }
     } else {
@@ -77,6 +136,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
         clientToken: target.clientToken,
         trustEpoch: target.trustEpoch,
         deviceId: target.deviceId,
+        ...(target.reauth ? { admission: 'reauth' as const } : {}),
       }
     }
     originalSend(encodeFrame(frame))
@@ -86,22 +146,48 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
     if (!frame) return
     event.stopImmediatePropagation()
     if (frame.type === 'relay.ready') {
-      if (frame.role !== 'client') return
-      connectionId = frame.connectionId
-      relayNodeId = frame.nodeId
-      relayTrustEpoch =
-        'trustEpoch' in frame && typeof frame.trustEpoch === 'number' ? frame.trustEpoch : null
-      relayOwnerPublicKey =
-        'ownerPublicKey' in frame && typeof frame.ownerPublicKey === 'string'
-          ? frame.ownerPublicKey
-          : null
-      void startHandshake()
+      if (
+        frame.role !== 'client' ||
+        frame.connectionId !== attachConnectionId ||
+        frame.nodeId !== frame.identity.nodeId ||
+        (target.nodeId && frame.nodeId !== target.nodeId) ||
+        !isOwnerIdentity(frame.identity)
+      ) {
+        socket.close(1008, 'invalid_relay_ready')
+        return
+      }
+      void verifyOwnerIdentity(frame.identity)
+        .then((valid) => {
+          if (failed || transportClosed || socket.readyState !== 1) return undefined
+          if (
+            !valid ||
+            (target.expectedOwnerPublicKey &&
+              target.expectedOwnerPublicKey !== frame.identity.ownerPublicKey) ||
+            (target.expectedSigningPublicKey &&
+              target.expectedSigningPublicKey !== frame.identity.signingPublicKey) ||
+            (target.trustEpoch !== undefined && target.trustEpoch !== frame.identity.trustEpoch)
+          ) {
+            socket.close(1008, 'owner_identity_mismatch')
+            return undefined
+          }
+          connectionId = frame.connectionId
+          relayNodeId = frame.nodeId
+          relayTrustEpoch = frame.identity.trustEpoch
+          relayOwnerPublicKey = frame.identity.ownerPublicKey
+          void startHandshake()
+          return undefined
+        })
+        .catch(() => socket.close(1008, 'owner_identity_invalid'))
       return
     }
     if (frame.type !== 'relay.forward' || frame.connectionId !== connectionId) return
     const payload = parseFrame(frame.payload)
     if (!payload) return
-    if (!key || !isEncryptedFrame(payload) || payload.sequence !== receiveSequence + 1) return
+    if (!key || !isEncryptedFrame(payload) || payload.sequence !== receiveSequence + 1) {
+      failed = true
+      socket.close(1008, 'owner_record_invalid')
+      return
+    }
     receiveSequence = payload.sequence
     const sessionKey = key
     received = received
@@ -111,7 +197,11 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
         const handshake = parseFrame(value)
         if (handshake?.type === 'handshake.ok') {
           if (
+            handshakeConfirmed ||
+            handshake.connectionId !== connectionId ||
             handshake.nodeId !== (target.nodeId ?? relayNodeId ?? handshake.nodeId) ||
+            handshake.trustEpoch !== relayTrustEpoch ||
+            handshake.ownerPublicKey !== relayOwnerPublicKey ||
             (target.trustEpoch !== undefined && handshake.trustEpoch !== target.trustEpoch) ||
             handshake.clientPublicKey !== target.publicKey
           )
@@ -121,7 +211,11 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
             target.expectedOwnerPublicKey !== handshake.ownerPublicKey
           )
             throw new Error('Owner identity does not match the saved connection.')
-          for (const queuedValue of queued.splice(0)) socket.send(queuedValue)
+          handshakeConfirmed = true
+          for (const queuedValue of queued.splice(0)) {
+            queuedBytes -= new TextEncoder().encode(queuedValue).byteLength
+            socket.send(queuedValue)
+          }
           return undefined
         }
         if (handshake?.type === 'connection.close') {
@@ -138,6 +232,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
           socket.close(1000, handshake.code)
           return undefined
         }
+        if (!handshakeConfirmed) throw new Error('Owner handshake confirmation is required.')
         socket.dispatchEvent(new MessageEvent('message', { data: value }))
         return undefined
       })
@@ -167,11 +262,19 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
       if (target.expectedOwnerPublicKey && target.expectedOwnerPublicKey !== ownerPublicKey)
         throw new Error('Owner identity does not match the saved connection.')
       const ownerKey = await importPublicKey(ownerPublicKey)
+      if (failed || transportClosed || socket.readyState !== 1) return
       key = (await deriveSessionKey(
         target.privateKey,
         ownerKey,
-        `codex-web-relay/v1/${handshakeNodeId}/${handshakeTrustEpoch}/${ownerPublicKey}/${target.publicKey}`,
+        createSessionContext({
+          nodeId: handshakeNodeId,
+          trustEpoch: handshakeTrustEpoch,
+          ownerPublicKey,
+          clientPublicKey: target.publicKey,
+          connectionId: connectionId!,
+        }),
       )) as unknown as CryptoKey
+      if (failed || transportClosed || socket.readyState !== 1) return
       originalSend(
         encodeFrame({
           type: 'relay.forward',
@@ -181,6 +284,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
             type: 'handshake',
             version: RELAY_PROTOCOL_VERSION,
             nodeId: handshakeNodeId,
+            connectionId: connectionId!,
             clientPublicKey: target.publicKey,
             trustEpoch: handshakeTrustEpoch,
           }),

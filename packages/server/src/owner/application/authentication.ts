@@ -93,6 +93,7 @@ export function createAuthenticationOperations(dependencies: Dependencies) {
         !isRecord(input.response)
       )
         throw new OwnerMethodError('INVALID_PARAMS')
+      let issuedSessionToken: string | undefined
       try {
         const session = await authDomain.authenticate(
           input.challengeId,
@@ -104,18 +105,39 @@ export function createAuthenticationOperations(dependencies: Dependencies) {
           },
           context.transport.pairedDeviceId,
         )
+        issuedSessionToken = session.token
+        let clientToken: string | undefined
+        if (context.transport.recoveryOnly) {
+          const deviceId = context.transport.pairedDeviceId
+          if (
+            !deviceId ||
+            !dependencies.remote ||
+            !(await authDomain.isDeviceAuthorized(deviceId)) ||
+            !(await dependencies.remote.listDevices()).some((device) => device.id === deviceId)
+          )
+            throw new OwnerMethodError('UNAUTHORIZED')
+          clientToken = await dependencies.remote.createPairedClientToken(deviceId)
+          if (
+            !(await authDomain.isDeviceAuthorized(deviceId)) ||
+            !(await dependencies.remote.listDevices()).some((device) => device.id === deviceId)
+          )
+            throw new OwnerMethodError('UNAUTHORIZED')
+        }
         await context.authenticate({
           ownerId: dependencies.ownerId!,
           sessionId: session.sessionId,
           sessionToken: session.token,
           stepUpAt: Date.now(),
         })
+        if (clientToken) context.transport.completeRecovery?.()
         return {
           ownerId: dependencies.ownerId!,
           token: session.token,
           expiresAt: session.expiresAt,
+          ...(clientToken ? { clientToken } : {}),
         }
       } catch (error) {
+        if (issuedSessionToken) await authDomain?.logout(issuedSessionToken).catch(() => undefined)
         throw new OwnerMethodError(
           error instanceof Error ? error.message : 'PASSKEY_INVALID',
           false,

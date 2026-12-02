@@ -11,7 +11,11 @@ import {
   type OwnerRuntimeController as SessionController,
 } from './runtime-controller'
 import { setOwnerBridge } from '@/lib/bridge/owner-runtime'
-import { loadConnectionProfile, loadConnectionProfileSession } from '@/lib/remote/device-key-store'
+import {
+  isPairedClientTokenExpired,
+  loadConnectionProfile,
+  loadConnectionProfileSession,
+} from '@/lib/remote/device-key-store'
 import { createRelayOwnerSocket } from '@/lib/remote/relay-owner-socket'
 import { AUTH_EXPIRED_EVENT } from '@/lib/auth/auth-expiry'
 import { presentAppError } from '@/lib/errors/presentation'
@@ -47,7 +51,6 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
   const active = local || selectedProfileId !== undefined
   const remoteSocketRef = React.useRef<WebSocket | null>(null)
   const remoteSocketBuilderRef = React.useRef<(() => WebSocket) | null>(null)
-  const [connectionRevision, setConnectionRevision] = React.useState(0)
   const runtime = React.useMemo(() => {
     const existing = runtimes.get(key)
     if (existing) return existing
@@ -113,15 +116,6 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
         if (current.transport === 'connected' && current.authentication === 'unauthenticated')
           rejectRemote()
       }
-      if (
-        current.transport === 'failed' &&
-        current.authentication !== 'revoked' &&
-        current.reconnectAttempt === 0
-      ) {
-        setOwnerBridge(null)
-        if (runtime.isAuthenticationRejection()) rejectRemote()
-        setConnectionRevision((revision) => revision + 1)
-      }
     })
     const connect = async () => {
       if (local) {
@@ -152,6 +146,8 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
         publicKey: profile.publicKey,
         privateKey: profile.privateKey,
         expectedOwnerPublicKey: profile.ownerPublicKey,
+        expectedSigningPublicKey: profile.signingPublicKey,
+        reauth: isPairedClientTokenExpired(profile.pairedClientToken),
       }
       remoteSocketRef.current = createRelayOwnerSocket(profile.relayUrl, socketTarget)
       remoteSocketBuilderRef.current = () => createRelayOwnerSocket(profile.relayUrl, socketTarget)
@@ -201,7 +197,7 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
       }, 0)
       runtimeDisposalTimers.set(runtime, disposalTimer)
     }
-  }, [active, key, local, runtime, selectedProfileId, connectionRevision])
+  }, [active, key, local, runtime, selectedProfileId])
 
   const request = React.useCallback<OwnerRuntimeController['request']>(
     (method, params, options) => runtime.request(method, params, options),

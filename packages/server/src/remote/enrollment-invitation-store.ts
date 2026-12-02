@@ -47,6 +47,7 @@ export class EnrollmentInvitationStore {
       return null
     }
     return {
+      nodeId: entry.nodeId,
       expiresAt: entry.expiresAt,
       consumed: entry.consumed,
       issuer: entry.issuer,

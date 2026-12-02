@@ -18,9 +18,10 @@ describe('connection model', () => {
     expect(formatDeviceDate(null)).toBe('Never')
     expect(formatDeviceDate('invalid')).toBe('Unknown')
   })
-  it('accepts a reference-only enrollment invitation', () => {
+  it('accepts an identity-anchored enrollment invitation', () => {
     const invitation = {
       reference: 'enrollment-reference-1234',
+      nodeId: 'A'.repeat(43),
       expiresAt: new Date(Date.now() + 300_000).toISOString(),
       appOrigin: 'https://codex.example',
     }

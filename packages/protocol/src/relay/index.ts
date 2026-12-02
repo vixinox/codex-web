@@ -1,4 +1,16 @@
-export const RELAY_PROTOCOL_VERSION = 1 as const
+export const RELAY_PROTOCOL_VERSION = 2 as const
+
+export { buildEnrollmentUrl, parseEnrollmentUrl } from './crypto.js'
+
+/** Run before the strict union parser so callers can stop futile version retries. */
+export function hasRelayVersionMismatch(value: string): boolean {
+  try {
+    const frame: unknown = JSON.parse(value)
+    return isRecord(frame) && 'version' in frame && frame.version !== RELAY_PROTOCOL_VERSION
+  } catch {
+    return false
+  }
+}
 
 export type ConnectionRole = 'owner' | 'client'
 
@@ -8,24 +20,30 @@ export const MAX_ROUTE_ID_BYTES = 128
 type RelayAttachBase = {
   type: 'relay.attach'
   version: typeof RELAY_PROTOCOL_VERSION
-  nodeId: string
   connectionId: string
+}
+
+export type OwnerIdentity = {
+  nodeId: string
+  signingPublicKey: string
+  ownerPublicKey: string
+  trustEpoch: number
+  signature: string
 }
 
 export type RelayOwnerAttachFrame = RelayAttachBase & {
   role: 'owner'
-  ownerCode: string
-  ownerToken: string
-  trustEpoch: number
-  ownerPublicKey: string
+  identity: OwnerIdentity
+  proof: string
 }
 
 export type RelayPairedClientAttachFrame = RelayAttachBase & {
   role: 'client'
+  nodeId: string
   clientToken: string
   deviceId: string
   trustEpoch: number
-  admission?: undefined
+  admission?: 'reauth'
 }
 
 export type RelayEnrollmentClientAttachFrame = {
@@ -34,6 +52,7 @@ export type RelayEnrollmentClientAttachFrame = {
   role: 'client'
   admission: 'enrollment'
   connectionId: string
+  nodeId: string
   /** Short-lived Owner-issued enrollment reference. */
   reference: string
 }
@@ -64,10 +83,14 @@ export type RelayReadyFrame = {
   nodeId: string
   role: ConnectionRole
   connectionId: string
-  /** Present for enrollment clients so they can derive their session key. */
-  trustEpoch?: number
-  /** Owner public key needed by a reference-only client to derive the session context. */
-  ownerPublicKey?: string
+  identity: OwnerIdentity
+}
+
+export type RelayChallengeFrame = {
+  type: 'relay.challenge'
+  version: typeof RELAY_PROTOCOL_VERSION
+  nonce: string
+  expiresAt: number
 }
 
 type RelayClientConnectedBase = {
@@ -79,7 +102,7 @@ type RelayClientConnectedBase = {
 
 export type RelayPairedClientConnectedFrame = RelayClientConnectedBase & {
   deviceId: string
-  admission?: undefined
+  admission?: 'reauth'
 }
 
 export type RelayEnrollmentClientConnectedFrame = RelayClientConnectedBase & {
@@ -111,6 +134,7 @@ export type HandshakeFrame = {
   type: 'handshake'
   version: typeof RELAY_PROTOCOL_VERSION
   nodeId: string
+  connectionId: string
   clientPublicKey: string
   trustEpoch: number
 }
@@ -123,6 +147,7 @@ export type HandshakeOkFrame = {
   type: 'handshake.ok'
   version: typeof RELAY_PROTOCOL_VERSION
   nodeId: string
+  connectionId: string
   trustEpoch: number
   ownerPublicKey: string
   clientPublicKey: string
@@ -144,6 +169,7 @@ export type ConnectionCloseFrame = {
 }
 
 export type RelayFrame =
+  | RelayChallengeFrame
   | RelayAttachFrame
   | RelayEnrollmentFrame
   | RelayReadyFrame
@@ -156,6 +182,7 @@ export type RelayFrame =
   | ConnectionCloseFrame
 
 const frameTypes = new Set<RelayFrame['type']>([
+  'relay.challenge',
   'relay.attach',
   'relay.enrollment.register',
   'relay.enrollment.unregister',
@@ -179,7 +206,9 @@ export function parseFrame(value: string): RelayFrame | null {
     if (!isRecord(parsed) || parsed.version !== RELAY_PROTOCOL_VERSION) return null
     if (typeof parsed.type !== 'string' || !frameTypes.has(parsed.type as RelayFrame['type']))
       return null
-    return parsed as RelayFrame
+    if (!hasOnlyKeys(parsed, frameKeys[parsed.type as RelayFrame['type']])) return null
+    const frame = parsed as RelayFrame
+    return isFrameShape(frame) ? frame : null
   } catch {
     return null
   }
@@ -194,44 +223,34 @@ export function isRelayAttachFrame(frame: RelayFrame | null): frame is RelayAtta
     frame.admission === 'enrollment'
   )
     return (
-      hasOnlyKeys(frame, ['type', 'version', 'role', 'admission', 'connectionId', 'reference']) &&
+      hasOnlyKeys(frame, [
+        'type',
+        'version',
+        'role',
+        'admission',
+        'connectionId',
+        'reference',
+        'nodeId',
+      ]) &&
       isRouteIdentifier(frame.connectionId) &&
+      isRouteIdentifier(frame.nodeId) &&
       isRouteIdentifier(frame.reference)
     )
   if (!frame || frame.type !== 'relay.attach' || frame.version !== RELAY_PROTOCOL_VERSION)
     return false
-  if (
-    !('nodeId' in frame) ||
-    !isRouteIdentifier(frame.nodeId) ||
-    !isRouteIdentifier(frame.connectionId) ||
-    !Number.isSafeInteger(frame.trustEpoch) ||
-    frame.trustEpoch < 0
-  )
-    return false
+  if (!isRouteIdentifier(frame.connectionId)) return false
 
   if (frame.role === 'owner')
     return (
-      hasOnlyKeys(frame, [
-        'type',
-        'version',
-        'nodeId',
-        'role',
-        'connectionId',
-        'ownerToken',
-        'ownerCode',
-        'ownerPublicKey',
-        'trustEpoch',
-      ]) &&
-      typeof frame.ownerToken === 'string' &&
-      frame.ownerToken.length >= 32 &&
-      isOwnerCode(frame.ownerCode) &&
-      typeof frame.ownerPublicKey === 'string'
+      hasOnlyKeys(frame, ['type', 'version', 'role', 'connectionId', 'identity', 'proof']) &&
+      isOwnerIdentity(frame.identity) &&
+      isCanonicalBase64Url(frame.proof, 64)
     )
 
   if (frame.role !== 'client') return false
 
   return (
-    frame.admission === undefined &&
+    (frame.admission === undefined || frame.admission === 'reauth') &&
     hasOnlyKeys(frame, [
       'type',
       'version',
@@ -241,11 +260,48 @@ export function isRelayAttachFrame(frame: RelayFrame | null): frame is RelayAtta
       'clientToken',
       'deviceId',
       'trustEpoch',
+      'admission',
     ]) &&
+    isRouteIdentifier(frame.nodeId) &&
+    Number.isSafeInteger(frame.trustEpoch) &&
+    frame.trustEpoch >= 0 &&
     isRouteIdentifier(frame.deviceId) &&
     typeof frame.clientToken === 'string' &&
     frame.clientToken.length > 0
   )
+}
+
+export function isOwnerIdentity(value: unknown): value is OwnerIdentity {
+  if (
+    !isRecord(value) ||
+    !hasOnlyKeys(value, ['nodeId', 'signingPublicKey', 'ownerPublicKey', 'trustEpoch', 'signature'])
+  )
+    return false
+  return (
+    isCanonicalBase64Url(value.nodeId, 32) &&
+    isCanonicalBase64Url(value.signingPublicKey, 65) &&
+    typeof value.ownerPublicKey === 'string' &&
+    value.ownerPublicKey.length > 0 &&
+    Number.isSafeInteger(value.trustEpoch) &&
+    (value.trustEpoch as number) >= 0 &&
+    isCanonicalBase64Url(value.signature, 64)
+  )
+}
+
+export function isRelayChallengeFrame(frame: RelayFrame | null): frame is RelayChallengeFrame {
+  return Boolean(frame && frame.type === 'relay.challenge' && isFrameShape(frame))
+}
+
+export function isCanonicalBase64Url(value: unknown, byteLength?: number): value is string {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]+$/u.test(value)) return false
+  try {
+    const base64 = value.replaceAll('-', '+').replaceAll('_', '/')
+    const decoded = atob(base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '='))
+    if (byteLength !== undefined && decoded.length !== byteLength) return false
+    return btoa(decoded).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '') === value
+  } catch {
+    return false
+  }
 }
 
 export function isOwnerCode(value: unknown): value is string {
@@ -281,8 +337,8 @@ export function isRelayClientConnectedFrame(
     )
 
   return (
-    frame.admission === undefined &&
-    hasOnlyKeys(frame, ['type', 'version', 'nodeId', 'connectionId', 'deviceId']) &&
+    (frame.admission === undefined || frame.admission === 'reauth') &&
+    hasOnlyKeys(frame, ['type', 'version', 'nodeId', 'connectionId', 'deviceId', 'admission']) &&
     isRouteIdentifier(frame.deviceId)
   )
 }
@@ -319,6 +375,7 @@ export function isHandshakeFrame(frame: RelayFrame | null): frame is HandshakeFr
     frame.type === 'handshake' &&
     frame.version === RELAY_PROTOCOL_VERSION &&
     typeof frame.nodeId === 'string' &&
+    typeof frame.connectionId === 'string' &&
     typeof frame.clientPublicKey === 'string' &&
     Number.isSafeInteger(frame.trustEpoch),
   )
@@ -330,6 +387,7 @@ export function isHandshakeOkFrame(frame: RelayFrame | null): frame is Handshake
     frame.type === 'handshake.ok' &&
     frame.version === RELAY_PROTOCOL_VERSION &&
     typeof frame.nodeId === 'string' &&
+    typeof frame.connectionId === 'string' &&
     typeof frame.ownerPublicKey === 'string' &&
     typeof frame.clientPublicKey === 'string' &&
     Number.isSafeInteger(frame.trustEpoch),
@@ -358,6 +416,132 @@ export function isRelayForwardFrame(frame: RelayFrame | null): frame is RelayFor
     frame.connectionId.length <= MAX_ROUTE_ID_BYTES &&
     typeof frame.payload === 'string',
   )
+}
+
+const frameKeys: Record<RelayFrame['type'], readonly string[]> = {
+  'relay.challenge': ['type', 'version', 'nonce', 'expiresAt'],
+  'relay.attach': [
+    'type',
+    'version',
+    'role',
+    'connectionId',
+    'nodeId',
+    'identity',
+    'proof',
+    'admission',
+    'reference',
+    'deviceId',
+    'trustEpoch',
+    'clientToken',
+  ],
+  'relay.enrollment.register': ['type', 'version', 'reference', 'expiresAt'],
+  'relay.enrollment.unregister': ['type', 'version', 'reference'],
+  'relay.ready': ['type', 'version', 'nodeId', 'role', 'connectionId', 'identity'],
+  'relay.client.connected': [
+    'type',
+    'version',
+    'nodeId',
+    'connectionId',
+    'deviceId',
+    'admission',
+    'reference',
+    'ownerPublicKey',
+  ],
+  'relay.client.disconnected': ['type', 'version', 'nodeId', 'connectionId'],
+  'relay.forward': ['type', 'version', 'connectionId', 'payload'],
+  handshake: ['type', 'version', 'nodeId', 'connectionId', 'clientPublicKey', 'trustEpoch'],
+  'handshake.ok': [
+    'type',
+    'version',
+    'nodeId',
+    'connectionId',
+    'trustEpoch',
+    'ownerPublicKey',
+    'clientPublicKey',
+  ],
+  encrypted: ['type', 'version', 'sequence', 'iv', 'ciphertext'],
+  'connection.close': ['type', 'version', 'code', 'message'],
+}
+
+function isFrameShape(frame: RelayFrame): boolean {
+  switch (frame.type) {
+    case 'relay.challenge':
+      return (
+        isCanonicalBase64Url(frame.nonce, 32) &&
+        Number.isSafeInteger(frame.expiresAt) &&
+        frame.expiresAt >= 0
+      )
+    case 'relay.attach':
+      return isRelayAttachFrame(frame)
+    case 'relay.enrollment.register':
+      return (
+        isRouteIdentifier(frame.reference) &&
+        Number.isSafeInteger(frame.expiresAt) &&
+        frame.expiresAt >= 0
+      )
+    case 'relay.enrollment.unregister':
+      return frame.reference === undefined || isRouteIdentifier(frame.reference)
+    case 'relay.ready':
+      return (
+        isRouteIdentifier(frame.nodeId) &&
+        isRouteIdentifier(frame.connectionId) &&
+        (frame.role === 'owner' || frame.role === 'client') &&
+        isOwnerIdentity(frame.identity)
+      )
+    case 'relay.client.connected':
+      return isRelayClientConnectedFrame(frame)
+    case 'relay.client.disconnected':
+      return isRouteIdentifier(frame.nodeId) && isRouteIdentifier(frame.connectionId)
+    case 'relay.forward':
+      return isRelayForwardFrame(frame)
+    case 'handshake':
+      return (
+        isHandshakeFrame(frame) &&
+        isRouteIdentifier(frame.nodeId) &&
+        isRouteIdentifier(frame.connectionId) &&
+        isCanonicalEcdhPublicKey(frame.clientPublicKey)
+      )
+    case 'handshake.ok':
+      return (
+        isHandshakeOkFrame(frame) &&
+        isRouteIdentifier(frame.nodeId) &&
+        isRouteIdentifier(frame.connectionId) &&
+        isCanonicalEcdhPublicKey(frame.ownerPublicKey) &&
+        isCanonicalEcdhPublicKey(frame.clientPublicKey)
+      )
+    case 'encrypted':
+      return (
+        isEncryptedFrame(frame) &&
+        isCanonicalBase64Url(frame.iv, 12) &&
+        isCanonicalBase64Url(frame.ciphertext) &&
+        frame.ciphertext.length >= 22
+      )
+    case 'connection.close':
+      return (
+        typeof frame.code === 'string' &&
+        frame.code.length > 0 &&
+        frame.code.length <= 128 &&
+        (frame.message === undefined ||
+          (typeof frame.message === 'string' && frame.message.length <= 1024))
+      )
+  }
+}
+
+function isCanonicalEcdhPublicKey(value: unknown): boolean {
+  if (typeof value !== 'string') return false
+  try {
+    const parsed: unknown = JSON.parse(value)
+    if (!isRecord(parsed) || !hasOnlyKeys(parsed, ['kty', 'crv', 'x', 'y'])) return false
+    return (
+      parsed.kty === 'EC' &&
+      parsed.crv === 'P-256' &&
+      isCanonicalBase64Url(parsed.x, 32) &&
+      isCanonicalBase64Url(parsed.y, 32) &&
+      JSON.stringify({ kty: 'EC', crv: 'P-256', x: parsed.x, y: parsed.y }) === value
+    )
+  } catch {
+    return false
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

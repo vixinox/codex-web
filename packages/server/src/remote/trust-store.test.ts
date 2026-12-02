@@ -30,13 +30,6 @@ async function writeTrustFile(dataRoot: string, value: unknown) {
   )
 }
 
-async function readTrustFile(dataRoot: string) {
-  return JSON.parse(await readFile(join(dataRoot, 'remote-trust.json'), 'utf8')) as Record<
-    string,
-    unknown
-  >
-}
-
 test('lists paired devices and revokes one device without disturbing another', async () => {
   await withDataRoot(async (dataRoot) => {
     const store = new RemoteTrustStore(dataRoot)
@@ -59,18 +52,74 @@ test('lists paired devices and revokes one device without disturbing another', a
     await store.clearPeers()
     const reloaded = new RemoteTrustStore(dataRoot)
     assert.deepEqual(await reloaded.listPeers(), [])
-    assert.deepEqual(await reloaded.identity(), identity)
+    const reloadedIdentity = await reloaded.identity()
+    assert.equal(reloadedIdentity.nodeId, identity.nodeId)
+    assert.equal(reloadedIdentity.signingPublicKey, identity.signingPublicKey)
+    assert.equal(reloadedIdentity.ownerPublicKey, identity.ownerPublicKey)
   })
 })
 
-test('persists the internal Owner routing code without a rotation operation', async () => {
+test('persists a stable v2 signing identity without a rotation operation', async () => {
   await withDataRoot(async (dataRoot) => {
     const store = new RemoteTrustStore(dataRoot)
-    const first = (await store.identity()).ownerCode
-    assert.match(first, /^\d{9}$/)
+    const first = await store.identity()
 
     const reloaded = new RemoteTrustStore(dataRoot)
-    assert.equal((await reloaded.identity()).ownerCode, first)
+    const second = await reloaded.identity()
+    assert.equal(second.nodeId, first.nodeId)
+    assert.equal(second.signingPublicKey, first.signingPublicKey)
+    assert.equal(second.ownerPublicKey, first.ownerPublicKey)
+  })
+})
+
+test('concurrent initialization shares one identity and completes its persistence before returning', async () => {
+  await withDataRoot(async (dataRoot) => {
+    const store = new RemoteTrustStore(dataRoot)
+    const identities = await Promise.all(Array.from({ length: 8 }, () => store.identity()))
+    assert.equal(new Set(identities.map((identity) => identity.nodeId)).size, 1)
+    const saved = JSON.parse(await readFile(join(dataRoot, 'remote-trust.json'), 'utf8'))
+    assert.equal(saved.nodeId, identities[0]!.nodeId)
+  })
+})
+
+test('valid v2 trust data rejects unknown fields, invalid peer dates and mismatched key pairs', async () => {
+  await withDataRoot(async (dataRoot) => {
+    const store = new RemoteTrustStore(dataRoot)
+    await store.trustPeer((await validKeyPair()).publicKey)
+    const raw = await readFile(join(dataRoot, 'remote-trust.json'), 'utf8')
+    const other = await validKeyPair()
+    type MutableState = Record<string, unknown> & {
+      peers: Record<string, unknown>[]
+      keyPair: Record<string, unknown>
+    }
+    const mutations: ((state: MutableState) => void)[] = [
+      (state) => {
+        state.extra = true
+      },
+      (state) => {
+        state.peers[0]!.extra = true
+      },
+      (state) => {
+        state.peers[0]!.createdAt = 'invalid'
+      },
+      (state) => {
+        state.keyPair.publicKey = other.publicKey
+      },
+      (state) => {
+        state.nodeId = 'A'.repeat(43)
+      },
+      (state) => {
+        state.peers.push({ ...state.peers[0] })
+      },
+    ]
+    for (const mutate of mutations) {
+      const state = JSON.parse(raw)
+      mutate(state)
+      const changed = JSON.stringify(state)
+      await writeTrustFile(dataRoot, changed)
+      await assert.rejects(new RemoteTrustStore(dataRoot).load())
+      assert.equal(await readFile(join(dataRoot, 'remote-trust.json'), 'utf8'), changed)
+    }
   })
 })
 
@@ -156,7 +205,7 @@ test('rejects a corrupt trust file instead of repairing it', async () => {
   }
 })
 
-test('accepts a legacy peer without id and persists the assigned id', async () => {
+test('rejects an old trust file without a v2 identity rather than repairing it', async () => {
   await withDataRoot(async (dataRoot) => {
     const keyPair = await validKeyPair()
     const clientKey = (await validKeyPair()).publicKey
@@ -168,20 +217,6 @@ test('accepts a legacy peer without id and persists the assigned id', async () =
     })
 
     const store = new RemoteTrustStore(dataRoot)
-    assert.equal(await store.isAuthorized(clientKey), true)
-
-    const persisted = await readTrustFile(dataRoot)
-    const peers = persisted.peers as Array<Record<string, unknown>>
-    assert.equal(peers.length, 1)
-    const assignedId = peers[0]!.id
-    assert.equal(typeof assignedId, 'string')
-    assert.ok(typeof assignedId === 'string' && assignedId.length > 0)
-    assert.equal(persisted.nodeId, 'node-legacy')
-    assert.equal(persisted.trustEpoch, 3)
-
-    // The rewritten file is a strict, current-shape file: a fresh store keeps the same id.
-    const reloaded = new RemoteTrustStore(dataRoot)
-    assert.deepEqual(await reloaded.listPeers(), await store.listPeers())
-    assert.equal(await reloaded.deviceId(clientKey), assignedId)
+    await assert.rejects(() => store.load(), /Invalid remote trust state/)
   })
 })

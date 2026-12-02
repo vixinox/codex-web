@@ -18,6 +18,7 @@ class FakeTransport implements OwnerTransport {
   pairedDeviceId?: string
   e2eeVerified?: boolean
   enrollmentCandidate?: boolean
+  recoveryOnly?: boolean
   kind: 'local' | 'relay' = 'local'
   private messageListener: ((frame: string | Uint8Array) => void) | undefined
   private closeListener: ((reason?: string) => void) | undefined
@@ -85,6 +86,78 @@ function markVerifiedRelay(transport: FakeTransport) {
   transport.pairedDeviceId = 'device-1'
   transport.e2eeVerified = true
 }
+
+test('a recovery flag cannot bypass device binding or E2EE admission', async () => {
+  const transport = new FakeTransport()
+  transport.kind = 'relay'
+  transport.recoveryOnly = true
+  createRuntime(transport, new Map())
+  await waitFor(() => Boolean(transport.closed))
+  assert.equal(transport.closed?.code, 1008)
+})
+
+test('a recovery transport cannot resume cached sessions or invoke business methods before Passkey', async () => {
+  const transport = new FakeTransport()
+  markVerifiedRelay(transport)
+  transport.recoveryOnly = true
+  let resumed = false
+  let businessCalls = 0
+  const runtime = createRuntime(
+    transport,
+    new Map([
+      ['business.read', { access: 'authenticated' as const, handle: () => ++businessCalls }],
+      [
+        'owner.passkey.authentication.options',
+        { access: 'public' as const, handle: () => ({ challengeId: 'challenge' }) },
+      ],
+      [
+        'owner.passkey.authentication.verify',
+        {
+          access: 'public' as const,
+          handle: async (_params, context) => {
+            await context.authenticate({ ownerId: 'owner', sessionId: 'new-session' })
+            context.transport.recoveryOnly = false
+            return { authenticated: true }
+          },
+        },
+      ],
+    ]),
+    {
+      resumeSession: async () => {
+        resumed = true
+        return { ownerId: 'owner', sessionId: 'old-session' }
+      },
+    },
+  )
+  transport.receive({
+    type: 'hello',
+    clientId: 'recovering-device',
+    capabilities: [],
+    sessionToken: 'old-token',
+  })
+  await waitFor(() => readFrames(transport).some((frame) => frame.type === 'ready'))
+  assert.equal(resumed, false)
+  transport.receive({ type: 'request', requestId: 'blocked', method: 'business.read' })
+  await waitFor(() =>
+    readFrames(transport).some(
+      (frame) => frame.type === 'response' && frame.requestId === 'blocked',
+    ),
+  )
+  assert.equal(businessCalls, 0)
+  transport.receive({
+    type: 'request',
+    requestId: 'verify',
+    method: 'owner.passkey.authentication.verify',
+  })
+  await waitFor(() =>
+    readFrames(transport).some(
+      (frame) => frame.type === 'response' && frame.requestId === 'verify',
+    ),
+  )
+  transport.receive({ type: 'request', requestId: 'allowed', method: 'business.read' })
+  await waitFor(() => businessCalls === 1)
+  runtime.close()
+})
 
 test('standalone terminal output crosses the Owner stream boundary without a domain envelope', async () => {
   const transport = new FakeTransport()

@@ -14,7 +14,6 @@ export type ServerConfig = {
   dataRoot: string
   credentialEncryptionKey: string
   remoteRelayUrl?: string
-  remoteRelayOwnerToken?: string
 }
 
 function positiveInt(value: string | undefined, fallback: number) {
@@ -67,9 +66,6 @@ export function loadServerConfig(): ServerConfig {
   const host = process.env.SERVER_HOST ?? '127.0.0.1'
   if (!['127.0.0.1', '::1', 'localhost'].includes(host))
     throw new Error('SERVER_HOST must remain loopback')
-  const remoteRelayOwnerToken = process.env.RELAY_OWNER_TOKEN?.trim() || undefined
-  if (remoteRelayUrl && (!remoteRelayOwnerToken || remoteRelayOwnerToken.length < 32))
-    throw new Error('RELAY_OWNER_TOKEN must be configured with at least 32 characters')
   return {
     host,
     port: positiveInt(process.env.SERVER_PORT, 3000),
@@ -80,7 +76,6 @@ export function loadServerConfig(): ServerConfig {
     dataRoot,
     credentialEncryptionKey: credentialEncryptionKey(dataRoot),
     remoteRelayUrl,
-    remoteRelayOwnerToken,
   }
 }
 

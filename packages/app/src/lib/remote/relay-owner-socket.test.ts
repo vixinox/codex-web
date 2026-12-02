@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { encodeFrame, parseFrame, RELAY_PROTOCOL_VERSION } from '@codex-web/protocol/relay'
 import {
+  createOwnerIdentity,
+  createSessionContext,
+  generateSigningKeyPair,
+} from '@codex-web/protocol/relay/crypto'
+import {
   deriveSessionKey,
   encryptPayload,
   generatePersistentDeviceKeyPair,
@@ -54,6 +59,43 @@ function waitFor(predicate: () => boolean) {
 }
 
 describe('relay Owner socket admission', () => {
+  it('fails terminally on an obsolete Relay challenge before sending admission credentials', async () => {
+    let socket!: FakeWebSocket
+    vi.stubGlobal(
+      'WebSocket',
+      class extends FakeWebSocket {
+        constructor() {
+          super()
+          socket = this
+        }
+      },
+    )
+    const runtime = createOwnerRuntime(() =>
+      createRelayOwnerSocket('wss://relay.test/ws', {
+        clientToken: 'paired-secret',
+        publicKey: 'public-key',
+        privateKey: {} as CryptoKey,
+        nodeId: 'node-id',
+        deviceId: 'device-id',
+        trustEpoch: 0,
+      }),
+    )
+    const connected = runtime.connect({ url: 'wss://relay.test/ws' })
+    const rejection = expect(connected).rejects.toMatchObject({
+      closeReason: 'protocol_version_mismatch',
+    })
+    socket.open()
+    socket.dispatchEvent(
+      new MessageEvent('message', {
+        data: JSON.stringify({ type: 'relay.challenge', version: 1 }),
+      }),
+    )
+    await rejection
+    expect(socket.sent).toEqual([])
+    expect(runtime.authentication).toBe('version-mismatch')
+    expect(socket.readyState).toBe(3)
+    runtime.close()
+  })
   it.each(['paired', 'native', 'invalid'])(
     'drains messages before %s close and fails closed on decryption errors',
     async (mode) => {
@@ -69,38 +111,66 @@ describe('relay Owner socket admission', () => {
       )
       const clientKeys = await generatePersistentDeviceKeyPair()
       const ownerKeys = await generatePersistentDeviceKeyPair()
+      const signingKeys = await generateSigningKeyPair()
       const publicKey = await serializePublicKey(clientKeys.publicKey)
       const ownerPublicKey = await serializePublicKey(ownerKeys.publicKey)
+      const identity = await createOwnerIdentity(signingKeys.privateKey, {
+        ownerPublicKey,
+        trustEpoch: 0,
+      })
       const runtime = createOwnerRuntime(() =>
         createRelayOwnerSocket('wss://relay.test/ws', {
           clientToken: '',
           publicKey,
           privateKey: clientKeys.privateKey,
           enrollmentReference: 'reference-123456789',
+          nodeId: identity.nodeId,
         }),
       )
       const connected = runtime.connect({ url: 'wss://relay.test/ws' })
       socket.open()
-      const attachment = parseFrame(socket.sent[0]!)
-      if (attachment?.type !== 'relay.attach') throw new Error('Expected attach')
       const deliver = (payload: string) =>
         socket.dispatchEvent(new MessageEvent('message', { data: payload }))
+      deliver(
+        encodeFrame({
+          type: 'relay.challenge',
+          version: RELAY_PROTOCOL_VERSION,
+          nonce: 'A'.repeat(43),
+          expiresAt: Date.now() + 10_000,
+        }),
+      )
+      const attachment = parseFrame(socket.sent[0]!)
+      if (attachment?.type !== 'relay.attach') throw new Error('Expected attach')
       deliver(
         encodeFrame({
           type: 'relay.ready',
           version: RELAY_PROTOCOL_VERSION,
           role: 'client',
-          nodeId: 'node',
-          trustEpoch: 0,
-          ownerPublicKey,
+          nodeId: identity.nodeId,
+          identity,
           connectionId: attachment.connectionId,
         }),
       )
       await waitFor(() => socket.sent.length > 1)
+      const forwarded = parseFrame(socket.sent[1]!)
+      expect(forwarded?.type).toBe('relay.forward')
+      if (forwarded?.type !== 'relay.forward') throw new Error('Expected handshake route')
+      const handshake = parseFrame(forwarded.payload)
+      expect(handshake?.type).toBe('handshake')
+      if (handshake?.type !== 'handshake') throw new Error('Expected canonical handshake')
+      expect(handshake.clientPublicKey).toBe(publicKey)
+      // Owner hello remains queued until the authenticated handshake confirmation.
+      expect(socket.sent).toHaveLength(2)
       const key = await deriveSessionKey(
         ownerKeys.privateKey,
         await importPublicKey(publicKey),
-        `codex-web-relay/v1/node/0/${ownerPublicKey}/${publicKey}`,
+        createSessionContext({
+          nodeId: identity.nodeId,
+          trustEpoch: 0,
+          ownerPublicKey,
+          clientPublicKey: publicKey,
+          connectionId: attachment.connectionId,
+        }),
       )
       const frame = async (value: string, sequence: number) =>
         encodeFrame({
@@ -111,23 +181,38 @@ describe('relay Owner socket admission', () => {
         })
       deliver(
         await frame(
+          encodeFrame({
+            type: 'handshake.ok',
+            version: RELAY_PROTOCOL_VERSION,
+            nodeId: identity.nodeId,
+            connectionId: attachment.connectionId,
+            trustEpoch: 0,
+            ownerPublicKey,
+            clientPublicKey: publicKey,
+          }),
+          1,
+        ),
+      )
+      deliver(
+        await frame(
           JSON.stringify({
             type: 'ready',
             connectionId: 'owner-connection',
             authenticated: false,
             capabilities: ['owner'],
           }),
-          1,
+          2,
         ),
       )
       await connected
+      await waitFor(() => socket.sent.length > 2)
       const response = await frame(
         JSON.stringify({ type: 'response', requestId: 'owner-1', result: { signedIn: true } }),
-        2,
+        3,
       )
       const closing = await frame(
         encodeFrame({ type: 'connection.close', version: RELAY_PROTOCOL_VERSION, code: 'paired' }),
-        3,
+        4,
       )
       const decrypt = crypto.subtle.decrypt.bind(crypto.subtle)
       let release!: () => void
@@ -188,9 +273,21 @@ describe('relay Owner socket admission', () => {
       publicKey: 'client-public-key',
       privateKey: {} as CryptoKey,
       enrollmentReference: 'enrollment-reference-1234',
+      nodeId: 'node-id',
     })
 
     ;(client as unknown as FakeWebSocket).open()
+    expect(socket!.sent).toEqual([])
+    socket!.dispatchEvent(
+      new MessageEvent('message', {
+        data: encodeFrame({
+          type: 'relay.challenge',
+          version: RELAY_PROTOCOL_VERSION,
+          nonce: 'A'.repeat(43),
+          expiresAt: Date.now() + 10_000,
+        }),
+      }),
+    )
     const frame = parseFrame(socket!.sent[0]!)
     expect(frame).toMatchObject({
       type: 'relay.attach',
@@ -215,18 +312,34 @@ describe('relay Owner socket admission', () => {
     )
     const clientKeys = await generatePersistentDeviceKeyPair()
     const ownerKeys = await generatePersistentDeviceKeyPair()
+    const signingKeys = await generateSigningKeyPair()
     const clientPublicKey = await serializePublicKey(clientKeys.publicKey)
     const ownerPublicKey = await serializePublicKey(ownerKeys.publicKey)
+    const identity = await createOwnerIdentity(signingKeys.privateKey, {
+      ownerPublicKey,
+      trustEpoch: 1,
+    })
     const relaySocket = createRelayOwnerSocket('wss://relay.example.test/ws', {
       clientToken: '',
       publicKey: clientPublicKey,
       privateKey: clientKeys.privateKey,
       enrollmentReference: 'enrollment-reference-1234',
+      nodeId: identity.nodeId,
     }) as unknown as FakeWebSocket
     const received: string[] = []
     relaySocket.addEventListener('message', (event) => received.push((event as MessageEvent).data))
 
     relaySocket.open()
+    relaySocket.dispatchEvent(
+      new MessageEvent('message', {
+        data: encodeFrame({
+          type: 'relay.challenge',
+          version: RELAY_PROTOCOL_VERSION,
+          nonce: 'A'.repeat(43),
+          expiresAt: Date.now() + 10_000,
+        }),
+      }),
+    )
     const attachment = parseFrame(relaySocket.sent[0]!)
     expect(attachment?.type).toBe('relay.attach')
     if (attachment?.type !== 'relay.attach') throw new Error('Expected relay attach.')
@@ -235,11 +348,10 @@ describe('relay Owner socket admission', () => {
         data: encodeFrame({
           type: 'relay.ready',
           version: RELAY_PROTOCOL_VERSION,
-          nodeId: 'node-1',
+          nodeId: identity.nodeId,
           role: 'client',
           connectionId: attachment.connectionId,
-          trustEpoch: 1,
-          ownerPublicKey,
+          identity,
         }),
       }),
     )
@@ -249,14 +361,21 @@ describe('relay Owner socket admission', () => {
     const key = await deriveSessionKey(
       ownerKeys.privateKey,
       await importPublicKey(clientPublicKey),
-      `codex-web-relay/v1/node-1/1/${ownerPublicKey}/${clientPublicKey}`,
+      createSessionContext({
+        nodeId: identity.nodeId,
+        trustEpoch: 1,
+        ownerPublicKey,
+        clientPublicKey,
+        connectionId: attachment.connectionId,
+      }),
     )
     const handshakeConfirmation = await encryptPayload(
       key,
       encodeFrame({
         type: 'handshake.ok',
         version: RELAY_PROTOCOL_VERSION,
-        nodeId: 'node-1',
+        nodeId: identity.nodeId,
+        connectionId: attachment.connectionId,
         trustEpoch: 1,
         ownerPublicKey,
         clientPublicKey,

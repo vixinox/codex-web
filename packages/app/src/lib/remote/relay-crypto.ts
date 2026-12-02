@@ -1,4 +1,5 @@
 import { RELAY_PROTOCOL_VERSION, type EncryptedFrame } from '@codex-web/protocol/relay'
+import { serializePublicKey as serializeCanonicalPublicKey } from '@codex-web/protocol/relay/crypto'
 
 type CryptoKeyPair = { publicKey: CryptoKey; privateKey: CryptoKey }
 const encoder = new TextEncoder()
@@ -32,7 +33,7 @@ export async function generatePersistentDeviceKeyPair(): Promise<CryptoKeyPair> 
 }
 
 export async function serializePublicKey(key: CryptoKey) {
-  return JSON.stringify(await subtle().exportKey('jwk', key))
+  return serializeCanonicalPublicKey(key)
 }
 
 export async function importPublicKey(serialized: string) {

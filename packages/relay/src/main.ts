@@ -2,38 +2,96 @@ import { createRelayApp } from './app.js'
 import { RelayRouter } from './relay-router.js'
 import { upgradeWebSocket, websocket } from 'hono/bun'
 import { createBunLogger } from '@codex-web/telemetry/bun'
+import { RelayAdmissionController } from './admission-controller.js'
+import { parseIpRange } from './source-address.js'
+import { RelayMetrics } from './metrics.js'
+import { isCanonicalBase64Url } from '@codex-web/protocol/relay'
 
-const port = Number(process.env.RELAY_PORT ?? 8787)
-const hostname = process.env.RELAY_HOST ?? '127.0.0.1'
-const ownerToken = process.env.RELAY_OWNER_TOKEN?.trim()
-if (!ownerToken || ownerToken.length < 32)
-  throw new Error('RELAY_OWNER_TOKEN must be at least 32 characters')
-const positiveInt = (name: string, fallback: number) => {
-  const value = Number(process.env[name] ?? fallback)
-  return Number.isSafeInteger(value) && value > 0 ? value : fallback
+const parseInteger = (
+  name: string,
+  fallback: number,
+  min: number,
+  max = Number.MAX_SAFE_INTEGER,
+) => {
+  const raw = process.env[name]
+  if (raw === undefined) return fallback
+  const value = Number(raw)
+  if (!raw.trim() || !Number.isSafeInteger(value) || value < min || value > max)
+    throw new Error(`${name} must be an integer between ${min} and ${max}`)
+  return value
 }
-const logger = createBunLogger({ fields: { service: 'relay' } })
-const { app } = createRelayApp(
+const parseList = <T>(name: string, parse: (item: string) => T | null): T[] => {
+  const raw = process.env[name]
+  if (raw === undefined || raw.trim() === '') return []
+  const values = raw.split(',').map((item) => item.trim())
+  const parsed = values.map(parse)
+  if (parsed.some((value) => value === null)) throw new Error(`${name} contains an invalid entry`)
+  return parsed as T[]
+}
+const port = parseInteger('RELAY_PORT', 8787, 1, 65_535)
+const hostname = process.env.RELAY_HOST ?? '127.0.0.1'
+const metrics = new RelayMetrics()
+const logger = metrics.wrap(createBunLogger({ fields: { service: 'relay' } }))
+const trustedProxies = parseList('RELAY_TRUSTED_PROXIES', parseIpRange)
+const blockedSources = parseList('RELAY_BLOCKED_SOURCES', parseIpRange)
+const blockedNodes = parseList('RELAY_BLOCKED_NODES', (value) =>
+  isCanonicalBase64Url(value, 32) ? value : null,
+)
+const maxConnections = parseInteger('RELAY_MAX_CONNECTIONS', 256, 1)
+const maxFrameBytes = parseInteger('RELAY_MAX_FRAME_BYTES', 2 * 1024 * 1024, 8192, 4 * 1024 * 1024)
+const maxConnectionsPerSource = parseInteger(
+  'RELAY_MAX_CONNECTIONS_PER_SOURCE',
+  Math.min(32, maxConnections),
+  1,
+  maxConnections,
+)
+const admission = new RelayAdmissionController({
+  maxConnections,
+  maxConnectionsPerSource,
+  connectionsPerMinute: parseInteger('RELAY_CONNECTIONS_PER_MINUTE', 30, 1),
+  connectionBurst: parseInteger('RELAY_CONNECTION_BURST', 10, 1),
+  blockedSources,
+})
+const { app, router } = createRelayApp(
   new RelayRouter({
-    ownerToken,
     logger,
-    maxConnections: positiveInt('RELAY_MAX_CONNECTIONS', 10_000),
-    maxClientsPerNode: positiveInt('RELAY_MAX_CLIENTS_PER_NODE', 100),
-    maxFrameBytes: positiveInt('RELAY_MAX_FRAME_BYTES', 2 * 1024 * 1024),
-    messagesPerSecond: positiveInt('RELAY_MESSAGES_PER_SECOND', 250),
-    maxQueuedBytes: positiveInt('RELAY_MAX_QUEUED_BYTES', 8 * 1024 * 1024),
+    maxConnections,
+    maxNodes: 32,
+    maxClientsPerNode: 8,
+    maxFrameBytes,
+    maxQueuedBytes: 4 * 1024 * 1024,
+    blockedNodes,
   }),
   { upgradeWebSocket, websocket },
   logger,
+  { admission, trustedProxies },
 )
 
 Bun.serve({
-  fetch: app.fetch,
-  websocket,
+  fetch: (request, server) => app.fetch(request, server),
+  websocket: {
+    ...websocket,
+    maxPayloadLength: maxFrameBytes,
+    backpressureLimit: 4 * 1024 * 1024,
+    closeOnBackpressureLimit: true,
+    idleTimeout: 60,
+    sendPings: true,
+  },
   hostname,
-  port: Number.isSafeInteger(port) && port > 0 ? port : 8787,
+  port,
 })
 logger.info('relay.started', {
   hostname,
-  port: Number.isSafeInteger(port) && port > 0 ? port : 8787,
+  port,
 })
+
+setInterval(
+  () =>
+    logger.info('relay.statistics', {
+      ...router.statistics(),
+      ...metrics.snapshot(),
+      pending: admission.pendingConnections,
+      total: admission.totalConnections,
+    }),
+  60_000,
+).unref()

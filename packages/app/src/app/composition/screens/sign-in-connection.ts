@@ -4,7 +4,9 @@ import { authenticateWithPasskey } from '@/lib/remote/admission'
 import {
   loadConnectionProfile,
   loadConnectionProfileSession,
+  isPairedClientTokenExpired,
   saveConnectionProfileSession,
+  saveRecoveredConnection,
   updateConnectionProfileLastConnected,
 } from '@/lib/remote/device-key-store'
 import { signInCopy } from './sign-in-presentation'
@@ -36,7 +38,10 @@ export async function connectSavedProfile(
     publicKey: profile.publicKey,
     privateKey: profile.privateKey,
     expectedOwnerPublicKey: profile.ownerPublicKey,
+    expectedSigningPublicKey: profile.signingPublicKey,
+    reauth: mode === 'passkey' && isPairedClientTokenExpired(profile.pairedClientToken),
   }
+  const recoveryOnly = target.reauth
   const runtime = createOwnerRuntime(() => createRelayOwnerSocket(profile.relayUrl, target))
   try {
     await runtime.connect({
@@ -51,7 +56,16 @@ export async function connectSavedProfile(
       const result = await authenticateWithPasskey(runtime)
       if (!result.ownerId || result.ownerId !== profile.ownerId)
         throw new Error(copy.identityMismatch)
-      await saveConnectionProfileSession(id, { token: result.token, expiresAt: result.expiresAt })
+      if (recoveryOnly) {
+        if (!result.clientToken) throw new Error(copy.identityMismatch)
+        await saveRecoveredConnection(id, {
+          token: result.token,
+          expiresAt: result.expiresAt,
+          clientToken: result.clientToken,
+        })
+      } else {
+        await saveConnectionProfileSession(id, { token: result.token, expiresAt: result.expiresAt })
+      }
     } else if (!runtime.authenticated) {
       return { kind: 'verification-required' }
     }

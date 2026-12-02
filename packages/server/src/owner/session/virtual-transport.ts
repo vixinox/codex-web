@@ -4,6 +4,7 @@ export class VirtualOwnerTransport implements OwnerTransport {
   readonly kind = 'relay' as const
   pairedDeviceId: string
   readonly e2eeVerified = true
+  recoveryOnly: boolean
   clientPublicKey?: string
   promote?: (deviceId: string, clientToken: string) => void
   promoted = false
@@ -19,11 +20,18 @@ export class VirtualOwnerTransport implements OwnerTransport {
     pairedDeviceId: string,
     send: (frame: string | Uint8Array) => void,
     close: (code?: number, reason?: string) => void,
+    recoveryOnly = false,
   ) {
     this.pairedDeviceId = pairedDeviceId
+    this.recoveryOnly = recoveryOnly
+    this.completeRecovery = () => {
+      this.recoveryOnly = false
+    }
     this.sendFrame = send
     this.closeTransport = close
   }
+
+  completeRecovery?: () => void
 
   send(frame: string | Uint8Array) {
     if (this.closed) return

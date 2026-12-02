@@ -157,6 +157,19 @@ export function createOwnerRuntimeController(
   }
 
   const transportUnsubscribe = runtime.subscribe(() => {
+    if (runtime.authentication === 'version-mismatch') {
+      explicitlyClosed = true
+      clearReconnect()
+      update({
+        transport: 'failed',
+        authentication: 'version-mismatch',
+        runtime: 'blocked',
+        error: 'Relay, Owner and App must be upgraded together.',
+        reconnectAttempt: 0,
+        ownerId: null,
+      })
+      return
+    }
     if (runtime.authentication === 'revoked') {
       explicitlyClosed = true
       clearReconnect()

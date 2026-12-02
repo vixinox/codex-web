@@ -11,6 +11,7 @@ import {
   generateKeyPair,
   importPrivateKey,
   importPublicKey,
+  createSessionContext,
   serializeKeyPair,
   type SerializedKeyPair,
   type SessionKey,
@@ -32,7 +33,6 @@ import { OwnerConnector } from './connector.js'
 import { RemoteTrustStore } from './trust-store.js'
 
 const RELAY_URL = 'wss://relay.example.test/ws'
-const OWNER_TOKEN = 'relay-owner-token-that-is-at-least-32-characters'
 const SESSION_TOKEN = 'session-token'
 
 class FakeSocket {
@@ -193,7 +193,13 @@ async function deriveClientKey(
   return deriveSessionKey(
     await importPrivateKey(clientKeys.privateKey),
     await importPublicKey(identity.ownerPublicKey),
-    `codex-web-relay/v1/${identity.nodeId}/${identity.trustEpoch}/${identity.ownerPublicKey}/${clientKeys.publicKey}`,
+    createSessionContext({
+      nodeId: identity.nodeId,
+      trustEpoch: identity.trustEpoch,
+      ownerPublicKey: identity.ownerPublicKey,
+      clientPublicKey: clientKeys.publicKey,
+      connectionId: 'client-connection',
+    }),
   )
 }
 
@@ -226,17 +232,27 @@ async function createHarness(
   if (!socket) throw new Error('The connector did not dial the relay.')
 
   socket.onopen?.()
+  socket.deliver(
+    encodeRelayFrame({
+      type: 'relay.challenge',
+      version: RELAY_PROTOCOL_VERSION,
+      nonce: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      expiresAt: Date.now() + 5_000,
+    }),
+  )
   await waitFor(() => socket.sent.length === 1, 'the relay attach frame')
   const attach = parseRelayFrame(socket.sent[0]!)
   if (attach?.type !== 'relay.attach' || attach.role !== 'owner')
     throw new Error('Expected relay owner attach.')
+  const identity = await connector.trust.identity()
   socket.deliver(
     encodeRelayFrame({
       type: 'relay.ready',
       version: RELAY_PROTOCOL_VERSION,
-      nodeId: attach.nodeId,
+      nodeId: attach.identity.nodeId,
       role: 'owner',
       connectionId: attach.connectionId,
+      identity: attach.identity,
     }),
   )
   await waitFor(() => connector.isConnected(), 'the relay to become ready')
@@ -246,16 +262,19 @@ async function createHarness(
     ? 'enrollment'
     : (await connector.trust.trustPeerWithStatus(clientKeys.publicKey)).deviceId
 
-  const identity = await connector.trust.identity()
   const clientKey = await deriveClientKey(identity, clientKeys)
   socket.deliver(
     encodeRelayFrame({
       type: 'relay.client.connected',
       version: RELAY_PROTOCOL_VERSION,
-      nodeId: attach.nodeId,
+      nodeId: attach.identity.nodeId,
       connectionId: 'client-connection',
       ...(enrollmentCandidate
-        ? { admission: 'enrollment' as const, reference: 'ref-123456789' }
+        ? {
+            admission: 'enrollment' as const,
+            reference: 'ref-123456789',
+            ownerPublicKey: identity.ownerPublicKey,
+          }
         : { deviceId }),
     }),
   )
@@ -265,6 +284,7 @@ async function createHarness(
       encodeRelayFrame({
         type: 'handshake',
         version: RELAY_PROTOCOL_VERSION,
+        connectionId: 'client-connection',
         nodeId: identity.nodeId,
         clientPublicKey: clientKeys.publicKey,
         trustEpoch: identity.trustEpoch,
@@ -327,7 +347,6 @@ async function withHarness(fn: (harness: Harness) => Promise<void>, enrollmentCa
   const connector = new OwnerConnector(
     {
       remoteRelayUrl: RELAY_URL,
-      remoteRelayOwnerToken: OWNER_TOKEN,
       dataRoot,
     } as ServerConfig,
     new RemoteTrustStore(dataRoot),
@@ -352,6 +371,73 @@ test('keeps the relay owner connection alive while pong responses arrive', async
     await new Promise((resolve) => setTimeout(resolve, 250))
     assert.ok(socket.pingCount >= 4)
     assert.equal(socket.closeReason, undefined)
+  })
+})
+
+test('rejects repeated challenges instead of replacing an authenticated socket identity', async () => {
+  await withHarness(async ({ connector, socket }) => {
+    socket.deliver(
+      encodeRelayFrame({
+        type: 'relay.challenge',
+        version: RELAY_PROTOCOL_VERSION,
+        nonce: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        expiresAt: Date.now() + 5_000,
+      }),
+    )
+    await waitFor(() => socket.closed, 'duplicate challenge rejection')
+    assert.equal(socket.closeReason, 'invalid_relay_challenge')
+    assert.equal(connector.isConnected(), false)
+  })
+})
+
+test('late close callbacks from an old socket cannot tear down its replacement', async () => {
+  await withHarness(async ({ connector, socket, sockets }) => {
+    const lateClose = socket.onclose!
+    socket.close(1006, 'network_lost')
+    await waitFor(() => sockets.length === 2, 'relay reconnect')
+    const replacement = sockets[1]!
+    replacement.onopen?.()
+    replacement.deliver(
+      encodeRelayFrame({
+        type: 'relay.challenge',
+        version: RELAY_PROTOCOL_VERSION,
+        nonce: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        expiresAt: Date.now() + 5_000,
+      }),
+    )
+    await waitFor(() => replacement.sent.length === 1, 'replacement attach')
+    const attachment = parseRelayFrame(replacement.sent[0]!)
+    assert.ok(attachment?.type === 'relay.attach' && attachment.role === 'owner')
+    replacement.deliver(
+      encodeRelayFrame({
+        type: 'relay.ready',
+        version: RELAY_PROTOCOL_VERSION,
+        role: 'owner',
+        connectionId: attachment.connectionId,
+        nodeId: attachment.identity.nodeId,
+        identity: attachment.identity,
+      }),
+    )
+    await waitFor(() => connector.isConnected(), 'replacement ready')
+    lateClose()
+    assert.equal(connector.isConnected(), true)
+    await connector.registerEnrollmentReference('AAAAAAAAAAAAAAAAAAAAAAAA', Date.now() + 5000)
+    assert.ok(
+      replacement.sent.some(
+        (value) => parseRelayFrame(value)?.type === 'relay.enrollment.register',
+      ),
+    )
+  })
+})
+
+test('an unsupported relay version stops reconnecting and reports a coordinated upgrade', async () => {
+  await withHarness(async ({ connector, socket, sockets }) => {
+    socket.deliver(JSON.stringify({ type: 'relay.challenge', version: 1 }))
+    await waitFor(() => socket.closed, 'protocol version rejection')
+    assert.equal(socket.closeCode, 1002)
+    await assert.rejects(connector.waitUntilConnected(), /PROTOCOL_VERSION_MISMATCH/)
+    await new Promise((resolve) => setTimeout(resolve, 550))
+    assert.equal(sockets.length, 1)
   })
 })
 
@@ -477,6 +563,7 @@ test('rejects a second handshake on an established connection', async () => {
         encodeRelayFrame({
           type: 'handshake',
           version: RELAY_PROTOCOL_VERSION,
+          connectionId: 'client-connection',
           nodeId: harness.nodeId,
           clientPublicKey: harness.clientKeys.publicKey,
           trustEpoch: harness.trustEpoch,
@@ -527,7 +614,6 @@ test('requires the relay device binding before admitting a handshake', async () 
     connector = new OwnerConnector(
       {
         remoteRelayUrl: RELAY_URL,
-        remoteRelayOwnerToken: OWNER_TOKEN,
         dataRoot,
       } as ServerConfig,
       new RemoteTrustStore(dataRoot),
@@ -539,6 +625,14 @@ test('requires the relay device binding before admitting a handshake', async () 
     }))
     await connector.start()
     socket.onopen?.()
+    socket.deliver(
+      encodeRelayFrame({
+        type: 'relay.challenge',
+        version: RELAY_PROTOCOL_VERSION,
+        nonce: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        expiresAt: Date.now() + 5_000,
+      }),
+    )
     await waitFor(() => socket.sent.length === 1, 'the relay attach frame')
     const attach = parseRelayFrame(socket.sent[0]!)
     if (attach?.type !== 'relay.attach') throw new Error('Expected relay attach.')
@@ -546,9 +640,10 @@ test('requires the relay device binding before admitting a handshake', async () 
       encodeRelayFrame({
         type: 'relay.ready',
         version: RELAY_PROTOCOL_VERSION,
-        nodeId: attach.nodeId,
+        nodeId: attach.identity.nodeId,
         role: 'owner',
         connectionId: attach.connectionId,
+        identity: attach.identity,
       }),
     )
     await waitFor(() => connector!.isConnected(), 'the relay to become ready')
@@ -556,15 +651,14 @@ test('requires the relay device binding before admitting a handshake', async () 
       encodeRelayFrame({
         type: 'relay.client.connected',
         version: RELAY_PROTOCOL_VERSION,
-        nodeId: attach.nodeId,
+        nodeId: attach.identity.nodeId,
         connectionId: 'anonymous',
       }),
     )
-    // Without a device binding the connector refuses the connection instead of guessing identity,
-    // and tears down the relay link so no unidentified routing slot stays open.
+    // A malformed Relay notification cannot create a remote session or disconnect the Owner link.
+    await flushInbound()
     assert.equal(connector.isConnected(), true)
-    await waitFor(() => socket.closed, 'the relay link to be torn down')
-    assert.equal(connector.isConnected(), false)
+    assert.equal(socket.closed, false)
   } finally {
     await connector?.stop()
     await rm(dataRoot, { recursive: true, force: true })
@@ -597,7 +691,7 @@ test('drops an admitted remote frame once the relay reports the client disconnec
       encodeRelayFrame({
         type: 'relay.client.disconnected',
         version: RELAY_PROTOCOL_VERSION,
-        nodeId: harness.attach.nodeId,
+        nodeId: harness.nodeId,
         connectionId: 'client-connection',
       }),
     )
@@ -646,7 +740,7 @@ test('rejects a handshake from a rotated trust epoch as an unauthorized client',
       encodeRelayFrame({
         type: 'relay.client.connected',
         version: RELAY_PROTOCOL_VERSION,
-        nodeId: harness.attach.nodeId,
+        nodeId: harness.nodeId,
         connectionId: 'stale-epoch',
         deviceId: harness.deviceId,
       }),
@@ -657,6 +751,7 @@ test('rejects a handshake from a rotated trust epoch as an unauthorized client',
         encodeRelayFrame({
           type: 'handshake',
           version: RELAY_PROTOCOL_VERSION,
+          connectionId: 'stale-epoch',
           nodeId: harness.nodeId,
           clientPublicKey: clientKeys.publicKey,
           trustEpoch: staleEpoch,
@@ -722,6 +817,7 @@ test('a handshake paused during authorization cannot reopen a device removed in 
         encodeRelayFrame({
           type: 'handshake',
           version: RELAY_PROTOCOL_VERSION,
+          connectionId: 'racing-handshake',
           nodeId: harness.nodeId,
           clientPublicKey: clientKeys.publicKey,
           trustEpoch: harness.trustEpoch,

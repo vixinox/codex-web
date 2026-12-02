@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createOwnerIdentity, generateSigningKeyPair } from '@codex-web/protocol/relay/crypto'
+import { generatePersistentDeviceKeyPair, serializePublicKey } from './relay-crypto'
 
 import {
   decryptConnectionProfileSession,
@@ -6,8 +8,10 @@ import {
   clearConnectionProfileSession,
   completeConnectionProfile,
   createConnectionProfileDraft,
+  isPairedClientTokenExpired,
   loadConnectionProfileSession,
   prepareConnectionProfileEnrollment,
+  saveRecoveredConnection,
   type ConnectionProfileRecord,
 } from './device-key-store'
 
@@ -47,12 +51,17 @@ describe('connection profile session', () => {
   it('reuses the browser identity and profile when a login link renews a logged-out session', async () => {
     const records = profileStorage()
     const relayUrl = 'wss://relay.example.test/ws'
-    const profile = await prepareConnectionProfileEnrollment(relayUrl)
+    const ownerKeys = await generatePersistentDeviceKeyPair()
+    const signingKeys = await generateSigningKeyPair()
+    const identity = await createOwnerIdentity(signingKeys.privateKey, {
+      ownerPublicKey: await serializePublicKey(ownerKeys.publicKey),
+      trustEpoch: 0,
+    })
+    const profile = await prepareConnectionProfileEnrollment(relayUrl, identity.nodeId)
     const admission = {
       id: profile.id,
-      nodeId: 'node',
+      identity,
       ownerId: 'owner',
-      ownerPublicKey: 'owner-key',
       deviceId: 'device',
       pairedClientToken: 'paired-token',
       trustEpoch: 0,
@@ -61,7 +70,7 @@ describe('connection profile session', () => {
     }
     await completeConnectionProfile(admission)
     await clearConnectionProfileSession(profile.id)
-    const next = await prepareConnectionProfileEnrollment(relayUrl)
+    const next = await prepareConnectionProfileEnrollment(relayUrl, identity.nodeId)
     expect(next.id).toBe(profile.id)
     expect(next.privateKey).toBe(profile.privateKey)
     expect(next.publicKey).toBe(profile.publicKey)
@@ -71,12 +80,30 @@ describe('connection profile session', () => {
     expect(await loadConnectionProfileSession(profile.id)).toMatchObject({
       token: 'renewed-session',
     })
+    await saveRecoveredConnection(profile.id, {
+      token: 'passkey-session',
+      expiresAt: '2030-01-01T00:00:00.000Z',
+      clientToken: 'rotated-token',
+    })
+    expect(records.get(profile.id)?.pairedClientToken).toBe('rotated-token')
+    expect(await loadConnectionProfileSession(profile.id)).toMatchObject({
+      token: 'passkey-session',
+    })
 
     const saved = records.get(profile.id)
+    for (const expiresAt of ['invalid', '2000-01-01T00:00:00.000Z']) {
+      await expect(
+        saveRecoveredConnection(profile.id, {
+          token: 'invalid-session',
+          expiresAt,
+          clientToken: 'invalid-rotation',
+        }),
+      ).rejects.toThrow('Session is expired or invalid')
+      expect(records.get(profile.id)).toBe(saved)
+    }
     for (const changed of [
-      { ownerPublicKey: 'other-key' },
-      { nodeId: 'other-node' },
-      { trustEpoch: 1 },
+      { identity: { ...identity, ownerPublicKey: 'other-key' } },
+      { identity: { ...identity, trustEpoch: 1 } },
       { ownerId: 'other-owner' },
     ])
       await expect(completeConnectionProfile({ ...admission, ...changed })).rejects.toThrow(
@@ -85,13 +112,32 @@ describe('connection profile session', () => {
     expect(records.get(profile.id)).toBe(saved)
   })
 
-  it('selects the most recently used paired profile for this Relay without deleting older records', async () => {
+  it('uses signed-token expiry only as a recovery routing hint', () => {
+    const claim = (expiresAt: number) =>
+      `${btoa(
+        JSON.stringify(['codex-web-relay', 2, 'paired-client', 'node', 'device', 0, expiresAt]),
+      )
+        .replace(/\+/gu, '-')
+        .replace(/\//gu, '_')
+        .replace(/=+$/u, '')}.not-a-signature`
+    expect(isPairedClientTokenExpired(claim(100), 100)).toBe(true)
+    expect(isPairedClientTokenExpired(claim(101), 100)).toBe(false)
+    expect(isPairedClientTokenExpired('invalid', 100)).toBe(false)
+  })
+
+  it('selects the most recent profile for the invited Relay and node without deleting others', async () => {
     const records = profileStorage()
     const relayUrl = 'wss://relay.example.test/ws'
+    const ownerKeys = await generatePersistentDeviceKeyPair()
+    const signingKeys = await generateSigningKeyPair()
+    const identity = await createOwnerIdentity(signingKeys.privateKey, {
+      ownerPublicKey: await serializePublicKey(ownerKeys.publicKey),
+      trustEpoch: 0,
+    })
     const profile = await createConnectionProfileDraft({ label: 'Saved', relayUrl })
     const paired = {
       ...profile,
-      nodeId: 'node',
+      nodeId: identity.nodeId,
       ownerId: 'owner',
       ownerPublicKey: 'pin',
       deviceId: 'device',
@@ -107,7 +153,7 @@ describe('connection profile session', () => {
       lastConnectedAt: '2026-11-23T00:00:00Z',
     })
     await createConnectionProfileDraft({ label: 'Unfinished', relayUrl })
-    expect((await prepareConnectionProfileEnrollment(relayUrl)).id).toBe('recent')
+    expect((await prepareConnectionProfileEnrollment(relayUrl, identity.nodeId)).id).toBe('recent')
     expect(records.size).toBe(4)
   })
 
@@ -121,6 +167,7 @@ describe('connection profile session', () => {
       nodeId: 'owner-node',
       ownerId: 'owner-user',
       ownerPublicKey: 'serialized-owner-public-key',
+      signingPublicKey: 'owner-signing-key',
       deviceId: 'profile-device',
       trustEpoch: 4,
       expiresAt: '2030-01-01T00:00:00.000Z',

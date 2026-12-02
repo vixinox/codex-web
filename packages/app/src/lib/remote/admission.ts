@@ -8,6 +8,7 @@ import { createRelayOwnerSocket } from './relay-owner-socket'
 import { remoteRelayUrl } from './relay-profile'
 import { OwnerRequestError } from '@/lib/owner-ws/owner-runtime'
 import { TelemetryErrorCode } from '@codex-web/telemetry/errors'
+import { verifyOwnerIdentity } from '@codex-web/protocol/relay/crypto'
 import { AppLocalError, AppLocalErrorCode } from '@/lib/errors/app-local-error'
 
 export type AdmissionConnection = {
@@ -40,10 +41,12 @@ export async function authenticateWithPasskey(connection: AdmissionConnection) {
       'Passkey authentication was cancelled.',
     )
   const response = credentialToJson(credential)
-  const result = await connection.request<{ token: string; expiresAt: string; ownerId: string }>(
-    'owner.passkey.authentication.verify',
-    { challengeId: options.challengeId, response },
-  )
+  const result = await connection.request<{
+    token: string
+    expiresAt: string
+    ownerId: string
+    clientToken?: string
+  }>('owner.passkey.authentication.verify', { challengeId: options.challengeId, response })
   if (
     typeof result.token !== 'string' ||
     !result.token ||
@@ -55,6 +58,11 @@ export async function authenticateWithPasskey(connection: AdmissionConnection) {
     throw new AppLocalError(
       AppLocalErrorCode.ownerProtocolInvalidFrame,
       'Passkey authentication returned an invalid session.',
+    )
+  if ('clientToken' in result && (typeof result.clientToken !== 'string' || !result.clientToken))
+    throw new AppLocalError(
+      AppLocalErrorCode.ownerProtocolInvalidFrame,
+      'Passkey authentication returned an invalid paired connection.',
     )
   return result
 }
@@ -105,71 +113,85 @@ function toBase64Url(bytes: Uint8Array) {
   return btoa(binary).replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/u, '')
 }
 
-const enrollmentAttempts = new Map<string, Promise<{ ownerId: string; profileId: string }>>()
+const enrollmentAttempts = new Map<
+  string,
+  Promise<{ ownerId: string; profileId: string; next?: 'connection' }>
+>()
 
-export function redeemEnrollmentOnce(reference: string) {
-  const existing = enrollmentAttempts.get(reference)
+export function redeemEnrollmentOnce(reference: string, nodeId: string, next?: 'connection') {
+  const relayUrl = remoteRelayUrl()
+  const key = JSON.stringify([relayUrl, nodeId, reference])
+  const existing = enrollmentAttempts.get(key)
   if (existing) return existing
-  const attempt = redeemEnrollment(reference).finally(() => enrollmentAttempts.delete(reference))
-  enrollmentAttempts.set(reference, attempt)
+  const attempt = redeemEnrollment(reference, nodeId, next).finally(() =>
+    enrollmentAttempts.delete(key),
+  )
+  enrollmentAttempts.set(key, attempt)
   return attempt
 }
 
 async function redeemEnrollment(
   reference: string,
-): Promise<{ ownerId: string; profileId: string }> {
+  nodeId: string,
+  next?: 'connection',
+): Promise<{ ownerId: string; profileId: string; next?: 'connection' }> {
   const relayUrl = remoteRelayUrl()
-  const profile = await prepareConnectionProfileEnrollment(relayUrl)
+  const profile = await prepareConnectionProfileEnrollment(relayUrl, nodeId)
   const runtime = createOwnerRuntime(() =>
     createRelayOwnerSocket(relayUrl, {
       clientToken: '',
       publicKey: profile.publicKey,
       privateKey: profile.privateKey,
       enrollmentReference: reference,
-      ...(profile.nodeId && profile.trustEpoch !== null
-        ? {
-            nodeId: profile.nodeId,
-            trustEpoch: profile.trustEpoch,
-            expectedOwnerPublicKey: profile.ownerPublicKey,
-          }
-        : {}),
+      nodeId,
+      ...(profile.trustEpoch !== null ? { trustEpoch: profile.trustEpoch } : {}),
+      ...(profile.ownerPublicKey ? { expectedOwnerPublicKey: profile.ownerPublicKey } : {}),
+      ...(profile.signingPublicKey ? { expectedSigningPublicKey: profile.signingPublicKey } : {}),
     }),
   )
   try {
     await runtime.connect({ url: relayUrl, clientId: 'owner-enrollment', capabilities: ['owner'] })
     const result = await runtime.request<{
       ownerId: string
-      nodeId: string
-      ownerPublicKey: string
+      identity: import('@codex-web/protocol/relay').OwnerIdentity
       deviceId: string
       clientToken: string
-      trustEpoch: number
       sessionToken: string
       expiresAt: string
     }>('owner.enrollment.redeem', { reference }, { timeoutMs: 10_000 })
     if (
+      Object.keys(result).some(
+        (key) =>
+          !['ownerId', 'identity', 'deviceId', 'clientToken', 'sessionToken', 'expiresAt'].includes(
+            key,
+          ),
+      ) ||
       typeof result.ownerId !== 'string' ||
-      typeof result.nodeId !== 'string' ||
-      typeof result.ownerPublicKey !== 'string' ||
+      !result.identity ||
+      typeof result.identity.nodeId !== 'string' ||
+      result.identity.nodeId !== nodeId ||
+      typeof result.identity.signingPublicKey !== 'string' ||
+      typeof result.identity.ownerPublicKey !== 'string' ||
+      !Number.isSafeInteger(result.identity.trustEpoch) ||
+      typeof result.identity.signature !== 'string' ||
       typeof result.deviceId !== 'string' ||
       typeof result.clientToken !== 'string' ||
-      !Number.isSafeInteger(result.trustEpoch) ||
       typeof result.sessionToken !== 'string' ||
       typeof result.expiresAt !== 'string'
     )
       throw new Error('Owner returned an invalid enrollment result.')
+    if (!(await verifyOwnerIdentity(result.identity)))
+      throw new Error('Owner returned an invalid identity.')
     await completeConnectionProfile({
       id: profile.id,
-      nodeId: result.nodeId,
+      identity: result.identity,
       ownerId: result.ownerId,
-      ownerPublicKey: result.ownerPublicKey,
       deviceId: result.deviceId,
       pairedClientToken: result.clientToken,
-      trustEpoch: result.trustEpoch,
       sessionToken: result.sessionToken,
       sessionExpiresAt: result.expiresAt,
     })
-    return { ownerId: result.ownerId, profileId: profile.id }
+    return { ownerId: result.ownerId, profileId: profile.id, ...(next ? { next } : {}) }
   } catch (cause) {
     if (!profile.deviceId) await removeConnectionProfile(profile.id).catch(() => undefined)
     throw cause

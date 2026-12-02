@@ -46,6 +46,7 @@ export type OwnerAuthenticationState =
   | 'authenticated'
   | 'expired'
   | 'revoked'
+  | 'version-mismatch'
   | 'failed'
 export type OwnerRuntimePhase = 'idle' | 'resuming' | 'ready' | 'blocked' | 'failed'
 
@@ -165,7 +166,12 @@ export function createOwnerRuntime(
     connectionId = null
     ownerId = null
     authenticated = false
-    authentication = reason === 'device_revoked' ? 'revoked' : 'unknown'
+    authentication =
+      reason === 'device_revoked'
+        ? 'revoked'
+        : reason === 'protocol_version_mismatch'
+          ? 'version-mismatch'
+          : 'unknown'
     phase = 'idle'
     failAll(error)
     current?.close(1000, reason)
@@ -304,12 +310,20 @@ export function createOwnerRuntime(
       authentication = 'failed'
       setState('failed')
     }
-    nextSocket.onclose = () => {
+    nextSocket.onclose = (event) => {
       const finishClose = () => {
         if (socket !== nextSocket) return
-        const error = new OwnerConnectionError('Owner connection closed')
+        const reason =
+          event.reason === 'protocol_version_mismatch' ? event.reason : 'CONNECTION_CLOSED'
+        const error = new OwnerConnectionError(
+          reason === 'protocol_version_mismatch'
+            ? 'Relay, Owner and App must be upgraded together.'
+            : 'Owner connection closed',
+          undefined,
+          reason,
+        )
         if (state === 'connecting') reject(error)
-        shutdown('CONNECTION_CLOSED', error)
+        shutdown(reason, error)
       }
       if (nextSocket.drainMessages) void nextSocket.drainMessages().then(finishClose, finishClose)
       else finishClose()

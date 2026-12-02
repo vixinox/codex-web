@@ -3,6 +3,8 @@ export type OwnerTransport = {
   origin?: string
   pairedDeviceId?: string
   e2eeVerified?: boolean
+  recoveryOnly?: boolean
+  completeRecovery?: () => void
   enrollmentCandidate?: boolean
   enrollmentReference?: string
   clientPublicKey?: string

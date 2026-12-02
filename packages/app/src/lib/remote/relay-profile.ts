@@ -23,13 +23,3 @@ export function remoteRelayUrl(): string {
     throw new Error('Remote Relay URL must use ws:// or wss://.')
   return parsed.toString()
 }
-
-export function buildEnrollmentUrl(reference: string, appOrigin = window.location.origin) {
-  if (!/^[A-Za-z0-9_-]{16,256}$/u.test(reference))
-    throw new Error('Enrollment reference is invalid.')
-  const origin = new URL(appOrigin)
-  if (!['http:', 'https:'].includes(origin.protocol)) throw new Error('App origin is invalid.')
-  const url = new URL('/app/enroll', origin)
-  url.searchParams.set('ref', reference)
-  return url.toString()
-}

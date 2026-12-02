@@ -1,13 +1,24 @@
 import { randomUUID } from 'node:crypto'
 
-import { encodeFrame, parseFrame, RELAY_PROTOCOL_VERSION } from '@codex-web/protocol/relay'
+import {
+  encodeFrame,
+  isRelayClientConnectedFrame,
+  parseFrame,
+  RELAY_PROTOCOL_VERSION,
+  type OwnerIdentity,
+} from '@codex-web/protocol/relay'
+import {
+  importSigningPrivateKey,
+  signOwnerAttachProof,
+  signPairedClientToken,
+  verifyOwnerIdentity,
+} from '@codex-web/protocol/relay/crypto'
 import WebSocket from 'ws'
 
 import type { ServerConfig } from '../config.js'
 import { log } from '../logger.js'
 import { OwnerSessionRuntime, type OwnerMethodRegistry } from '../owner/session-runtime.js'
 import { RemoteTrustStore } from './trust-store.js'
-import { signAdmissionToken } from './admission-token.js'
 import { RemoteClientSessions } from './sessions/index.js'
 
 export type ConnectorTransport = {
@@ -43,14 +54,15 @@ export class OwnerConnector {
   private transport?: ConnectorTransport
   private socket?: RelayWebSocket
   private connected = false
-  private lastRelayCloseReason?: string
   private running = false
+  private protocolVersionMismatch = false
   private lastRelayActivity = 0
   private reconnectTimer?: ReturnType<typeof setTimeout>
   private relayReadyTimer?: ReturnType<typeof setTimeout>
   private heartbeatTimer?: ReturnType<typeof setInterval>
   private reconnectAttempt = 0
-  private readonly connectionId = randomUUID()
+  private connectionId?: string
+  private relayPhase: 'challenge' | 'ready' | 'connected' = 'challenge'
   private enrollmentReference?: { reference: string; expiresAt: number }
   private inboundRelayMessages: Promise<void> = Promise.resolve()
   private readonly clients: RemoteClientSessions
@@ -78,6 +90,7 @@ export class OwnerConnector {
   async start() {
     await this.trust.load()
     this.running = true
+    this.protocolVersionMismatch = false
     if (this.config.remoteRelayUrl) this.connect()
   }
 
@@ -110,39 +123,21 @@ export class OwnerConnector {
   async waitUntilConnected(timeoutMs = RELAY_READY_TIMEOUT_MS) {
     const deadline = Date.now() + timeoutMs
     while (!this.connected && Date.now() < deadline) {
-      if (this.lastRelayCloseReason === 'owner_code_conflict')
-        throw new Error('OWNER_CODE_CONFLICT')
+      if (this.protocolVersionMismatch) throw new Error('PROTOCOL_VERSION_MISMATCH')
       if (!this.running) throw new Error('REMOTE_UNAVAILABLE')
       // Polling depends on each prior state check.
       // eslint-disable-next-line no-await-in-loop
-      await new Promise((resolve) => {
-        const poll = () => {
-          if (
-            this.connected ||
-            this.lastRelayCloseReason === 'owner_code_conflict' ||
-            !this.running
-          ) {
-            resolve(undefined)
-          } else if (Date.now() >= deadline) {
-            resolve(undefined)
-          } else {
-            setTimeout(poll, 50)
-          }
-        }
-        setTimeout(poll, 50)
-      })
+      await new Promise((resolve) => setTimeout(resolve, 50))
     }
     if (!this.connected) throw new Error('REMOTE_UNAVAILABLE')
   }
 
   async createPairedClientToken(deviceId: string) {
     const identity = await this.trust.identity()
-    return signRelayToken(this.requireRelaySecret(), {
+    return signPairedClientToken(await importSigningPrivateKey(identity.signingPrivateKey), {
       nodeId: identity.nodeId,
       trustEpoch: identity.trustEpoch,
-      role: 'client',
       deviceId,
-      purpose: 'paired-attach',
       expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
     })
   }
@@ -209,12 +204,6 @@ export class OwnerConnector {
     this.transport?.send(frame)
   }
 
-  private requireRelaySecret() {
-    const secret = this.config.remoteRelayOwnerToken
-    if (!secret) throw new Error('CODEX_REMOTE_RELAY_ADMISSION_REQUIRED')
-    return secret
-  }
-
   private connect() {
     if (!this.running || !this.config.remoteRelayUrl || this.socket) return
     let socket: RelayWebSocket
@@ -228,13 +217,12 @@ export class OwnerConnector {
     socket.onopen = () => {
       if (this.socket !== socket) return
       this.attachTransport(socket)
-      this.lastRelayCloseReason = undefined
+      this.relayPhase = 'challenge'
       this.lastRelayActivity = Date.now()
       this.relayReadyTimer = setTimeout(() => {
         if (this.socket !== socket) return
         socket.close?.(4000, 'relay_ready_timeout')
       }, RELAY_READY_TIMEOUT_MS)
-      void this.sendRelayAttach()
     }
     // The browser WebSocket hands handlers a MessageEvent; Node-style clients hand the payload.
     // Accept either so the same connector works under Bun, browsers and ws.
@@ -247,7 +235,7 @@ export class OwnerConnector {
       this.inboundRelayMessages = this.inboundRelayMessages
         .then(() => {
           if (this.socket !== socket) return undefined
-          return this.handleRelayMessage(data)
+          return this.handleRelayMessage(data, socket)
         })
         .catch(() => undefined)
     }
@@ -257,6 +245,7 @@ export class OwnerConnector {
       this.detachTransport()
     }
     socket.onclose = (...args: never[]) => {
+      if (this.socket !== socket) return
       const [eventOrCode, closeReason] = args as unknown[]
       const event =
         typeof eventOrCode === 'object' && eventOrCode !== null
@@ -270,7 +259,7 @@ export class OwnerConnector {
             : Buffer.isBuffer(closeReason)
               ? closeReason.toString()
               : undefined
-      this.lastRelayCloseReason = reason
+      this.protocolVersionMismatch ||= reason === 'protocol_version_mismatch'
       if (this.socket === socket) this.socket = undefined
       this.clearRelayTimers()
       this.detachTransport()
@@ -280,24 +269,29 @@ export class OwnerConnector {
     }
   }
 
-  private async sendRelayAttach() {
-    const { nodeId, ownerCode, trustEpoch, ownerPublicKey } = await this.trust.identity()
-    if (!this.socket) return
+  private async sendRelayAttach(nonce: string, socket: RelayWebSocket, expiresAt: number) {
+    const identity = await this.trust.identity()
+    if (!this.running || this.socket !== socket) return
+    const signingPrivateKey = await importSigningPrivateKey(identity.signingPrivateKey)
+    const ownerIdentity: OwnerIdentity = {
+      nodeId: identity.nodeId,
+      signingPublicKey: identity.signingPublicKey,
+      ownerPublicKey: identity.ownerPublicKey,
+      trustEpoch: identity.trustEpoch,
+      signature: identity.signature,
+    }
+    const connectionId = randomUUID()
+    this.connectionId = connectionId
+    const proof = await signOwnerAttachProof(signingPrivateKey, ownerIdentity, nonce, connectionId)
+    if (!this.running || this.socket !== socket) return
+    if (Date.now() >= expiresAt) return socket.close?.(1008, 'invalid_relay_challenge')
     this.sendRelayFrame({
       type: 'relay.attach',
       version: RELAY_PROTOCOL_VERSION,
-      nodeId,
-      ownerCode,
       role: 'owner',
-      connectionId: this.connectionId,
-      ownerToken: signRelayToken(this.requireRelaySecret(), {
-        nodeId,
-        trustEpoch,
-        role: 'owner',
-        expiresAt: Date.now() + 5 * 60 * 1000,
-      }),
-      ownerPublicKey,
-      trustEpoch,
+      connectionId,
+      identity: ownerIdentity,
+      proof,
     })
   }
 
@@ -329,39 +323,82 @@ export class OwnerConnector {
   }
 
   private scheduleReconnect() {
-    if (!this.running || !this.config.remoteRelayUrl || this.reconnectTimer) return
-    const delay = Math.min(30_000, 500 * 2 ** Math.min(this.reconnectAttempt++, 6))
+    if (
+      !this.running ||
+      this.protocolVersionMismatch ||
+      !this.config.remoteRelayUrl ||
+      this.reconnectTimer
+    )
+      return
+    const base = Math.min(30_000, 500 * 2 ** Math.min(this.reconnectAttempt++, 6))
+    const delay = Math.floor(base * (0.75 + Math.random() * 0.25))
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = undefined
       this.connect()
     }, delay)
   }
 
-  private async handleRelayMessage(data: string) {
+  private async handleRelayMessage(data: string, socket: RelayWebSocket) {
+    if (!this.running || this.socket !== socket) return
+    try {
+      if ((JSON.parse(data) as { version?: unknown })?.version !== RELAY_PROTOCOL_VERSION) {
+        this.protocolVersionMismatch = true
+        return socket.close?.(1002, 'protocol_version_mismatch')
+      }
+    } catch {
+      return socket.close?.(1008, 'invalid_relay_frame')
+    }
     const frame = parseFrame(data)
     if (!frame) return
     if (frame.type === 'relay.forward') {
+      if (this.relayPhase !== 'connected') return socket.close?.(1008, 'relay_not_ready')
       await this.clients.handleForward(frame)
       return
     }
+    if (frame.type === 'relay.challenge') {
+      if (
+        this.relayPhase !== 'challenge' ||
+        frame.expiresAt <= Date.now() ||
+        frame.expiresAt - Date.now() > 10_000
+      ) {
+        this.socket?.close?.(1008, 'invalid_relay_challenge')
+        return
+      }
+      this.relayPhase = 'ready'
+      await this.sendRelayAttach(frame.nonce, socket, frame.expiresAt)
+      return
+    }
     if (frame.type === 'relay.ready') {
+      if (this.relayPhase !== 'ready') return socket.close?.(1008, 'invalid_relay_ready')
       const identity = await this.trust.identity()
       if (
         frame.nodeId === identity.nodeId &&
         frame.role === 'owner' &&
-        frame.connectionId === this.connectionId
+        frame.connectionId === this.connectionId &&
+        (await verifyOwnerIdentity(frame.identity)) &&
+        frame.identity.nodeId === identity.nodeId &&
+        frame.identity.signingPublicKey === identity.signingPublicKey &&
+        frame.identity.ownerPublicKey === identity.ownerPublicKey &&
+        frame.identity.trustEpoch === identity.trustEpoch
       ) {
+        if (!this.running || this.socket !== socket) return
         clearTimeout(this.relayReadyTimer)
         this.relayReadyTimer = undefined
         this.connected = true
+        this.relayPhase = 'connected'
         this.reconnectAttempt = 0
         if (this.socket) this.startHeartbeat(this.socket)
       } else {
-        this.socket?.close?.(1008, 'invalid_relay_ready')
+        if (this.socket === socket) socket.close?.(1008, 'invalid_relay_ready')
       }
       return
     }
     if (frame.type === 'relay.client.connected') {
+      if (this.relayPhase !== 'connected') return socket.close?.(1008, 'relay_not_ready')
+      if (!isRelayClientConnectedFrame(frame)) {
+        this.socket?.close?.(1008, 'invalid_client_binding')
+        return
+      }
       const deviceId = 'deviceId' in frame ? frame.deviceId : undefined
       const enrollmentCandidate = frame.admission === 'enrollment'
       if (!deviceId && !enrollmentCandidate) {
@@ -379,6 +416,7 @@ export class OwnerConnector {
         frame.connectionId,
         candidateId,
         enrollmentCandidate && typeof frame.reference === 'string' ? frame.reference : undefined,
+        frame.admission === 'reauth',
       )
       return
     }
@@ -399,8 +437,4 @@ export function createRelayForwardFrame(connectionId: string, payload: string) {
     connectionId,
     payload,
   })
-}
-
-function signRelayToken(secret: string, claims: Record<string, string | number>) {
-  return signAdmissionToken(secret, { ...claims, purpose: 'paired-attach' } as never)
 }

@@ -1,6 +1,6 @@
 # 系统架构
 
-Codex Web 是一个本地优先、单 Owner 的 Codex 工作台。Owner Server 是身份、业务授权、workspace、持久化与 Codex runtime 的权威边界。浏览器始终通过 Owner Gateway 访问业务能力；Relay 仅为远程连接转发加密流量。
+Codex Web 是一个本地优先、每个 Owner Server 实例单 Owner 的 Codex 工作台。Owner Server 是身份、业务授权、workspace、持久化与 Codex runtime 的权威边界。公共 Relay 可在内存中路由多个互相隔离的 Owner 节点；浏览器始终通过 Owner Gateway 访问业务能力，Relay 只验证节点接入并转发加密流量。
 
 ## 系统拓扑
 
@@ -21,7 +21,7 @@ flowchart LR
   Codex --> Home
 ```
 
-本机访问要求服务端验证 loopback peer、精确 Host 和 Origin，并以连接作用域的内存 admission 授权。远程访问需要一次性 Owner enrollment、已登记设备和设备绑定的有效 session；已知设备可用 Passkey 重新认证。Relay 不验证 Owner 业务方法、不存储对话内容或设备业务状态。完整认证契约见 [Owner 远程架构](owner-remote-architecture.md)。
+本机访问要求服务端验证 loopback peer、精确 Host 和 Origin，并以连接作用域的内存 admission 授权。远程访问需要一次性 Owner enrollment、已登记设备和设备绑定的有效 session；已知设备可用 Passkey 重新认证。Owner 使用本地 ECDSA 身份签署 Relay challenge；Relay 不持有共享接入 secret，也不验证 Owner 业务方法或存储对话内容、设备业务状态。完整认证契约见 [Owner 远程架构](owner-remote-architecture.md)。
 
 ## Workspace packages
 

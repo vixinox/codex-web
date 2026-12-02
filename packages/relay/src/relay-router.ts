@@ -1,16 +1,22 @@
-import { randomUUID, createHmac, timingSafeEqual } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 
 import {
   encodeFrame,
   isRelayForwardFrame,
   MAX_ROUTE_ID_BYTES,
   parseFrame,
+  type OwnerIdentity,
   type ConnectionRole,
   type RelayAttachFrame,
   type RelayClientConnectedFrame,
   type RelayClientDisconnectedFrame,
   type RelayEnrollmentRegisterFrame,
 } from '@codex-web/protocol/relay'
+import {
+  verifyOwnerIdentity,
+  verifyOwnerAttachProof,
+  verifyPairedClientToken,
+} from '@codex-web/protocol/relay/crypto'
 import type { Logger } from '@codex-web/telemetry/logger'
 import { TelemetryErrorCode } from '@codex-web/telemetry/errors'
 
@@ -36,13 +42,10 @@ export type RelaySession = {
   trustEpoch: number
   role: ConnectionRole
   socket: RelaySocket
-  admission?: 'paired' | 'enrollment'
+  admission?: 'paired' | 'reauth' | 'enrollment'
   deviceId?: string
-  ownerCode?: string
   reference?: string
-  ownerPublicKey?: string
-  rateTokens: number
-  lastRateUpdate: number
+  identity?: OwnerIdentity
 }
 
 export type RelayAttachResult =
@@ -52,46 +55,86 @@ export type RelayAttachResult =
 export type RelayOperationResult = { ok: true } | { ok: false; code: RelayFailureCode }
 
 export type RelayRouterOptions = {
-  ownerToken: string
   logger?: Logger
   maxConnections?: number
+  maxNodes?: number
   maxClientsPerNode?: number
   maxFrameBytes?: number
+  maxAttachBytes?: number
   messagesPerSecond?: number
   maxQueuedBytes?: number
+  blockedNodes?: readonly string[]
+  now?: () => number
 }
 
 type RelayNode = {
   owner?: RelaySession
-  ownerCode?: string
+  identity: OwnerIdentity
   enrollmentReferences: Set<string>
   trustEpoch: number
   clients: Map<string, RelaySession>
+  messageTokens: number
+  messageUpdatedAt: number
+  byteTokens: number
+  byteUpdatedAt: number
 }
 
-const DEFAULT_MAX_CONNECTIONS = 10_000
+const DEFAULT_MAX_CONNECTIONS = 256
+const DEFAULT_MAX_NODES = 32
 const DEFAULT_MAX_CLIENTS_PER_NODE = 8
 const DEFAULT_MAX_FRAME_BYTES = 2 * 1024 * 1024
 const DEFAULT_MESSAGES_PER_SECOND = 250
-const DEFAULT_MAX_QUEUED_BYTES = 8 * 1024 * 1024
+const DEFAULT_MAX_QUEUED_BYTES = 4 * 1024 * 1024
+const DEFAULT_MAX_NODE_QUEUED_BYTES = 8 * 1024 * 1024
+const DEFAULT_MAX_TOTAL_QUEUED_BYTES = 32 * 1024 * 1024
 const encoder = new TextEncoder()
 
 export class RelayRouter {
   private readonly nodes = new Map<string, RelayNode>()
-  private readonly ownerCodes = new Map<string, string>()
   private readonly enrollmentReferences = new Map<string, { nodeId: string; expiresAt: number }>()
   private readonly sessions = new Map<string, RelaySession>()
   private readonly options: RelayRouterOptions
   private readonly logger: Logger
+  private totalByteTokens = 16 * 1024 * 1024
+  private totalByteUpdatedAt: number
+  private readonly now: () => number
+  private forwardedBytes = 0
+  private referenceTimer?: ReturnType<typeof setTimeout>
 
   constructor(options: RelayRouterOptions) {
     this.options = options
+    this.now = options.now ?? (() => performance.now())
+    this.totalByteUpdatedAt = this.now()
     this.logger = containRelayLogger(options.logger ?? nullRelayLogger).child({ service: 'relay' })
   }
 
-  attach(attachment: RelayAttachFrame, socket: RelaySocket): RelayAttachResult {
-    if (attachment.role === 'client' && attachment.admission === 'enrollment')
-      return this.attachLoginCandidate(attachment, socket)
+  async attach(
+    attachment: RelayAttachFrame,
+    socket: RelaySocket,
+    challenge: { nonce: string; expiresAt: number },
+    isLive: () => boolean = () => true,
+  ): Promise<RelayAttachResult> {
+    if (attachment.role === 'owner') {
+      if (
+        challenge.expiresAt <= Date.now() ||
+        !(await verifyOwnerIdentity(attachment.identity)) ||
+        challenge.expiresAt <= Date.now() ||
+        !isLive() ||
+        !(await verifyOwnerAttachProof(
+          attachment.identity,
+          challenge.nonce,
+          attachment.connectionId,
+          attachment.proof,
+        )) ||
+        challenge.expiresAt <= Date.now() ||
+        !isLive()
+      )
+        return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, attachment)
+      return this.attachOwner(attachment.identity, attachment.connectionId, socket)
+    }
+    if (challenge.expiresAt <= Date.now())
+      return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, attachment)
+    if (attachment.admission === 'enrollment') return this.attachLoginCandidate(attachment, socket)
     const trustEpoch = attachment.trustEpoch
     if (
       !attachment.nodeId ||
@@ -99,50 +142,45 @@ export class RelayRouter {
       attachment.nodeId.length > MAX_ROUTE_ID_BYTES ||
       attachment.connectionId.length > MAX_ROUTE_ID_BYTES ||
       !Number.isSafeInteger(trustEpoch) ||
-      (attachment.role === 'client' &&
-        (typeof attachment.deviceId !== 'string' || attachment.deviceId.length === 0))
+      typeof attachment.deviceId !== 'string' ||
+      attachment.deviceId.length === 0
     ) {
       return this.rejectAttach(TelemetryErrorCode.relayAttachInvalidFrame, attachment)
     }
     const epoch = trustEpoch as number
     const existingNode = this.nodes.get(attachment.nodeId)
-    if (attachment.role === 'owner' && !isOwnerCode(attachment.ownerCode))
-      return this.rejectAttach(TelemetryErrorCode.relayAttachInvalidFrame, attachment)
-    const existing =
-      attachment.role === 'owner'
-        ? existingNode?.owner
-        : existingNode?.clients.get(attachment.connectionId)
-    if (this.sessions.size >= (this.options.maxConnections ?? DEFAULT_MAX_CONNECTIONS) && !existing)
+    const existingOwner = existingNode?.owner
+    if (this.sessions.size >= (this.options.maxConnections ?? DEFAULT_MAX_CONNECTIONS))
       return this.rejectAttach(TelemetryErrorCode.relayAttachCapacity, attachment)
-    if (attachment.role === 'client') {
-      if (
-        !existingNode?.owner ||
-        existingNode.trustEpoch !== epoch ||
-        !verifyClientToken(attachment, this.options.ownerToken, epoch)
-      )
-        return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, attachment)
-    } else if (
-      !verifyToken(
-        attachment.ownerToken,
-        this.options.ownerToken,
-        attachment.nodeId,
-        epoch,
-        'owner',
-      )
-    ) {
+    if (!existingNode?.owner || existingNode.trustEpoch !== epoch) {
       return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, attachment)
     }
-    if (
-      attachment.role === 'owner' &&
-      this.ownerCodes.has(attachment.ownerCode) &&
-      this.ownerCodes.get(attachment.ownerCode) !== attachment.nodeId
+    const claims = await verifyPairedClientToken(
+      attachment.clientToken,
+      existingNode.identity.signingPublicKey,
+      { nodeId: attachment.nodeId, deviceId: attachment.deviceId, trustEpoch: epoch },
+      { allowExpired: attachment.admission === 'reauth' },
     )
-      return this.rejectAttach(TelemetryErrorCode.relayAttachOwnerConflict, attachment)
-    const node = existingNode ?? this.createNode()
-    if (attachment.role === 'owner') node.trustEpoch = epoch
+    if (!isLive()) return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, attachment)
+    if (challenge.expiresAt <= Date.now())
+      return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, attachment)
+    if (!claims || claims.expired !== (attachment.admission === 'reauth'))
+      return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, attachment)
     if (
-      attachment.role === 'client' &&
-      !node.clients.has(attachment.connectionId) &&
+      !nodeCapacityAvailable(
+        this.nodes,
+        this.options.maxNodes ?? DEFAULT_MAX_NODES,
+        attachment.nodeId,
+      )
+    )
+      return this.rejectAttach(TelemetryErrorCode.relayAttachCapacity, attachment)
+    const node = this.nodes.get(attachment.nodeId)
+    if (node !== existingNode || node?.owner !== existingOwner || !node?.owner)
+      return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, attachment)
+    if (node.clients.has(attachment.connectionId))
+      return this.rejectAttach(TelemetryErrorCode.relayAttachDuplicate, attachment)
+    if (
+      this.sessions.size >= (this.options.maxConnections ?? DEFAULT_MAX_CONNECTIONS) ||
       node.clients.size >= (this.options.maxClientsPerNode ?? DEFAULT_MAX_CLIENTS_PER_NODE)
     )
       return this.rejectAttach(TelemetryErrorCode.relayAttachCapacity, attachment)
@@ -151,43 +189,17 @@ export class RelayRouter {
       nodeId: attachment.nodeId,
       connectionId: attachment.connectionId,
       trustEpoch: epoch,
-      role: attachment.role,
+      role: 'client',
       socket,
-      ...(attachment.role === 'client'
-        ? {
-            admission: 'paired' as const,
-            deviceId: attachment.deviceId,
-          }
-        : {}),
-      ...(attachment.role === 'owner' ? { ownerCode: attachment.ownerCode } : {}),
-      ...(attachment.role === 'owner' ? { ownerPublicKey: attachment.ownerPublicKey } : {}),
-      ...(attachment.role === 'client' && existingNode?.owner?.ownerPublicKey
-        ? { ownerPublicKey: existingNode.owner.ownerPublicKey }
-        : {}),
-      rateTokens: this.options.messagesPerSecond ?? DEFAULT_MESSAGES_PER_SECOND,
-      lastRateUpdate: Date.now(),
+      admission: claims.expired ? 'reauth' : 'paired',
+      deviceId: attachment.deviceId,
+      identity: node.identity,
     }
-    if (attachment.role === 'owner') {
-      if (existingNode?.ownerCode && existingNode.ownerCode !== attachment.ownerCode)
-        this.removeOwnerCode(existingNode.ownerCode, attachment.nodeId)
-      if (existingNode?.owner && existingNode.owner.sessionId !== session.sessionId) {
-        for (const reference of existingNode.enrollmentReferences)
-          this.removeEnrollmentReference(reference, attachment.nodeId)
-      }
-      this.ownerCodes.set(attachment.ownerCode, attachment.nodeId)
-      node.ownerCode = attachment.ownerCode
-      node.owner = session
-    } else {
-      node.clients.set(attachment.connectionId, session)
-    }
-    this.nodes.set(attachment.nodeId, node)
+    node.clients.set(attachment.connectionId, session)
     this.sessions.set(session.sessionId, session)
-    if (existing) this.removeSession(existing, TelemetryErrorCode.relayConnectionReplaced)
-    if (attachment.role === 'owner') {
-      for (const client of node.clients.values()) this.notifyConnected(session, client)
-    } else {
-      this.notifyConnected(node.owner, session)
-    }
+    this.notifyConnected(node.owner, session)
+    if (!this.sessions.has(session.sessionId))
+      return this.rejectAttach(TelemetryErrorCode.relayAttachCapacity, attachment)
     this.logger.info('relay.attach.accepted', {
       role: session.role,
       ...(safeRelayIdentifier(session.nodeId)
@@ -196,6 +208,52 @@ export class RelayRouter {
       ...(safeRelayIdentifier(session.connectionId)
         ? { connectionId: safeRelayIdentifier(session.connectionId) }
         : {}),
+    })
+    return { ok: true, session }
+  }
+
+  private attachOwner(
+    identity: OwnerIdentity,
+    connectionId: string,
+    socket: RelaySocket,
+  ): RelayAttachResult {
+    if (this.options.blockedNodes?.includes(identity.nodeId))
+      return { ok: false, code: TelemetryErrorCode.relayAttachUnauthorized }
+    const existingNode = this.nodes.get(identity.nodeId)
+    if (existingNode && !sameIdentity(existingNode.identity, identity))
+      return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, {
+        type: 'relay.attach',
+        version: 2,
+        role: 'owner',
+        connectionId,
+        identity,
+        proof: '',
+      })
+    const existing = existingNode?.owner
+    if (this.sessions.size >= (this.options.maxConnections ?? DEFAULT_MAX_CONNECTIONS) && !existing)
+      return { ok: false, code: TelemetryErrorCode.relayAttachCapacity }
+    if (!existingNode && this.nodes.size >= (this.options.maxNodes ?? DEFAULT_MAX_NODES))
+      return { ok: false, code: TelemetryErrorCode.relayAttachCapacity }
+    const node = existingNode ?? this.createNode(identity)
+    const session: RelaySession = {
+      sessionId: randomUUID(),
+      nodeId: identity.nodeId,
+      connectionId,
+      trustEpoch: identity.trustEpoch,
+      role: 'owner',
+      socket,
+      identity,
+    }
+    if (existing) this.removeSession(existing, TelemetryErrorCode.relayConnectionReplaced)
+    node.identity = identity
+    node.trustEpoch = identity.trustEpoch
+    node.owner = session
+    this.nodes.set(identity.nodeId, node)
+    this.sessions.set(session.sessionId, session)
+    this.logger.info('relay.attach.accepted', {
+      role: 'owner',
+      nodeId: identity.nodeId,
+      connectionId,
     })
     return { ok: true, session, ...(existing ? { replaced: existing } : {}) }
   }
@@ -216,34 +274,24 @@ export class RelayRouter {
     const frameBytes = encoder.encode(data).byteLength
     if (frameBytes > this.maxFrameBytes)
       return this.rejectFrame(TelemetryErrorCode.relayFrameTooLarge)
-    if (!this.consumeRateToken(session))
-      return this.rejectFrame(TelemetryErrorCode.relayFrameInvalid)
+    if (!this.consumeMessage(session)) return this.rejectFrame('relay.busy')
     const frame = parseFrame(data)
     if (!isRelayForwardFrame(frame)) return this.rejectFrame(TelemetryErrorCode.relayFrameInvalid)
-    if (isClosePayload(frame.payload)) {
-      // The owner asked to terminate that connection; the relay owns socket lifetime, so it drops
-      // the addressed slot. The peer already received the explanation inside the opaque payload.
-      const target = this.nodes.get(session.nodeId)?.clients.get(frame.connectionId)
-      if (target) {
-        if (!this.hasOutboundCapacity(target.socket, frameBytes)) {
-          this.removeSession(target, TelemetryErrorCode.relayConnectionSlowConsumer)
-          return { ok: true }
-        }
-        target.socket.send(data)
-        this.removeSession(target, TelemetryErrorCode.relayConnectionClosedByOwner)
-      }
-      return { ok: true }
-    }
     const peer = this.nodes.get(session.nodeId)?.clients.get(frame.connectionId)
-    // The target connection can disappear between the owner writing and the relay reading (a
-    // rejected or replaced client). That is a dropped frame for one peer, not a fault of the
-    // owner's own socket, so report it as handled.
     if (!peer) return { ok: true }
-    if (!this.hasOutboundCapacity(peer.socket, frameBytes)) {
+    if (!this.hasOutboundCapacity(peer, frameBytes) || !this.consumeBytes(session, frameBytes)) {
       this.removeSession(peer, TelemetryErrorCode.relayConnectionSlowConsumer)
       return { ok: true }
     }
-    peer.socket.send(data)
+    try {
+      peer.socket.send(data)
+    } catch {
+      this.removeSession(peer, TelemetryErrorCode.relayConnectionSlowConsumer)
+      return { ok: true }
+    }
+    this.forwardedBytes += frameBytes
+    if (isClosePayload(frame.payload))
+      this.removeSession(peer, TelemetryErrorCode.relayConnectionClosedByOwner)
     return { ok: true }
   }
 
@@ -258,36 +306,28 @@ export class RelayRouter {
     const frameBytes = encoder.encode(data).byteLength
     if (frameBytes > this.maxFrameBytes)
       return this.rejectFrame(TelemetryErrorCode.relayFrameTooLarge)
-    if (!this.consumeRateToken(session))
-      return this.rejectFrame(TelemetryErrorCode.relayFrameInvalid)
+    if (!this.consumeMessage(session)) return this.rejectFrame('relay.busy')
     const frame = parseFrame(data)
     if (!isRelayForwardFrame(frame) || frame.connectionId !== session.connectionId)
       return this.rejectFrame(TelemetryErrorCode.relayFrameInvalid)
     const owner = this.nodes.get(session.nodeId)?.owner
     if (!owner) return { ok: true }
-    if (!this.hasOutboundCapacity(owner.socket, frameBytes)) {
+    if (!this.hasOutboundCapacity(owner, frameBytes) || !this.consumeBytes(session, frameBytes)) {
       this.removeSession(session, TelemetryErrorCode.relayConnectionSlowConsumer)
       return { ok: true }
     }
-    owner.socket.send(data)
+    try {
+      owner.socket.send(data)
+    } catch {
+      this.removeSession(owner, TelemetryErrorCode.relayConnectionSlowConsumer)
+      return { ok: true }
+    }
+    this.forwardedBytes += frameBytes
     return { ok: true }
   }
 
   connectionCount() {
     return this.sessions.size
-  }
-
-  resolveOwnerCode(
-    ownerCode: string,
-  ): { online: true; nodeId: string; trustEpoch: number } | { online: false } {
-    const nodeId = this.ownerCodes.get(ownerCode)
-    if (!nodeId) return { online: false }
-    const node = this.nodes.get(nodeId)
-    if (!node?.owner || node.ownerCode !== ownerCode) {
-      this.removeOwnerCode(ownerCode, nodeId)
-      return { online: false }
-    }
-    return { online: true, nodeId, trustEpoch: node.trustEpoch }
   }
 
   resolveEnrollmentReference(
@@ -321,11 +361,17 @@ export class RelayRouter {
     frame: RelayEnrollmentRegisterFrame,
   ): RelayOperationResult {
     const session = this.sessions.get(sessionId)
-    if (!session || session.role !== 'owner' || frame.expiresAt <= Date.now())
+    if (
+      !session ||
+      session.role !== 'owner' ||
+      frame.expiresAt <= Date.now() ||
+      frame.expiresAt > Date.now() + 300_000
+    )
       return this.invalidEnrollmentReference('register')
     const node = this.nodes.get(session.nodeId)
     if (!node?.owner || node.owner.sessionId !== sessionId)
       return this.invalidEnrollmentReference('register')
+    if (!this.consumeMessage(session)) return this.rejectFrame('relay.busy')
     const existing = this.enrollmentReferences.get(frame.reference)
     if (existing && existing.expiresAt <= Date.now())
       this.removeEnrollmentReference(frame.reference, existing.nodeId)
@@ -338,6 +384,7 @@ export class RelayRouter {
       expiresAt: frame.expiresAt,
     })
     node.enrollmentReferences.add(frame.reference)
+    this.scheduleReferenceExpiry()
     this.logger.info('relay.enrollment.reference.registered', {
       ...(safeRelayIdentifier(session.connectionId)
         ? { connectionId: safeRelayIdentifier(session.connectionId) }
@@ -352,6 +399,7 @@ export class RelayRouter {
     const node = this.nodes.get(session.nodeId)
     if (!node?.owner || node.owner.sessionId !== sessionId)
       return this.invalidEnrollmentReference('unregister')
+    if (!this.consumeMessage(session)) return this.rejectFrame('relay.busy')
     if (reference) {
       const mapping = this.enrollmentReferences.get(reference)
       if (!mapping || mapping.nodeId !== session.nodeId)
@@ -377,6 +425,10 @@ export class RelayRouter {
     return this.options.maxFrameBytes ?? DEFAULT_MAX_FRAME_BYTES
   }
 
+  get maxAttachBytes() {
+    return this.options.maxAttachBytes ?? 8192
+  }
+
   /** Closes a routing slot from the router side without trusting the socket's own close callback. */
   close(sessionId: string, reason: RelayConnectionCloseCode): RelayOperationResult {
     const session = this.sessions.get(sessionId)
@@ -385,49 +437,144 @@ export class RelayRouter {
     return { ok: true }
   }
 
-  private hasOutboundCapacity(socket: RelaySocket, frameBytes: number) {
+  private hasOutboundCapacity(session: RelaySession, frameBytes: number) {
+    const node = this.nodes.get(session.nodeId)
+    if (
+      !node ||
+      (session.socket.bufferedAmount?.() ?? 0) + frameBytes >
+        (this.options.maxQueuedBytes ?? DEFAULT_MAX_QUEUED_BYTES)
+    )
+      return false
+    const nodeQueued = [node.owner, ...node.clients.values()].reduce(
+      (sum, item) => sum + (item?.socket.bufferedAmount?.() ?? 0),
+      0,
+    )
+    const totalQueued = [...this.nodes.values()].reduce(
+      (sum, item) =>
+        sum +
+        [item.owner, ...item.clients.values()].reduce(
+          (part, member) => part + (member?.socket.bufferedAmount?.() ?? 0),
+          0,
+        ),
+      0,
+    )
     return (
-      (socket.bufferedAmount?.() ?? 0) + frameBytes <=
-      (this.options.maxQueuedBytes ?? DEFAULT_MAX_QUEUED_BYTES)
+      nodeQueued + frameBytes <= DEFAULT_MAX_NODE_QUEUED_BYTES &&
+      totalQueued + frameBytes <= DEFAULT_MAX_TOTAL_QUEUED_BYTES
     )
   }
 
-  private consumeRateToken(session: RelaySession) {
+  private consumeMessage(session: RelaySession) {
+    const node = this.nodes.get(session.nodeId)
+    if (!node) return false
     const rate = this.options.messagesPerSecond ?? DEFAULT_MESSAGES_PER_SECOND
-    const now = Date.now()
-    session.rateTokens = Math.min(
-      rate,
-      session.rateTokens + ((now - session.lastRateUpdate) * rate) / 1000,
+    const now = this.now()
+    node.messageTokens = Math.min(
+      rate * 2,
+      node.messageTokens + (Math.max(0, now - node.messageUpdatedAt) * rate) / 1000,
     )
-    session.lastRateUpdate = now
-    if (session.rateTokens < 1) return false
-    session.rateTokens -= 1
+    node.messageUpdatedAt = now
+    if (node.messageTokens < 1) return false
+    node.messageTokens -= 1
     return true
   }
 
+  private consumeBytes(session: RelaySession, bytes: number) {
+    const node = this.nodes.get(session.nodeId)
+    if (!node) return false
+    const now = this.now()
+    node.byteTokens = Math.min(
+      4 * 1024 * 1024,
+      node.byteTokens + (Math.max(0, now - node.byteUpdatedAt) * 1024 * 1024) / 1000,
+    )
+    node.byteUpdatedAt = now
+    this.totalByteTokens = Math.min(
+      16 * 1024 * 1024,
+      this.totalByteTokens + (Math.max(0, now - this.totalByteUpdatedAt) * 8 * 1024 * 1024) / 1000,
+    )
+    this.totalByteUpdatedAt = now
+    if (node.byteTokens < bytes || this.totalByteTokens < bytes) return false
+    node.byteTokens -= bytes
+    this.totalByteTokens -= bytes
+    return true
+  }
+
+  private sendControl(session: RelaySession, frame: Parameters<typeof encodeFrame>[0]) {
+    const data = encodeFrame(frame)
+    if (!this.hasOutboundCapacity(session, encoder.encode(data).byteLength)) {
+      this.removeSession(session, TelemetryErrorCode.relayConnectionSlowConsumer)
+      return false
+    }
+    try {
+      session.socket.send(data)
+      return true
+    } catch {
+      this.removeSession(session, TelemetryErrorCode.relayConnectionSlowConsumer)
+      return false
+    }
+  }
+
+  /** Bounded aggregate metadata; never includes node IDs, sources or payloads. */
+  statistics() {
+    let queuedBytes = 0
+    for (const session of this.sessions.values())
+      queuedBytes += session.socket.bufferedAmount?.() ?? 0
+    return {
+      nodes: this.nodes.size,
+      attached: this.sessions.size,
+      forwardedBytes: this.forwardedBytes,
+      queuedBytes,
+    }
+  }
+
+  private scheduleReferenceExpiry() {
+    clearTimeout(this.referenceTimer)
+    if (!this.enrollmentReferences.size) return
+    const deadline = Math.min(
+      ...[...this.enrollmentReferences.values()].map((entry) => entry.expiresAt),
+    )
+    this.referenceTimer = setTimeout(
+      () => {
+        for (const [reference, entry] of this.enrollmentReferences)
+          if (Date.now() >= entry.expiresAt) this.removeEnrollmentReference(reference, entry.nodeId)
+        this.scheduleReferenceExpiry()
+      },
+      Math.max(1, deadline - Date.now()),
+    )
+    this.referenceTimer.unref?.()
+  }
   private notifyConnected(owner: RelaySession | undefined, client: RelaySession) {
     if (!owner) return
     const frame: RelayClientConnectedFrame = {
       type: 'relay.client.connected',
-      version: 1,
+      version: 2,
       nodeId: client.nodeId,
       connectionId: client.connectionId,
       ...(client.admission === 'enrollment'
         ? {
             admission: client.admission,
             reference: client.reference!,
-            ownerPublicKey: owner.ownerPublicKey!,
+            ownerPublicKey: owner.identity!.ownerPublicKey,
           }
-        : { deviceId: client.deviceId! }),
+        : {
+            deviceId: client.deviceId!,
+            ...(client.admission === 'reauth' ? { admission: 'reauth' as const } : {}),
+          }),
     }
-    owner.socket.send(encodeFrame(frame))
+    this.sendControl(owner, frame)
   }
 
-  private createNode(): RelayNode {
+  private createNode(identity: OwnerIdentity): RelayNode {
+    const now = this.now()
     return {
+      identity,
       trustEpoch: 0,
       enrollmentReferences: new Set<string>(),
       clients: new Map<string, RelaySession>(),
+      messageTokens: (this.options.messagesPerSecond ?? DEFAULT_MESSAGES_PER_SECOND) * 2,
+      messageUpdatedAt: now,
+      byteTokens: 4 * 1024 * 1024,
+      byteUpdatedAt: now,
     }
   }
 
@@ -448,13 +595,11 @@ export class RelayRouter {
     if (session.role === 'owner') {
       if (node.owner?.sessionId === session.sessionId) {
         delete node.owner
-        if (session.ownerCode) this.removeOwnerCode(session.ownerCode, session.nodeId)
-        if (node.ownerCode === session.ownerCode) delete node.ownerCode
         for (const reference of node.enrollmentReferences)
           this.removeEnrollmentReference(reference, session.nodeId)
       }
-      const clients = [...node.clients.values()]
-      node.clients.clear()
+      const clients = node.owner ? [] : [...node.clients.values()]
+      if (!node.owner) node.clients.clear()
       for (const client of clients) {
         // Owner loss is a connection-level event: clients reconnect and re-handshake, so no
         // `relay.client.disconnected` is owed to an owner that is no longer there.
@@ -468,19 +613,15 @@ export class RelayRouter {
         node.clients.delete(session.connectionId)
       const frame: RelayClientDisconnectedFrame = {
         type: 'relay.client.disconnected',
-        version: 1,
+        version: 2,
         nodeId: session.nodeId,
         connectionId: session.connectionId,
       }
-      node.owner?.socket.send(encodeFrame(frame))
+      if (node.owner) this.sendControl(node.owner, frame)
     }
     if (this.nodes.get(session.nodeId) === node && !node.owner && !node.clients.size)
       this.nodes.delete(session.nodeId)
     session.socket.close(close.code, close.reason)
-  }
-
-  private removeOwnerCode(ownerCode: string, nodeId: string) {
-    if (this.ownerCodes.get(ownerCode) === nodeId) this.ownerCodes.delete(ownerCode)
   }
 
   private removeEnrollmentReference(reference: string, nodeId: string) {
@@ -488,6 +629,7 @@ export class RelayRouter {
     if (mapping?.nodeId === nodeId) this.enrollmentReferences.delete(reference)
     const node = this.nodes.get(nodeId)
     node?.enrollmentReferences.delete(reference)
+    if (!this.enrollmentReferences.size) clearTimeout(this.referenceTimer)
   }
 
   private attachLoginCandidate(
@@ -506,7 +648,12 @@ export class RelayRouter {
       this.removeEnrollmentReference(reference, mapping.nodeId)
     const nodeId = this.enrollmentReferences.get(reference)?.nodeId
     const node = nodeId ? this.nodes.get(nodeId) : undefined
-    if (!nodeId || !node?.owner || !node.enrollmentReferences.has(reference))
+    if (
+      !nodeId ||
+      nodeId !== attachment.nodeId ||
+      !node?.owner ||
+      !node.enrollmentReferences.has(reference)
+    )
       return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, attachment)
     if (this.sessions.size >= (this.options.maxConnections ?? DEFAULT_MAX_CONNECTIONS))
       return this.rejectAttach(TelemetryErrorCode.relayAttachCapacity, attachment)
@@ -523,13 +670,13 @@ export class RelayRouter {
       socket,
       admission: attachment.admission,
       reference,
-      ...(node.owner?.ownerPublicKey ? { ownerPublicKey: node.owner.ownerPublicKey } : {}),
-      rateTokens: this.options.messagesPerSecond ?? DEFAULT_MESSAGES_PER_SECOND,
-      lastRateUpdate: Date.now(),
+      identity: node.identity,
     }
     node.clients.set(attachment.connectionId, session)
     this.sessions.set(session.sessionId, session)
     this.notifyConnected(node.owner, session)
+    if (!this.sessions.has(session.sessionId))
+      return this.rejectAttach(TelemetryErrorCode.relayAttachCapacity, attachment)
     this.logger.info('relay.attach.accepted', {
       role: session.role,
       ...(safeRelayIdentifier(session.nodeId)
@@ -553,12 +700,7 @@ export class RelayRouter {
         ? { connectionId: safeRelayIdentifier(attachment.connectionId) }
         : {}),
     }
-    this.logger.warn(
-      code === TelemetryErrorCode.relayAttachOwnerConflict
-        ? 'relay.attach.owner-conflict'
-        : 'relay.attach.rejected',
-      fields,
-    )
+    this.logger.warn('relay.attach.rejected', fields)
     return { ok: false, code }
   }
 
@@ -603,10 +745,6 @@ export class RelayRouter {
   }
 }
 
-function isOwnerCode(value: unknown): value is string {
-  return typeof value === 'string' && /^[0-9]{9}$/.test(value)
-}
-
 function isRouteReference(value: unknown): value is string {
   return typeof value === 'string' && encoder.encode(value).byteLength <= MAX_ROUTE_ID_BYTES
 }
@@ -619,54 +757,15 @@ function isClosePayload(payload: string) {
   return parseFrame(payload)?.type === 'connection.close'
 }
 
-function verifyToken(
-  token: string | undefined,
-  secret: string,
-  nodeId: string,
-  trustEpoch: number,
-  role: 'owner' | 'client',
-  deviceId?: string,
-) {
-  if (typeof token !== 'string') return false
-  const [encoded, signature, extra] = token.split('.')
-  if (!encoded || !signature || extra) return false
-  const expected = createHmac('sha256', secret).update(encoded).digest()
-  const actual = Buffer.from(signature, 'base64url')
-  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return false
-  try {
-    const claims = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
-      nodeId?: unknown
-      trustEpoch?: unknown
-      role?: unknown
-      expiresAt?: unknown
-      deviceId?: unknown
-      admission?: unknown
-    }
-    return (
-      claims.nodeId === nodeId &&
-      claims.trustEpoch === trustEpoch &&
-      claims.role === role &&
-      (deviceId === undefined ? claims.deviceId === undefined : claims.deviceId === deviceId) &&
-      claims.admission === undefined &&
-      typeof claims.expiresAt === 'number' &&
-      claims.expiresAt > Date.now()
-    )
-  } catch {
-    return false
-  }
+function sameIdentity(left: OwnerIdentity, right: OwnerIdentity) {
+  return (
+    left.nodeId === right.nodeId &&
+    left.signingPublicKey === right.signingPublicKey &&
+    left.ownerPublicKey === right.ownerPublicKey &&
+    left.trustEpoch === right.trustEpoch
+  )
 }
 
-function verifyClientToken(
-  attachment: Extract<RelayAttachFrame, { role: 'client'; admission?: undefined }>,
-  secret: string,
-  trustEpoch: number,
-) {
-  return verifyToken(
-    attachment.clientToken,
-    secret,
-    attachment.nodeId,
-    trustEpoch,
-    'client',
-    attachment.deviceId,
-  )
+function nodeCapacityAvailable(nodes: Map<string, RelayNode>, maximum: number, nodeId: string) {
+  return nodes.has(nodeId) || nodes.size < maximum
 }

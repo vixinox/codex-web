@@ -1,4 +1,5 @@
 import process from 'node:process'
+import { buildEnrollmentUrl } from '@codex-web/protocol/relay/crypto'
 import { renderTerminal } from '@vincentkoc/qrcode-tui'
 import {
   cancel,
@@ -159,6 +160,7 @@ export function parseOwnerCliCommand(args: string[]): OwnerCliCommand {
 
 type EnrollmentIssueResult = {
   reference: string
+  nodeId: string
   expiresAt: string
   appOrigin?: string
 }
@@ -168,6 +170,8 @@ function isEnrollmentIssueResult(value: unknown): value is EnrollmentIssueResult
   return (
     'reference' in value &&
     typeof value.reference === 'string' &&
+    'nodeId' in value &&
+    typeof value.nodeId === 'string' &&
     'expiresAt' in value &&
     typeof value.expiresAt === 'string' &&
     (!('appOrigin' in value) ||
@@ -179,17 +183,10 @@ function isEnrollmentIssueResult(value: unknown): value is EnrollmentIssueResult
 function enrollmentUrl(result: EnrollmentIssueResult) {
   if (!/^[A-Za-z0-9_-]{16,256}$/u.test(result.reference))
     throw new Error('Enrollment reference is invalid.')
+  if (!/^[A-Za-z0-9_-]{43}$/u.test(result.nodeId))
+    throw new Error('Enrollment node identity is invalid.')
   if (!result.appOrigin) throw new Error('App origin is unavailable.')
-  let origin: URL
-  try {
-    origin = new URL(result.appOrigin)
-  } catch {
-    throw new Error('App origin is invalid.')
-  }
-  if (!['http:', 'https:'].includes(origin.protocol)) throw new Error('App origin is invalid.')
-  const url = new URL('/app/enroll', origin)
-  url.searchParams.set('ref', result.reference)
-  return url.toString()
+  return buildEnrollmentUrl(result.appOrigin, result.reference, result.nodeId)
 }
 
 async function printEnrollmentIssue(value: unknown, io: Pick<typeof process, 'stdout'>) {

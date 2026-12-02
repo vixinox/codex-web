@@ -25,12 +25,10 @@ import {
   type ConnectionSnapshot,
 } from './connection-model'
 import { ownerTargetKind } from '@/lib/owner-ws/target'
+import { buildEnrollmentUrl } from '@codex-web/protocol/relay/crypto'
 
-function enrollmentUrl(reference: string, appOrigin: string, next?: 'connection') {
-  const url = new URL('/app/enroll', appOrigin)
-  url.searchParams.set('ref', reference)
-  if (next) url.searchParams.set('next', next)
-  return url.toString()
+function enrollmentUrl(invitation: EnrollmentInvitation, next?: 'connection') {
+  return buildEnrollmentUrl(invitation.appOrigin, invitation.reference, invitation.nodeId, next)
 }
 
 export function ConnectionScreen({ client }: { client: ConnectionClient }) {
@@ -44,6 +42,7 @@ export function ConnectionScreen({ client }: { client: ConnectionClient }) {
   const [confirmation, setConfirmation] = useState<{ id: string } | 'all' | null>(null)
   const [enrollment, setEnrollment] = useState<{
     reference: string
+    nodeId: string
     appOrigin: string
     expiresAt: string
   } | null>(null)
@@ -65,7 +64,7 @@ export function ConnectionScreen({ client }: { client: ConnectionClient }) {
         const image = invitation
           ? current.current?.invitation?.reference === invitation.reference
             ? current.current.invitation.image
-            : await QRCode.toDataURL(enrollmentUrl(invitation.reference, invitation.appOrigin), {
+            : await QRCode.toDataURL(enrollmentUrl(invitation), {
                 margin: 2,
                 width: 240,
                 errorCorrectionLevel: 'Q',
@@ -178,11 +177,7 @@ export function ConnectionScreen({ client }: { client: ConnectionClient }) {
                       onClick={() =>
                         void act(async () => {
                           const issuedInvitation = await client.issueEnrollment()
-                          const url = enrollmentUrl(
-                            issuedInvitation.reference,
-                            issuedInvitation.appOrigin,
-                            'connection',
-                          )
+                          const url = enrollmentUrl(issuedInvitation, 'connection')
                           const opened = window.open(url, '_blank', 'noopener,noreferrer')
                           if (!opened) setEnrollment(issuedInvitation)
                         })
@@ -193,11 +188,7 @@ export function ConnectionScreen({ client }: { client: ConnectionClient }) {
                     {enrollment ? (
                       <a
                         className="break-all text-sm underline"
-                        href={enrollmentUrl(
-                          enrollment.reference,
-                          enrollment.appOrigin,
-                          'connection',
-                        )}
+                        href={enrollmentUrl(enrollment, 'connection')}
                         target="_blank"
                         rel="noreferrer"
                       >
@@ -234,11 +225,7 @@ export function ConnectionScreen({ client }: { client: ConnectionClient }) {
                       variant="outline"
                       disabled={busy}
                       onClick={() =>
-                        void act(() =>
-                          navigator.clipboard.writeText(
-                            enrollmentUrl(invitation.reference, invitation.appOrigin),
-                          ),
-                        )
+                        void act(() => navigator.clipboard.writeText(enrollmentUrl(invitation)))
                       }
                     >
                       <Copy data-icon="inline-start" /> Copy link

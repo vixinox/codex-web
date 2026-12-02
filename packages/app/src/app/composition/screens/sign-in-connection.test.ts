@@ -4,6 +4,7 @@ import { authenticateWithPasskey } from '@/lib/remote/admission'
 import {
   loadConnectionProfile,
   loadConnectionProfileSession,
+  isPairedClientTokenExpired,
   saveConnectionProfileSession,
   updateConnectionProfileLastConnected,
 } from '@/lib/remote/device-key-store'
@@ -16,6 +17,8 @@ vi.mock('@/lib/remote/device-key-store', () => ({
   loadConnectionProfile: vi.fn(),
   loadConnectionProfileSession: vi.fn(),
   saveConnectionProfileSession: vi.fn(),
+  saveRecoveredConnection: vi.fn(),
+  isPairedClientTokenExpired: vi.fn(() => false),
   updateConnectionProfileLastConnected: vi.fn(),
 }))
 
@@ -35,6 +38,7 @@ describe('saved connection sign-in choices', () => {
       nodeId: 'test-node',
       ownerId: 'owner',
       ownerPublicKey: 'test-pin',
+      signingPublicKey: 'test-signing-pin',
       deviceId: 'test-device',
       publicKey: 'test-public',
       privateKey: {} as CryptoKey,

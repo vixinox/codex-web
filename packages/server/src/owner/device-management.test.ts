@@ -103,11 +103,13 @@ function fixture() {
 test('Relay reconnection and cancellation invalidate outstanding invitations', async () => {
   const f = fixture()
   const first = await f.manager.issue('cli')
+  assert.equal(first.nodeId, 'node')
   f.disconnectRelay()
   await assert.rejects(
     f.manager.redeem(f.candidate(first.reference), { reference: first.reference }),
   )
   const second = await f.manager.issue('cli')
+  assert.equal((await f.manager.status()).nodeId, 'node')
   assert.deepEqual(await f.manager.cancel(), { cancelled: true })
   await assert.rejects(
     f.manager.redeem(f.candidate(second.reference), { reference: second.reference }),
@@ -134,7 +136,7 @@ test('a single invitation admits one browser; removal clears device authorizatio
   const result = await f.manager.redeem(f.candidate(newInvitation.reference, 'replacement'), {
     reference: newInvitation.reference,
   })
-  assert.equal(result.ownerPublicKey, 'owner-key')
+  assert.equal(result.identity.ownerPublicKey, 'owner-key')
 })
 
 test('failed enrollment compensates authorization and a later invitation can still be used', async () => {

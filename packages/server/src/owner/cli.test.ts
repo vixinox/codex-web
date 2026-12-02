@@ -155,7 +155,8 @@ test('enrollment issue prints a one-time login URL and QR without confirmation',
         enrollmentIssue: async () => {
           rotateCalled = true
           return {
-            reference: 'reference-for-cli-test',
+            reference: 'A'.repeat(24),
+            nodeId: 'A'.repeat(43),
             expiresAt: '2026-10-30T13:08:00.000Z',
             appOrigin: 'http://localhost:5173',
           }
@@ -172,7 +173,7 @@ test('enrollment issue prints a one-time login URL and QR without confirmation',
 
   assert.equal(rotateCalled, true)
   assert.match(output, /One-time login URL/u)
-  assert.match(output, /http:\/\/localhost:5173\/app\/enroll\?ref=reference-for-cli-test/u)
+  assert.match(output, /http:\/\/localhost:5173\/app\/enroll#v=2&ref=A{24}&node=A{43}/u)
   assert.match(output, /2026-10-30T13:08:00\.000Z/u)
   assert.equal(output.includes('First-session'), false)
   assert.equal(output.includes('Result'), false)

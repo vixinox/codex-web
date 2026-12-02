@@ -1,100 +1,134 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-
 import { RelayRouter } from './relay-router.js'
 import { createRelayApp } from './app.js'
-import { TelemetryErrorCode } from '@codex-web/telemetry/errors'
-import { createLogger, type LogRecord } from '@codex-web/telemetry/logger'
+import { RelayAdmissionController } from './admission-controller.js'
 import { RELAY_PROTOCOL_VERSION } from '@codex-web/protocol/relay'
 
-test('does not expose the internal owner routing code over HTTP', async () => {
-  const { app } = createRelayApp(new RelayRouter({ ownerToken: 'x'.repeat(32) }), {
-    upgradeWebSocket: (() => async () => new Response()) as never,
-    websocket: {} as never,
-  })
-  const response = await app.request('/owner-code/123456789', {
-    headers: { origin: 'https://app.example.test' },
-  })
-
-  assert.equal(response.status, 404)
-  const preflight = await app.request('/owner-code/123456789', { method: 'OPTIONS' })
-  assert.equal(preflight.status, 404)
-})
-
-test('maps unauthenticated attach failures to one close response while retaining owner conflict', () => {
-  const runAttach = (router: RelayRouter, frame: unknown) => {
-    let handlers: { onMessage(event: unknown, ws: unknown): void } | undefined
-    createRelayApp(router, {
-      upgradeWebSocket: ((factory: () => unknown) => {
-        handlers = factory() as typeof handlers
-        return (() => new Response()) as never
-      }) as never,
-      websocket: {} as never,
-    })
-    const closed: Array<{ code?: number; reason?: string }> = []
-    handlers!.onMessage(
-      { data: JSON.stringify(frame) },
-      {
-        send: () => undefined,
-        close: (code: number, reason: string) => closed.push({ code, reason }),
-      },
-    )
-    return closed
-  }
-  const ownerFrame = {
-    type: 'relay.attach',
-    version: RELAY_PROTOCOL_VERSION,
-    nodeId: 'node-1',
-    role: 'owner',
-    ownerCode: '123456789',
-    connectionId: 'connection-1',
-    ownerPublicKey: 'public-key',
-    trustEpoch: 0,
-  }
-  const unauthorized = runAttach(new RelayRouter({ ownerToken: 'x'.repeat(32) }), {
-    ...ownerFrame,
-    ownerToken: 'invalid-token',
-  })
-  const capacity = runAttach(new RelayRouter({ ownerToken: 'x'.repeat(32), maxConnections: 0 }), {
-    ...ownerFrame,
-    ownerToken: 'valid-looking-token',
-  })
-  const malformed = runAttach(new RelayRouter({ ownerToken: 'x'.repeat(32) }), {
-    type: 'relay.attach',
-    version: RELAY_PROTOCOL_VERSION,
-    role: 'owner',
-  })
-  assert.deepEqual(unauthorized, [{ code: 1008, reason: 'attach_rejected' }])
-  assert.deepEqual(capacity, unauthorized)
-  assert.deepEqual(malformed, unauthorized)
-})
-
-test('logs app frame failures without logging frame contents and contains logger sinks', () => {
-  const records: LogRecord[] = []
-  const logger = createLogger({ sink: (record) => records.push(record) })
-  let handlers: { onMessage(event: unknown, ws: unknown): void } | undefined
-  createRelayApp(
-    new RelayRouter({ ownerToken: 'x'.repeat(32), logger }),
+function createApp() {
+  return createRelayApp(
+    new RelayRouter({}),
     {
-      upgradeWebSocket: ((factory: () => unknown) => {
-        handlers = factory() as typeof handlers
-        return (() => new Response()) as never
+      upgradeWebSocket: (() => async () => new Response()) as never,
+      websocket: {} as never,
+    },
+    undefined,
+    { admission: new RelayAdmissionController() },
+  )
+}
+
+test('health exposes only protocol version and active connection count', async () => {
+  const { app } = createApp()
+  const response = await app.request('/healthz')
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), {
+    status: 'ok',
+    protocolVersion: RELAY_PROTOCOL_VERSION,
+    connections: 0,
+  })
+})
+
+test('websocket upgrade fails closed when Bun request peer information is unavailable', async () => {
+  const { app, admission } = createApp()
+  const response = await app.request('/ws')
+  assert.equal(response.status, 403)
+  assert.equal(admission.totalConnections, 0)
+})
+
+test('reserves source capacity before upgrade, sends challenge on open, and releases after close', async () => {
+  let events: import('hono/ws').WSEvents | undefined
+  const admission = new RelayAdmissionController({ maxConnections: 1 })
+  const { app } = createRelayApp(
+    new RelayRouter({}),
+    {
+      upgradeWebSocket: ((factory: (context: never) => unknown) => {
+        return (async (context: never) => {
+          events = factory(context) as import('hono/ws').WSEvents
+          return new Response('upgraded')
+        }) as never
       }) as never,
       websocket: {} as never,
     },
-    logger,
+    undefined,
+    { admission },
   )
-  const closed: Array<{ code?: number; reason?: string }> = []
-  handlers!.onMessage(
-    { data: JSON.stringify({ payload: 'opaque-private-payload' }) },
-    {
-      send: () => undefined,
-      close: (code: number, reason: string) => closed.push({ code, reason }),
-    },
+  const request = new Request('http://relay.test/ws')
+  const server = { requestIP: () => ({ address: '203.0.113.8' }) }
+  const response = await app.fetch(request, server)
+  assert.equal(response.status, 200)
+  assert.equal(admission.totalConnections, 1)
+  const sent: string[] = []
+  const ws = { send: (value: string) => sent.push(value), close: () => undefined, raw: {} }
+  events!.onOpen?.(new Event('open'), ws as never)
+  assert.match(sent[0] ?? '', /"type":"relay.challenge"/u)
+  events!.onClose?.(new CloseEvent('close'), ws as never)
+  assert.equal(admission.totalConnections, 0)
+})
+
+function appWithUpgrade(
+  admission: RelayAdmissionController,
+  upgrade: (factory: (context: never) => unknown) => unknown,
+) {
+  return createRelayApp(
+    new RelayRouter({}),
+    { upgradeWebSocket: upgrade as never, websocket: {} as never },
+    undefined,
+    { admission },
   )
-  assert.deepEqual(closed, [{ code: 1008, reason: 'attach_rejected' }])
-  assert.equal(JSON.stringify(records).includes('opaque-private-payload'), false)
-  assert.ok(
-    records.some((record) => record.fields.code === TelemetryErrorCode.relayAttachInvalidFrame),
+}
+
+test('source blocks, source rate, and capacity retain separate safe HTTP statuses', async () => {
+  const admission = new RelayAdmissionController({
+    connectionBurst: 1,
+    maxConnections: 1,
+    blockedSources: [{ family: 4, prefix: 32, value: 0xc0000201n }],
+  })
+  const { app } = appWithUpgrade(admission, () => async () => new Response('upgraded'))
+  const request = () => new Request('http://relay.test/ws')
+  const peer = (address: string) => ({ requestIP: () => ({ address }) })
+  assert.equal((await app.fetch(request(), peer('192.0.2.1'))).status, 403)
+  assert.equal((await app.fetch(request(), peer('192.0.2.2'))).status, 200)
+  assert.equal((await app.fetch(request(), peer('192.0.2.2'))).status, 429)
+  assert.equal((await app.fetch(request(), peer('192.0.2.3'))).status, 503)
+})
+
+test('failed upgrade releases its reservation immediately', async () => {
+  const admission = new RelayAdmissionController({})
+  const { app } = appWithUpgrade(admission, () => async () => {
+    throw new Error('synthetic upgrade failure')
+  })
+  const response = await app.fetch(new Request('http://relay.test/ws'), {
+    requestIP: () => ({ address: '192.0.2.1' }),
+  })
+  assert.equal(response.status, 500)
+  assert.equal(admission.totalConnections, 0)
+  assert.equal(admission.pendingConnections, 0)
+})
+
+test('version rejection fences and releases a pending socket before native close callback', async () => {
+  const admission = new RelayAdmissionController({})
+  let events: import('hono/ws').WSEvents | undefined
+  const { app } = appWithUpgrade(admission, (factory) => async (c: never) => {
+    events = factory(c) as import('hono/ws').WSEvents
+    return new Response('upgraded')
+  })
+  await app.fetch(new Request('http://relay.test/ws'), {
+    requestIP: () => ({ address: '192.0.2.1' }),
+  })
+  const closed: Array<[number, string]> = []
+  const ws = {
+    send: () => undefined,
+    close: (code: number, reason: string) => closed.push([code, reason]),
+    raw: {},
+  }
+  events!.onOpen?.(new Event('open'), ws as never)
+  assert.equal(admission.pendingConnections, 1)
+  await events!.onMessage?.(
+    { data: JSON.stringify({ type: 'relay.attach', version: 1 }) } as MessageEvent,
+    ws as never,
   )
+  assert.deepEqual(closed, [[1002, 'protocol_version_mismatch']])
+  assert.equal(admission.totalConnections, 0)
+  events!.onClose?.(new CloseEvent('close'), ws as never)
+  assert.equal(admission.totalConnections, 0)
 })

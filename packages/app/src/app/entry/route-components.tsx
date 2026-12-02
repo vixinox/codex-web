@@ -100,8 +100,7 @@ export function AuthenticatedWorkspace({ connectionProfileId }: { connectionProf
 export function LoginRoute() {
   const location = useLocation()
   if (ownerTargetKind(window.location.origin) === 'local') return <Navigate to="/app" replace />
-  if (location.pathname === '/app/enroll' || new URLSearchParams(location.search).has('ref'))
-    return <LoginScreen />
+  if (location.pathname === '/app/enroll') return <LoginScreen />
   if (sessionStorage.getItem('codex-web:active-connection-profile'))
     return <Navigate to="/app" replace />
   return <LoginScreen />

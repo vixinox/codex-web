@@ -1,4 +1,5 @@
 import { generatePersistentDeviceKeyPair, serializePublicKey } from './relay-crypto'
+import type { OwnerIdentity } from '@codex-web/protocol/relay'
 
 type KeyDatabase = IDBDatabase
 const DB_NAME = 'codex-web-remote'
@@ -12,6 +13,7 @@ export type EncryptedProfileSession = {
   nodeId: string
   ownerId: string
   ownerPublicKey: string
+  signingPublicKey: string
   deviceId: string
   trustEpoch: number
   expiresAt: string
@@ -24,6 +26,7 @@ export type ConnectionProfileRecord = {
   nodeId: string
   ownerId: string
   ownerPublicKey: string
+  signingPublicKey: string
   deviceId: string | null
   publicKey: string
   privateKey: CryptoKey
@@ -47,12 +50,14 @@ export type ConnectionProfileSummary = Pick<
 function openDatabase(): Promise<KeyDatabase> {
   if (!globalThis.indexedDB) return Promise.reject(new Error('IndexedDB is unavailable'))
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 3)
-    request.onupgradeneeded = () => {
-      if (request.result.objectStoreNames.contains(STORE_NAME))
-        request.result.deleteObjectStore(STORE_NAME)
-      if (!request.result.objectStoreNames.contains(PROFILE_STORE_NAME))
-        request.result.createObjectStore(PROFILE_STORE_NAME, { keyPath: 'id' })
+    const request = indexedDB.open(DB_NAME, 4)
+    request.onupgradeneeded = (event) => {
+      const db = request.result
+      if (event.oldVersion < 4 && db.objectStoreNames.contains(PROFILE_STORE_NAME))
+        db.deleteObjectStore(PROFILE_STORE_NAME)
+      if (db.objectStoreNames.contains(STORE_NAME)) db.deleteObjectStore(STORE_NAME)
+      if (!db.objectStoreNames.contains(PROFILE_STORE_NAME))
+        db.createObjectStore(PROFILE_STORE_NAME, { keyPath: 'id' })
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error ?? new Error('Unable to open device key store'))
@@ -72,6 +77,7 @@ export async function createConnectionProfileDraft(input: {
     nodeId: '',
     ownerId: '',
     ownerPublicKey: '',
+    signingPublicKey: '',
     deviceId: null,
     publicKey: await serializePublicKey(pair.publicKey),
     privateKey: pair.privateKey,
@@ -86,11 +92,14 @@ export async function createConnectionProfileDraft(input: {
   return record
 }
 
-/** A login grant renews the most recent connection to this single Owner. */
-export async function prepareConnectionProfileEnrollment(relayUrl: string) {
+/** Reuse only a profile already pinned to the invited node on this Relay. */
+export async function prepareConnectionProfileEnrollment(relayUrl: string, nodeId: string) {
   const profiles = (await getAllConnectionProfiles())
     .filter(isConnectionProfileRecord)
-    .filter((profile) => profile.relayUrl === relayUrl && isProfilePaired(profile))
+    .filter(
+      (profile) =>
+        profile.relayUrl === relayUrl && profile.nodeId === nodeId && isProfilePaired(profile),
+    )
     .sort((a, b) =>
       (b.lastConnectedAt ?? b.createdAt).localeCompare(a.lastConnectedAt ?? a.createdAt),
     )
@@ -100,33 +109,34 @@ export async function prepareConnectionProfileEnrollment(relayUrl: string) {
 export async function completeConnectionProfile(input: {
   id: string
   label?: string
-  nodeId: string
+  identity: OwnerIdentity
   ownerId: string
-  ownerPublicKey: string
   deviceId: string
   pairedClientToken: string
-  trustEpoch: number
   sessionToken: string
   sessionExpiresAt: string
 }): Promise<ConnectionProfileSummary> {
   const profile = await loadConnectionProfile(input.id)
   if (!profile) throw new Error('Connection profile is missing')
+  const { nodeId, ownerPublicKey, signingPublicKey, trustEpoch } = input.identity
   if (
     isProfilePaired(profile) &&
-    (profile.nodeId !== input.nodeId ||
+    (profile.nodeId !== nodeId ||
       profile.ownerId !== input.ownerId ||
-      profile.ownerPublicKey !== input.ownerPublicKey ||
-      profile.trustEpoch !== input.trustEpoch)
+      profile.ownerPublicKey !== ownerPublicKey ||
+      profile.signingPublicKey !== signingPublicKey ||
+      profile.trustEpoch !== trustEpoch)
   )
     throw new Error('Owner identity does not match the saved connection.')
   if (
-    !input.nodeId ||
+    !nodeId ||
     !input.ownerId ||
-    !input.ownerPublicKey ||
+    !ownerPublicKey ||
+    !signingPublicKey ||
     !input.deviceId ||
     !input.pairedClientToken ||
     !input.sessionToken ||
-    !Number.isSafeInteger(input.trustEpoch) ||
+    !Number.isSafeInteger(trustEpoch) ||
     !Number.isFinite(Date.parse(input.sessionExpiresAt)) ||
     Date.parse(input.sessionExpiresAt) <= Date.now()
   )
@@ -134,22 +144,24 @@ export async function completeConnectionProfile(input: {
   const sessionKey = await createProfileSessionKey(profile.sessionKey)
   const encryptedSession = await encryptConnectionProfileSession(sessionKey, input.sessionToken, {
     relayUrl: profile.relayUrl,
-    nodeId: input.nodeId,
+    nodeId,
     ownerId: input.ownerId,
-    ownerPublicKey: input.ownerPublicKey,
+    ownerPublicKey,
+    signingPublicKey,
     deviceId: input.deviceId,
-    trustEpoch: input.trustEpoch,
+    trustEpoch,
     expiresAt: input.sessionExpiresAt,
   })
   const completed: ConnectionProfileRecord = {
     ...profile,
     label: normalizeProfileLabel(input.label ?? profile.label),
-    nodeId: input.nodeId,
+    nodeId,
     ownerId: input.ownerId,
-    ownerPublicKey: input.ownerPublicKey,
+    ownerPublicKey,
+    signingPublicKey,
     deviceId: input.deviceId,
     pairedClientToken: input.pairedClientToken,
-    trustEpoch: input.trustEpoch,
+    trustEpoch,
     sessionKey,
     encryptedSession,
     lastConnectedAt: new Date().toISOString(),
@@ -192,13 +204,19 @@ export async function saveConnectionProfileSession(
   input: { token: string; expiresAt: string },
 ) {
   const profile = await requirePairedProfile(id)
-  if (Date.parse(input.expiresAt) <= Date.now()) throw new Error('Session is expired')
+  if (
+    !input.token ||
+    !Number.isFinite(Date.parse(input.expiresAt)) ||
+    Date.parse(input.expiresAt) <= Date.now()
+  )
+    throw new Error('Session is expired or invalid')
   const sessionKey = await createProfileSessionKey(profile.sessionKey)
   const encryptedSession = await encryptConnectionProfileSession(sessionKey, input.token, {
     relayUrl: profile.relayUrl,
     nodeId: profile.nodeId,
     ownerId: profile.ownerId,
     ownerPublicKey: profile.ownerPublicKey,
+    signingPublicKey: profile.signingPublicKey,
     deviceId: profile.deviceId!,
     trustEpoch: profile.trustEpoch!,
     expiresAt: input.expiresAt,
@@ -235,6 +253,66 @@ export async function clearConnectionProfileSession(id: string) {
   const profile = await loadConnectionProfile(id)
   if (!profile || (!profile.sessionKey && !profile.encryptedSession)) return
   await putConnectionProfile({ ...profile, sessionKey: null, encryptedSession: null })
+}
+
+/** Persist Passkey session and rotated Relay token in one profile write. */
+export async function saveRecoveredConnection(
+  id: string,
+  input: {
+    token: string
+    expiresAt: string
+    clientToken: string
+  },
+) {
+  const profile = await requirePairedProfile(id)
+  if (!input.clientToken) throw new Error('Relay returned an invalid paired token')
+  if (
+    !input.token ||
+    !Number.isFinite(Date.parse(input.expiresAt)) ||
+    Date.parse(input.expiresAt) <= Date.now()
+  )
+    throw new Error('Session is expired or invalid')
+  const sessionKey = await createProfileSessionKey(profile.sessionKey)
+  const encryptedSession = await encryptConnectionProfileSession(sessionKey, input.token, {
+    relayUrl: profile.relayUrl,
+    nodeId: profile.nodeId,
+    ownerId: profile.ownerId,
+    ownerPublicKey: profile.ownerPublicKey,
+    signingPublicKey: profile.signingPublicKey,
+    deviceId: profile.deviceId!,
+    trustEpoch: profile.trustEpoch!,
+    expiresAt: input.expiresAt,
+  })
+  await putConnectionProfile({
+    ...profile,
+    pairedClientToken: input.clientToken,
+    sessionKey,
+    encryptedSession,
+  })
+}
+
+/** Client-side routing hint only; Relay verifies the token signature and expiry authoritatively. */
+export function isPairedClientTokenExpired(token: string, now = Date.now()) {
+  try {
+    const encoded = token.split('.')[0]
+    if (!encoded) return false
+    const normalized = encoded.replaceAll('-', '+').replaceAll('_', '/')
+    const bytes = atob(
+      normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '='),
+    )
+    const claims = JSON.parse(bytes) as unknown
+    if (
+      !Array.isArray(claims) ||
+      claims[0] !== 'codex-web-relay' ||
+      claims[1] !== 2 ||
+      claims[2] !== 'paired-client'
+    )
+      return false
+    const expiresAt = claims[6]
+    return typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && now >= expiresAt
+  } catch {
+    return false
+  }
 }
 
 export async function updateConnectionProfileLastConnected(id: string) {
@@ -332,6 +410,7 @@ function matchesProfileIdentity(
     session.nodeId === profile.nodeId &&
     session.ownerId === profile.ownerId &&
     session.ownerPublicKey === profile.ownerPublicKey &&
+    session.signingPublicKey === profile.signingPublicKey &&
     session.deviceId === profile.deviceId &&
     session.trustEpoch === profile.trustEpoch
   )
@@ -395,6 +474,7 @@ function isConnectionProfileRecord(value: unknown): value is ConnectionProfileRe
     (draft || typeof profile.nodeId === 'string') &&
     (draft || typeof profile.ownerId === 'string') &&
     (draft || typeof profile.ownerPublicKey === 'string') &&
+    (draft || typeof profile.signingPublicKey === 'string') &&
     (profile.deviceId === null || typeof profile.deviceId === 'string') &&
     typeof profile.publicKey === 'string' &&
     profile.publicKey.length > 0 &&
@@ -441,6 +521,7 @@ function isEncryptedProfileSession(value: unknown): value is EncryptedProfileSes
     typeof session.nodeId === 'string' &&
     typeof session.ownerId === 'string' &&
     typeof session.ownerPublicKey === 'string' &&
+    typeof session.signingPublicKey === 'string' &&
     typeof session.deviceId === 'string' &&
     Number.isSafeInteger(session.trustEpoch) &&
     typeof session.expiresAt === 'string'

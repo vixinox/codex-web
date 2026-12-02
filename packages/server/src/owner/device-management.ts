@@ -16,7 +16,7 @@ export function createDeviceManagement(
   onRevoked?: (deviceId?: string) => Promise<void>,
 ) {
   const invitations = new EnrollmentInvitationStore(now)
-  let active: { reference: string; expiresAt: number } | undefined
+  let active: { reference: string; nodeId: string; expiresAt: number } | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let pending: Promise<unknown> = Promise.resolve()
 
@@ -50,6 +50,7 @@ export function createDeviceManagement(
     return {
       active: true as const,
       reference: active.reference,
+      nodeId: active.nodeId,
       expiresAt: new Date(active.expiresAt).toISOString(),
     }
   }
@@ -102,7 +103,7 @@ export function createDeviceManagement(
           issuer,
           ...(actorDeviceId ? { issuerDeviceId: actorDeviceId } : {}),
         })
-        active = issued
+        active = { ...issued, nodeId: identity.nodeId }
         try {
           await remote.registerEnrollmentReference(issued.reference, issued.expiresAt)
         } catch (error) {
@@ -120,6 +121,7 @@ export function createDeviceManagement(
         timer.unref?.()
         return {
           reference: issued.reference,
+          nodeId: identity.nodeId,
           expiresAt: new Date(issued.expiresAt).toISOString(),
           appOrigin,
         }
@@ -188,13 +190,17 @@ export function createDeviceManagement(
           transport.promote?.(trusted.deviceId, clientToken)
           return {
             ownerId,
-            nodeId: identity.nodeId,
-            ownerPublicKey: identity.ownerPublicKey,
             sessionToken: session.token,
             expiresAt: session.expiresAt,
             deviceId: trusted.deviceId,
             clientToken,
-            trustEpoch: identity.trustEpoch,
+            identity: {
+              nodeId: identity.nodeId,
+              signingPublicKey: identity.signingPublicKey,
+              ownerPublicKey: identity.ownerPublicKey,
+              trustEpoch: identity.trustEpoch,
+              signature: identity.signature,
+            },
           }
         } catch (error) {
           context.unauthenticate()

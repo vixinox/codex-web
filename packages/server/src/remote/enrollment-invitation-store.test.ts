@@ -19,6 +19,7 @@ test('replaces an active invitation and binds its single redemption to the brows
   assert.equal(store.consume(current.reference, { ...binding, clientPublicKey: 'key-a' }), true)
   assert.equal(store.consume(current.reference, { ...binding, clientPublicKey: 'key-a' }), false)
   assert.deepEqual(store.status(), {
+    nodeId: binding.nodeId,
     expiresAt: now + 5 * 60_000,
     consumed: true,
     issuer: 'owner-local',

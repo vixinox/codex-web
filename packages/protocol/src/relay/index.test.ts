@@ -13,20 +13,30 @@ import {
   isRelayForwardFrame,
   parseFrame,
 } from './index.js'
+import {
+  generateKeyPair,
+  serializeKeyPair,
+  generateSigningKeyPair,
+  createOwnerIdentity,
+  signOwnerAttachProof,
+} from './crypto.js'
 
-const ownerToken = 'relay-owner-token-that-is-at-least-32-characters'
-
-function ownerAttachment(overrides: Record<string, unknown> = {}) {
+const publicKey = (n: number) => Buffer.from([n]).toString('base64url').padEnd(87, 'A').slice(0, 87)
+async function ownerAttachment(overrides: Record<string, unknown> = {}) {
+  const pair = await generateSigningKeyPair()
+  const ecdh = await serializeKeyPair(await generateKeyPair())
+  const ownerIdentity = await createOwnerIdentity(pair.privateKey, {
+    ownerPublicKey: ecdh.publicKey,
+    trustEpoch: 0,
+  })
+  const nonce = Buffer.alloc(32, 9).toString('base64url')
   return {
     type: 'relay.attach' as const,
     version: RELAY_PROTOCOL_VERSION,
-    nodeId: 'node-1',
     role: 'owner' as const,
     connectionId: 'connection-1',
-    ownerToken,
-    ownerPublicKey: '{"kty":"EC"}',
-    ownerCode: '123456789',
-    trustEpoch: 0,
+    identity: ownerIdentity,
+    proof: await signOwnerAttachProof(pair.privateKey, ownerIdentity, nonce, 'connection-1'),
     ...overrides,
   }
 }
@@ -45,21 +55,19 @@ function clientAttachment(overrides: Record<string, unknown> = {}) {
   }
 }
 
-test('round trips a relay attachment frame', () => {
-  const frame = ownerAttachment()
+test('round trips a v2 owner attachment frame', async () => {
+  const frame = await ownerAttachment()
   const parsed = parseFrame(encodeFrame(frame))
   assert.equal(isRelayAttachFrame(parsed), true)
   assert.deepEqual(parsed, frame)
 })
 
-test('requires an owner code with exactly nine ASCII digits', () => {
-  for (const ownerCode of ['', '12345678', '1234567890', '１２３４５６７８９', '12345x789']) {
-    assert.equal(
-      isRelayAttachFrame(parseFrame(encodeFrame(ownerAttachment({ ownerCode })))),
-      false,
-      ownerCode,
-    )
-  }
+test('rejects obsolete owner-code and token fields on v2 attachments', async () => {
+  const frame = await ownerAttachment()
+  assert.equal(
+    isRelayAttachFrame(parseFrame(encodeFrame({ ...frame, ownerCode: '123456789' } as never))),
+    false,
+  )
 })
 
 test('requires a device binding on client attachments', () => {
@@ -80,13 +88,14 @@ test('requires a device binding on client attachments', () => {
   )
 })
 
-test('accepts reference-only enrollment attachments and registration controls', () => {
+test('accepts identity-anchored enrollment attachments and registration controls', () => {
   const attach = {
     type: 'relay.attach' as const,
     version: RELAY_PROTOCOL_VERSION,
     role: 'client' as const,
     admission: 'enrollment' as const,
     connectionId: 'enrollment-1',
+    nodeId: publicKey(1),
     reference: 'ref-123456789',
   }
   assert.deepEqual(parseFrame(encodeFrame(attach)), attach)
@@ -171,11 +180,11 @@ test('validates paired and enrollment relay client-connected notifications', () 
   )
 })
 
-test('binds routing identifiers to a bounded length', () => {
+test('binds routing identifiers to a bounded length', async () => {
   assert.equal(
     isRelayAttachFrame(
       parseFrame(
-        encodeFrame(ownerAttachment({ connectionId: 'c'.repeat(MAX_ROUTE_ID_BYTES + 1) })),
+        encodeFrame(await ownerAttachment({ connectionId: 'c'.repeat(MAX_ROUTE_ID_BYTES + 1) })),
       ),
     ),
     false,
@@ -195,14 +204,16 @@ test('binds routing identifiers to a bounded length', () => {
   )
 })
 
-test('accepts a well-formed handshake confirmation and rejects missing bindings', () => {
+test('accepts a well-formed handshake confirmation and rejects missing bindings', async () => {
+  const ecdh = await serializeKeyPair(await generateKeyPair())
   const frame: Record<string, unknown> = {
     type: 'handshake.ok' as const,
     version: RELAY_PROTOCOL_VERSION,
     nodeId: 'node-1',
+    connectionId: 'connection-1',
     trustEpoch: 2,
-    ownerPublicKey: '{"kty":"EC","crv":"P-256"}',
-    clientPublicKey: '{"kty":"EC","crv":"P-256"}',
+    ownerPublicKey: ecdh.publicKey,
+    clientPublicKey: ecdh.publicKey,
   }
   assert.equal(isHandshakeOkFrame(parseFrame(encodeFrame(frame as never))), true)
   assert.equal(

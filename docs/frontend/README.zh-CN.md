@@ -11,6 +11,8 @@
 - **一次性登录 deep link**：现有登录页自动处理短期、单次 invitation，首次登记浏览器，重复登录复用设备身份；
 - **无本地连接记录的远程环境**：不展示 Owner code、fingerprint、普通登录 QR 或手工候选登录表单，只提示打开设备邀请。
 
+Relay profile 以 `(relayUrl, nodeId)` 定位；同一浏览器可保存多个 Owner 的独立设备密钥和 session。邀请携带节点锚点，最近连接时间只用于同一节点存在重复记录时选择，不用于跨 Owner 猜测目标。
+
 Relay URL 对标准部署来自受信任的应用 profile。自定义 Relay 只在“添加连接”或高级设置中配置，不能成为普通登录页上要求用户理解的认证字段。
 
 ## Startup 介绍页
@@ -25,7 +27,7 @@ Relay URL 对标准部署来自受信任的应用 profile。自定义 Relay 只�
 
 登录入口沿用 startup 的左对齐、分节指引布局，复用 shadcn 组件。已登记连接始终显示独立的“使用 Passkey 登录”按钮；本地会话记录尚未到期时，同时提供“进入工作台”，其可见性不代表服务端已确认会话有效。
 
-“进入工作台”使用已登记设备密钥和加密 session 尝试恢复；需要重新认证时保留连接，提示用户点击 Passkey，不自动弹出验证。“使用 Passkey 登录”不携带旧 session，明确发起远程 Passkey 验证，身份匹配后保存新 session。未配置 remote Passkey 时，使用已登录设备、Owner 本机或 CLI 签发的新登录链接，复用原设备身份。连接失败保留可读错误和 `Test connection`，不显示内部 Owner code 或 fingerprint。
+“进入工作台”使用已登记设备密钥和加密 session 尝试恢复；需要重新认证时保留连接，提示用户点击 Passkey，不自动弹出验证。“使用 Passkey 登录”不携带旧 session，明确发起远程 Passkey 验证，身份匹配后保存新 session。30 天 paired token 过期时，客户端用本地设备私钥发起受限 `reauth` attach；Owner 验证设备 E2EE 持有证明后只允许 Passkey options/verify。成功后同一 profile 保存新 token 和 session；失败保留已有 profile。被撤销设备不能通过 Passkey 恢复。没有可用设备私钥时，使用已登录设备、Owner 本机或 CLI 签发的新登录链接，复用原设备身份。连接失败保留可读错误和 `Test connection`，不显示内部 Owner code 或 fingerprint。
 
 无已登记连接的浏览器只显示获取及打开一次性登录链接的编号指引，并说明首次登记后才能使用 Passkey 重新登录；已有连接时，这部分收进“在新浏览器中使用”折叠区。
 
@@ -33,7 +35,7 @@ Relay URL 对标准部署来自受信任的应用 profile。自定义 Relay 只�
 
 ## 一次性登录链接
 
-一次性登录链接可由 Owner 本机、CLI 或已认证设备生成，原 /app/enroll 地址直接渲染既有 LoginScreen，不提供独立 enrollment 页面；加载、失败和重试都在登录页展示。链接只在远程 App origin 消费；localhost 收到旧链接时进入本机工作台，不兑换远程 grant。单 Owner 模型下，浏览器复用当前 Relay 下最近使用的已配对 profile（含已退出或过期 session），保留密钥与 Owner identity pin；无记录才生成新密钥。Owner 根据 E2EE 公钥登记或复用设备，返回配对凭据和新 session。既有重复 profile 不自动删除。
+一次性登录链接可由 Owner 本机、CLI 或已认证设备生成，原 /app/enroll 地址直接渲染既有 LoginScreen，不提供独立 enrollment 页面；加载、失败和重试都在登录页展示。链接只在远程 App origin 消费；localhost 收到旧链接时进入本机工作台，不兑换远程 grant。浏览器按邀请中的 `(relayUrl, nodeId)` 选择已配对 profile；保留匹配节点的设备密钥与 Owner identity pin，无匹配记录才生成独立密钥。Owner 根据 E2EE 公钥登记或复用设备，返回配对凭据和新 session。既有重复 profile 不自动删除。
 
 链接页面展示“正在登录”及成功/失败状态，不要求用户阅读 fingerprint、填写 Owner code 或理解 Relay 路由。已保存的 nodeId、Owner public key 或 trust epoch 不匹配时失败关闭，不静默生成新身份；失败保留旧 profile/session，只删除本次新 draft。链接过期、取消、重复使用或 Owner 离线时提示重新获取链接。已移除设备须有新的 Owner 链接才能重新登记，更新原 profile。
 

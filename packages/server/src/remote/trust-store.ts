@@ -1,13 +1,18 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { randomInt } from 'node:crypto'
 import { join } from 'node:path'
 import {
-  randomToken,
+  createOwnerIdentity,
   generateKeyPair,
+  generateSigningKeyPair,
   serializeKeyPair,
+  serializeSigningKeyPair,
+  validateEcdhKeyPair,
+  validateSigningKeyPair,
   type SerializedKeyPair,
+  type SerializedSigningKeyPair,
 } from '@codex-web/protocol/relay/crypto'
-import { importPublicKey } from '@codex-web/protocol/relay/crypto'
+import type { OwnerIdentity } from '@codex-web/protocol/relay'
+import { importSigningPrivateKey, importPublicKey } from '@codex-web/protocol/relay/crypto'
 
 const STORE_NAME = 'remote-trust.json'
 
@@ -19,15 +24,17 @@ type RemotePeer = {
 }
 
 type TrustState = {
+  version: 2
   nodeId: string
-  ownerCode: string
   trustEpoch: number
   keyPair: SerializedKeyPair
+  signingKeyPair: SerializedSigningKeyPair
   peers: RemotePeer[]
 }
 
 export class RemoteTrustStore {
   private state?: TrustState
+  private loading?: Promise<TrustState>
   private writeChain = Promise.resolve()
   private readonly dataRoot: string
 
@@ -36,20 +43,37 @@ export class RemoteTrustStore {
   }
 
   async load() {
+    if (this.loading) return this.loading
     if (this.state) return this.state
+    this.loading = this.loadState()
+      .catch((error) => {
+        this.state = undefined
+        throw error
+      })
+      .finally(() => {
+        this.loading = undefined
+      })
+    return this.loading
+  }
+
+  private async loadState() {
     try {
       const raw = await readFile(this.path(), 'utf8')
-      const { state, legacyPeerIds, legacyOwnerCode } = parseState(raw)
-      this.state = state
-      if (legacyPeerIds || legacyOwnerCode) await this.persist()
+      this.state = await parseState(raw)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       const keyPair = await serializeKeyPair(await generateKeyPair())
+      const signingKeyPair = await serializeSigningKeyPair(await generateSigningKeyPair())
+      const identity = await createOwnerIdentity(
+        await importSigningPrivateKey(signingKeyPair.privateKey),
+        { ownerPublicKey: keyPair.publicKey, trustEpoch: 0 },
+      )
       this.state = {
-        nodeId: randomToken(18),
-        ownerCode: createOwnerCode(),
+        version: 2,
+        nodeId: identity.nodeId,
         trustEpoch: 0,
         keyPair,
+        signingKeyPair,
         peers: [],
       }
       await this.persist()
@@ -66,7 +90,7 @@ export class RemoteTrustStore {
     await importPublicKey(clientPublicKey)
     const existing = state.peers.find((peer) => peer.publicKey === clientPublicKey)
     if (existing) return { deviceId: existing.id, created: false }
-    const deviceId = randomToken(12)
+    const deviceId = randomPeerId()
     state.peers.push({
       id: deviceId,
       publicKey: clientPublicKey,
@@ -96,7 +120,6 @@ export class RemoteTrustStore {
     const state = await this.load()
     const peer = state.peers.find((candidate) => candidate.id === id)
     if (!peer) {
-      // Retry a previous failed removal write even if it already changed in-memory state.
       await this.persist()
       return null
     }
@@ -125,23 +148,26 @@ export class RemoteTrustStore {
     return true
   }
 
-  async identity() {
+  async identity(): Promise<OwnerIdentity & { privateKey: string; signingPrivateKey: string }> {
     const state = await this.load()
+    const identity = await createOwnerIdentity(
+      await importSigningPrivateKey(state.signingKeyPair.privateKey),
+      { ownerPublicKey: state.keyPair.publicKey, trustEpoch: state.trustEpoch },
+    )
     return {
-      nodeId: state.nodeId,
-      ownerCode: state.ownerCode,
-      trustEpoch: state.trustEpoch,
-      ownerPublicKey: state.keyPair.publicKey,
+      ...identity,
       privateKey: state.keyPair.privateKey,
+      signingPrivateKey: state.signingKeyPair.privateKey,
     }
   }
 
   async status() {
     const state = await this.load()
+    const identity = await this.identity()
     return {
-      nodeId: state.nodeId,
-      trustEpoch: state.trustEpoch,
-      ownerPublicKey: state.keyPair.publicKey,
+      nodeId: identity.nodeId,
+      trustEpoch: identity.trustEpoch,
+      ownerPublicKey: identity.ownerPublicKey,
       pairedClients: state.peers.length,
     }
   }
@@ -169,85 +195,90 @@ export class RemoteTrustStore {
   }
 }
 
-/**
- * Parses the trust file strictly. A partially valid file is treated as corruption rather than
- * silently repaired, because a dropped peer entry or reset epoch would change who is authorized.
- * The only tolerated legacy shape is a peer written before device ids existed.
- */
-function parseState(raw: string): {
-  state: TrustState
-  legacyPeerIds: boolean
-  legacyOwnerCode: boolean
-} {
+async function parseState(raw: string): Promise<TrustState> {
   const value: unknown = JSON.parse(raw)
-  if (!isRecord(value)) throw new Error('Invalid remote trust state')
-  const { nodeId, ownerCode, trustEpoch, keyPair, peers } = value
   if (
-    typeof nodeId !== 'string' ||
-    nodeId.length === 0 ||
-    (ownerCode !== undefined && !isOwnerCode(ownerCode)) ||
-    !Number.isSafeInteger(trustEpoch) ||
-    !isRecord(keyPair) ||
-    typeof keyPair.publicKey !== 'string' ||
-    typeof keyPair.privateKey !== 'string' ||
-    !Array.isArray(peers)
+    !isRecord(value) ||
+    value.version !== 2 ||
+    !hasOnlyKeys(value, ['version', 'nodeId', 'trustEpoch', 'keyPair', 'signingKeyPair', 'peers'])
   )
     throw new Error('Invalid remote trust state')
-
+  const { nodeId, trustEpoch, keyPair, signingKeyPair, peers } = value
+  if (
+    typeof nodeId !== 'string' ||
+    !Number.isSafeInteger(trustEpoch) ||
+    (trustEpoch as number) < 0 ||
+    !isKeyPair(keyPair) ||
+    !isKeyPair(signingKeyPair) ||
+    !Array.isArray(peers) ||
+    !(await validateEcdhKeyPair(keyPair)) ||
+    !(await validateSigningKeyPair(signingKeyPair))
+  )
+    throw new Error('Invalid remote trust state')
   const seenKeys = new Set<string>()
   const seenIds = new Set<string>()
-  let legacyPeerIds = false
-  const parsedPeers: RemotePeer[] = peers.map((peer) => {
+  const parsedPeers: RemotePeer[] = []
+  for (const peer of peers) {
     if (
       !isRecord(peer) ||
+      !hasOnlyKeys(peer, ['id', 'publicKey', 'createdAt', 'lastSeenAt']) ||
+      typeof peer.id !== 'string' ||
+      peer.id.length === 0 ||
       typeof peer.publicKey !== 'string' ||
       peer.publicKey.length === 0 ||
       typeof peer.createdAt !== 'string' ||
-      !(peer.lastSeenAt === null || typeof peer.lastSeenAt === 'string')
+      !Number.isFinite(Date.parse(peer.createdAt)) ||
+      !(peer.lastSeenAt === null || typeof peer.lastSeenAt === 'string') ||
+      (typeof peer.lastSeenAt === 'string' && !Number.isFinite(Date.parse(peer.lastSeenAt))) ||
+      seenIds.has(peer.id) ||
+      seenKeys.has(peer.publicKey)
     )
       throw new Error('Invalid remote trust peer')
-    if (seenKeys.has(peer.publicKey)) throw new Error('Duplicate remote trust peer')
+    seenIds.add(peer.id)
     seenKeys.add(peer.publicKey)
-    let id: string
-    if (typeof peer.id === 'string' && peer.id.length > 0) {
-      id = peer.id
-    } else if (peer.id === undefined) {
-      legacyPeerIds = true
-      id = randomToken(12)
-    } else {
-      throw new Error('Invalid remote trust peer id')
-    }
-    if (seenIds.has(id)) throw new Error('Duplicate remote trust peer id')
-    seenIds.add(id)
-    return {
-      id,
+    parsedPeers.push({
+      id: peer.id,
       publicKey: peer.publicKey,
       createdAt: peer.createdAt,
-      lastSeenAt: peer.lastSeenAt as string | null,
-    }
-  })
-
-  return {
-    state: {
-      nodeId,
-      ownerCode: isOwnerCode(ownerCode) ? ownerCode : createOwnerCode(),
+      lastSeenAt: peer.lastSeenAt,
+    })
+  }
+  await Promise.all(parsedPeers.map((peer) => importPublicKey(peer.publicKey)))
+  const identity = await createOwnerIdentity(
+    await importSigningPrivateKey(signingKeyPair.privateKey),
+    {
+      ownerPublicKey: keyPair.publicKey,
       trustEpoch: trustEpoch as number,
-      keyPair: { publicKey: keyPair.publicKey, privateKey: keyPair.privateKey },
-      peers: parsedPeers,
     },
-    legacyPeerIds,
-    legacyOwnerCode: ownerCode === undefined,
+  )
+  if (identity.nodeId !== nodeId) throw new Error('Remote trust node identity mismatch')
+  return {
+    version: 2,
+    nodeId,
+    trustEpoch: trustEpoch as number,
+    keyPair,
+    signingKeyPair,
+    peers: parsedPeers,
   }
 }
 
-function createOwnerCode() {
-  return randomInt(0, 1_000_000_000).toString().padStart(9, '0')
+function isKeyPair(value: unknown): value is SerializedKeyPair {
+  return (
+    isRecord(value) &&
+    hasOnlyKeys(value, ['publicKey', 'privateKey']) &&
+    typeof value.publicKey === 'string' &&
+    typeof value.privateKey === 'string'
+  )
 }
 
-function isOwnerCode(value: unknown): value is string {
-  return typeof value === 'string' && /^\d{9}$/.test(value)
+function randomPeerId() {
+  return crypto.randomUUID().replaceAll('-', '')
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function hasOnlyKeys(value: Record<string, unknown>, fields: string[]) {
+  return Object.keys(value).every((key) => fields.includes(key))
 }

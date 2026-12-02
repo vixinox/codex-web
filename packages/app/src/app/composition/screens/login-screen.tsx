@@ -37,10 +37,12 @@ import {
   listConnectionProfiles,
   loadConnectionProfile,
   loadConnectionProfileSession,
+  isPairedClientTokenExpired,
   removeConnectionProfile,
   type ConnectionProfileSummary,
 } from '@/lib/remote/device-key-store'
 import { createRelayOwnerSocket } from '@/lib/remote/relay-owner-socket'
+import { parseEnrollmentUrl } from '@codex-web/protocol/relay/crypto'
 import { ownerTargetKind } from '@/lib/owner-ws/target'
 import {
   canResumeConnection,
@@ -65,9 +67,7 @@ export function LoginScreen() {
   const [notice, setNotice] = React.useState<string | null>(null)
   const [statuses, setStatuses] = React.useState<Record<string, SignInFeedback | undefined>>({})
   const [needsVerification, setNeedsVerification] = React.useState<Record<string, boolean>>({})
-  const hasLoginLink =
-    location.pathname === '/app/enroll' || new URLSearchParams(location.search).has('ref')
-  const next = new URLSearchParams(location.search).get('next')
+  const hasLoginLink = location.pathname === '/app/enroll'
   const [loginAttempt, setLoginAttempt] = React.useState(0)
 
   const refreshProfiles = React.useCallback(async () => {
@@ -103,26 +103,23 @@ export function LoginScreen() {
       return undefined
     }
     let active = true
-    const params = new URLSearchParams(location.search)
-    const reference = params.get('ref')
+    const parsedLink = parseEnrollmentUrl(
+      `${window.location.origin}${location.pathname}${location.search}${location.hash}`,
+      window.location.origin,
+    )
     setError(null)
-    if (
-      !reference ||
-      !/^[A-Za-z0-9_-]{16,256}$/u.test(reference) ||
-      [...params.keys()].some((key) => !['ref', 'next'].includes(key)) ||
-      (params.has('next') && params.get('next') !== 'connection')
-    ) {
+    if (!parsedLink) {
       setError({ message: copy.invalidLink, error: true, retryable: false })
       setBusy(null)
       return undefined
     }
     setBusy('link')
-    void redeemEnrollmentOnce(reference)
+    void redeemEnrollmentOnce(parsedLink.reference, parsedLink.nodeId, parsedLink.next)
       .then(async (result) => {
         if (!active) return undefined
         sessionStorage.setItem('codex-web:active-connection-profile', result.profileId)
         const target =
-          next === 'connection'
+          result.next === 'connection'
             ? '/app/settings/connection'
             : `/app?connection=${encodeURIComponent(result.profileId)}`
         await navigate(target, {
@@ -140,7 +137,17 @@ export function LoginScreen() {
     return () => {
       active = false
     }
-  }, [isLocal, hasLoginLink, location.search, loginAttempt, navigate, next, copy, locale])
+  }, [
+    isLocal,
+    hasLoginLink,
+    location.pathname,
+    location.search,
+    location.hash,
+    loginAttempt,
+    navigate,
+    copy,
+    locale,
+  ])
 
   const connectProfile = async (id: string, mode: SignInMode) => {
     const result = await connectSavedProfile(id, mode, locale, () => {
@@ -200,6 +207,8 @@ export function LoginScreen() {
           publicKey: profile.publicKey,
           privateKey: profile.privateKey,
           expectedOwnerPublicKey: profile.ownerPublicKey,
+          expectedSigningPublicKey: profile.signingPublicKey,
+          reauth: isPairedClientTokenExpired(profile.pairedClientToken),
         }
         const runtime = createOwnerRuntime(() => createRelayOwnerSocket(profile.relayUrl, target))
         try {
