@@ -25,6 +25,8 @@ export function useThreadDetailController(
   onUnavailable?: () => void,
   onThreadLifecycle?: ThreadLifecycleHandler,
   conversationClient: Pick<ConversationClient, 'watch'> = ownerConversationClient,
+  connectionReady = true,
+  connectionEpoch = 0,
 ): ChatSession {
   const [syncKey, setSyncKey] = React.useState<string | null>(null)
   const registry = useThreadSessionRegistry()
@@ -37,7 +39,7 @@ export function useThreadDetailController(
   const retry = React.useCallback(() => setRetryKey((value) => value + 1), [])
 
   React.useEffect(() => {
-    if (projectId === undefined || !threadId || !session) return undefined
+    if (!connectionReady || projectId === undefined || !threadId || !session) return undefined
     const controller = new AbortController()
     registry.retain(projectId, threadId)
     setSyncKey(null)
@@ -95,6 +97,8 @@ export function useThreadDetailController(
     }
   }, [
     conversationClient,
+    connectionReady,
+    connectionEpoch,
     onThreadLifecycle,
     onUnavailable,
     projectId,

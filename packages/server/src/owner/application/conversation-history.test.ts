@@ -5,6 +5,7 @@ import { createConversationReader } from './conversation-read.js'
 import { createConversationHistory } from './conversation-history.js'
 import { readNativePage } from './history-pages.js'
 import { EventHub } from '../../codex/event-hub.js'
+import { toConversationId, toSourceId, toSourceEventId } from '@codex-web/conversation'
 
 import type { ThreadDomain } from '../../threads/index.js'
 import type { CodexOwnerClient } from '../../codex/owner-port.js'
@@ -53,6 +54,44 @@ const turn = (id: string) => ({
     { id: `${id}-user`, type: 'userMessage', content: [{ type: 'text', text: `question ${id}` }] },
     { id: `${id}-answer`, type: 'agentMessage', phase: 'final_answer', text: `answer ${id}` },
   ],
+})
+
+void test('a reopened Thread restores its latest usage from Conversation history', async () => {
+  const breakdown = {
+    inputTokens: 1200,
+    cachedInputTokens: 0,
+    outputTokens: 100,
+    reasoningOutputTokens: 0,
+    totalTokens: 1300,
+  }
+  const tokenUsage = { last: breakdown, total: breakdown, modelContextWindow: 128_000 }
+  const current = fixture(
+    async (_method, _params, _signal, onResponse) => {
+      onResponse?.()
+      return { data: [turn('latest')], nextCursor: null }
+    },
+    { id: 'thread', historyMode: 'paginated', name: 'current title', model: 'current-model' },
+  )
+  await current.events.publishConversationChange('owner', 'thread', {
+    type: 'conversation.updated',
+    conversationId: toConversationId('thread'),
+    title: 'older title',
+    model: 'older-model',
+    status: 'archived',
+    tokenUsage,
+    identity: {
+      sourceId: toSourceId('fixture'),
+      sourceEventId: toSourceEventId('usage-current'),
+      receivedAt: new Date().toISOString(),
+    },
+  })
+  const result = await current.reader.threadsRead(context, { threadId: 'thread' })
+  assert.deepEqual(result.snapshot.tokenUsage, tokenUsage)
+  assert.equal(result.snapshot.title, 'current title')
+  assert.equal(result.snapshot.model, 'current-model')
+  assert.equal(result.snapshot.status, 'idle')
+  assert.equal(result.snapshot.watermark, result.watermark.sequence)
+  assert.equal(Object.keys(result.snapshot.messages).length, 2)
 })
 
 void test('paginated initial read loads latest Turns in chronological order and exposes directory separately', async () => {

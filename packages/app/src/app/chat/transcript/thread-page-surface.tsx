@@ -11,8 +11,9 @@ export function ThreadPageSurface({
   controller: ThreadPageSession
   onRetry?: () => void
 }) {
-  const { model, retryState, inputErrors, lockEpoch, session, compacting, pendingAccepted } =
-    controller
+  const { model, inputErrors, lockEpoch, session, compacting, pendingAccepted } = controller
+  const hasRuntimeWarning = inputErrors.includes('CODEX_RUNTIME_WARNING')
+  const hasEventErrors = inputErrors.some((code) => code !== 'CODEX_RUNTIME_WARNING')
   if (model.status === 'empty') return <ThreadEmptyState />
   if (model.status === 'error')
     return (
@@ -47,7 +48,16 @@ export function ThreadPageSurface({
           </Alert>
         </div>
       ) : null}
-      {inputErrors.length ? (
+      {hasRuntimeWarning ? (
+        <div className="mx-auto mb-4 w-full max-w-3xl px-4" role="status">
+          <Alert>
+            <AlertDescription>
+              Codex reported a runtime warning. Check the Owner configuration and logs.
+            </AlertDescription>
+          </Alert>
+        </div>
+      ) : null}
+      {hasEventErrors ? (
         <div className="mx-auto mb-4 w-full max-w-3xl px-4" role="alert">
           <Alert variant="destructive">
             <AlertDescription>Some Codex events could not be displayed.</AlertDescription>
@@ -57,7 +67,6 @@ export function ThreadPageSurface({
       <ThreadAssets
         thread={model.thread}
         session={session}
-        retryState={retryState}
         lockEpoch={lockEpoch}
         compacting={compacting}
         pendingAccepted={pendingAccepted}

@@ -82,10 +82,12 @@ export function ComposerControls({
     value,
     label: modelDisplayName(capabilities.modelDisplayNames[value] ?? value),
   }))
-  const effortOptions = capabilities.availableEfforts.map((value) => ({
-    value,
-    label: effortDisplayName(value),
-  }))
+  const effortOptions = (capabilities.modelEfforts[model] ?? capabilities.availableEfforts).map(
+    (value) => ({
+      value,
+      label: effortDisplayName(value),
+    }),
+  )
   React.useEffect(() => {
     const element = controlsRef.current
     if (!element) return undefined
@@ -227,7 +229,7 @@ export function ComposerControls({
         </Popover>
         <button
           type="button"
-          className="app-solid-action inline-flex size-8 items-center justify-center rounded-full bg-foreground text-app-send-foreground disabled:cursor-not-allowed disabled:opacity-40 transition"
+          className="inline-flex size-8 items-center justify-center rounded-full bg-white text-black disabled:cursor-not-allowed disabled:opacity-40 transition"
           title={submitting ? 'Sending message' : working && !canSubmit ? 'Stop' : 'Send message'}
           aria-label={
             submitting ? 'Sending message' : working && !canSubmit ? 'Stop' : 'Send message'

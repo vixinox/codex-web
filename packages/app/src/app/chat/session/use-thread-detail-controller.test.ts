@@ -146,3 +146,62 @@ it('shows loading on initial retry and retains the transcript on a stream failur
   expect(result.current.eventError).toBeNull()
   expect(result.current.model).toMatchObject({ status: 'ready', thread: { title: 'Recovered' } })
 })
+
+it('retains the loaded conversation while transport reconnects and fences the old subscription', async () => {
+  const conversationId = toConversationId('retained-thread')
+  const watch = vi.fn<ConversationClient['watch']>().mockResolvedValue(undefined)
+  const client = { watch }
+  const mutations = { answerUserInput: vi.fn(), cancelTurn: vi.fn() }
+  const hook = renderHook(
+    ({ ready, epoch }) =>
+      useThreadDetailController(
+        mutations,
+        null,
+        conversationId,
+        undefined,
+        undefined,
+        client,
+        ready,
+        epoch,
+      ),
+    { initialProps: { ready: true, epoch: 1 } },
+  )
+  try {
+    act(() =>
+      watch.mock.calls[0][1].replaceSnapshot({
+        ...createConversationSnapshot(conversationId),
+        title: 'Kept',
+      }),
+    )
+    await waitFor(() =>
+      expect(hook.result.current.model).toMatchObject({
+        status: 'ready',
+        thread: { title: 'Kept' },
+      }),
+    )
+    hook.rerender({ ready: false, epoch: 1 })
+    expect(watch.mock.calls[0][2]?.aborted).toBe(true)
+    expect(hook.result.current.model).toMatchObject({ status: 'ready', thread: { title: 'Kept' } })
+    hook.rerender({ ready: true, epoch: 2 })
+    expect(watch).toHaveBeenCalledTimes(2)
+    act(() =>
+      watch.mock.calls[0][1].replaceSnapshot({
+        ...createConversationSnapshot(conversationId),
+        title: 'Stale',
+      }),
+    )
+    expect(hook.result.current.model).toMatchObject({ status: 'ready', thread: { title: 'Kept' } })
+    act(() =>
+      watch.mock.calls[1][1].replaceSnapshot({
+        ...createConversationSnapshot(conversationId),
+        title: 'Recovered',
+      }),
+    )
+    expect(hook.result.current.model).toMatchObject({
+      status: 'ready',
+      thread: { title: 'Recovered' },
+    })
+  } finally {
+    hook.unmount()
+  }
+})

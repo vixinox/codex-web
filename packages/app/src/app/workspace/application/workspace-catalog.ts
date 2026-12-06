@@ -93,7 +93,13 @@ type LoadOptions = {
 
 type ActiveThreadState = { key: string; busy: boolean }
 
-const workspaceEvents = ['thread/archived', 'thread/unarchived', 'thread/closed', 'thread/deleted']
+const workspaceEvents = [
+  'thread/archived',
+  'thread/unarchived',
+  'thread/closed',
+  'thread/deleted',
+  'events.reset',
+]
 
 export function createWorkspaceCatalog(
   dependencies: WorkspaceCatalogDependencies,

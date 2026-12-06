@@ -33,6 +33,7 @@ export function createConversationReader(dependencies: Dependencies) {
           return null
         })
       let historyAtResponse: ReturnType<typeof readHistory> | undefined
+      let metadataAtResponse: ReturnType<typeof readHistory> | undefined
       const access = await threadDomain.access({
         userId: owner.ownerId,
         threadId,
@@ -42,9 +43,11 @@ export function createConversationReader(dependencies: Dependencies) {
         signal: context.signal,
         onReadResponse: () => {
           historyAtResponse = readHistory()
+          metadataAtResponse = historyAtResponse
         },
       })
       if (access.kind !== 'owned') throw mapThreadAccessFailure(access)
+      metadataAtResponse ??= readHistory()
       const metadata = isRecord(access.rawThread) ? access.rawThread : {}
       let rawThread = metadata
       let directory: ThreadHistoryState
@@ -110,6 +113,7 @@ export function createConversationReader(dependencies: Dependencies) {
             context.signal,
             () => {
               historyAtResponse = readHistory()
+              metadataAtResponse = historyAtResponse
             },
           )
           if (!isRecord(full) || !isRecord(full.thread))
@@ -128,6 +132,7 @@ export function createConversationReader(dependencies: Dependencies) {
       const cut = await (historyAtResponse ?? readHistory())
       if (!cut) throw new OwnerMethodError('CODEX_UNAVAILABLE', true, { cause: historyError })
       const { history, sequence } = cut
+      const metadataSequence = (await metadataAtResponse)?.sequence ?? sequence
       const base = adaptCodexSnapshot(rawThread, sequence)
       if (!base || base.id !== threadId) throw new OwnerMethodError('CODEX_PROTOCOL_ERROR', true)
       const snapshotMessages = new Set(
@@ -145,11 +150,31 @@ export function createConversationReader(dependencies: Dependencies) {
           .map((turn) => turn.id),
       )
       let state = createConversationState(base)
-      for (const { message } of history) {
+      for (const { id: eventSequence, message } of history) {
         if (message.type !== 'conversation.change') continue
         const change = message.payload.change
         if (!isConversationChange(change)) continue
         switch (change.type) {
+          case 'conversation.updated':
+            // The native read owns facts at its response cut; later events advance them.
+            // Usage only arrives through notifications and must survive a reopened Thread.
+            state = applyChange(
+              state,
+              eventSequence > metadataSequence
+                ? change
+                : {
+                    ...change,
+                    status: undefined,
+                    title: base.title === undefined ? change.title : undefined,
+                    model: base.model === undefined ? change.model : undefined,
+                    reasoningEffort:
+                      base.reasoningEffort === undefined ? change.reasoningEffort : undefined,
+                    modelProvider:
+                      base.modelProvider === undefined ? change.modelProvider : undefined,
+                    tokenUsage: base.tokenUsage === undefined ? change.tokenUsage : undefined,
+                  },
+            )
+            continue
           case 'turn.statusChanged':
             if (!snapshotActiveTurns.has(change.turnId)) continue
             break

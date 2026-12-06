@@ -2,7 +2,10 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { composerStore, type ComposerPreferences } from '@/app/chat/composer/state/composer-store'
-import { composerCapabilitiesFromModels } from '@/app/chat/composer/model/composer-capabilities'
+import {
+  composerCapabilitiesFromModels,
+  EMPTY_OWNER_COMPOSER_CAPABILITIES,
+} from '@/app/chat/composer/model/composer-capabilities'
 import { useComposerController } from './controllers/use-composer-controller'
 import type { ComposerHost, ComposerRuntimeAdapter } from './adapters/composer-adapter'
 
@@ -50,6 +53,81 @@ function createAdapter(overrides: Partial<ComposerRuntimeAdapter> = {}): Compose
 describe('shared composer controller', () => {
   beforeEach(() => {
     composerStore.scopes = {}
+  })
+
+  it('applies Thread settings that arrive before the model catalog', async () => {
+    const adapter = createAdapter()
+    const hook = renderHook(
+      ({ capabilities }) =>
+        useComposerController({
+          userId: 'user-1',
+          adapter,
+          capabilities,
+          host: { target: { projectId: null, threadId: 'thread-1' }, onTurnAccepted: vi.fn() },
+          runtimeReady: true,
+          working: false,
+          threadSelection: { model: 'gpt-5.6-terra', reasoningEffort: 'high' },
+        }),
+      { initialProps: { capabilities: EMPTY_OWNER_COMPOSER_CAPABILITIES } },
+    )
+    try {
+      hook.rerender({ capabilities: testCapabilities })
+      await waitFor(() =>
+        expect(hook.result.current.viewModel).toMatchObject({
+          model: 'gpt-5.6-terra',
+          effort: 'high',
+        }),
+      )
+    } finally {
+      hook.unmount()
+    }
+  })
+
+  it('keeps preferences changed during a pending acceptance after reopening the Thread', async () => {
+    let accept!: (value: { turnId: string }) => void
+    let stored: ComposerPreferences = {
+      model: 'gpt-5.6-sol',
+      effort: 'medium',
+      collaborationMode: 'default',
+    }
+    const adapter = createAdapter({
+      selection: {
+        read: () => stored,
+        write: (_user, _target, value) => {
+          stored = { ...value }
+        },
+      },
+    })
+    adapter.threads.startTurn = () =>
+      new Promise((resolve) => {
+        accept = resolve
+      })
+    const options = {
+      userId: 'user-1',
+      adapter,
+      host: { target: { projectId: null, threadId: 'thread-1' }, onTurnAccepted: vi.fn() },
+      runtimeReady: true,
+      working: false,
+      threadSelection: { model: 'gpt-5.6-sol', reasoningEffort: 'medium' },
+    }
+    const hook = renderHook(() => useComposerController(options))
+    let sending!: Promise<void>
+    act(() => {
+      sending = hook.result.current.actions.submit('hello')
+    })
+    act(() => {
+      hook.result.current.actions.setModel('gpt-5.5')
+    })
+    await act(async () => {
+      accept({ turnId: 'turn-1' })
+      await sending
+    })
+    expect(hook.result.current.viewModel.model).toBe('gpt-5.5')
+    expect(stored.model).toBe('gpt-5.5')
+    hook.unmount()
+    composerStore.scopes = {}
+    const reopened = renderHook(() => useComposerController(options))
+    expect(reopened.result.current.viewModel.model).toBe('gpt-5.5')
   })
 
   it('creates a Thread through the injected adapter and never a fixed endpoint', async () => {
@@ -323,12 +401,16 @@ describe('shared composer controller', () => {
       result.current.actions.setEffort('high')
     })
 
-    // oxlint-disable-next-line typescript/unbound-method -- Captured for restoration or mock inspection; never called without its receiver.
     const selectionWrite = adapter.selection?.write
     expect(selectionWrite).toHaveBeenLastCalledWith(
       'user-1',
       { projectId: null, threadId: 'thread-1' },
-      { model: 'gpt-5.5', effort: 'high', collaborationMode: 'default' },
+      {
+        model: 'gpt-5.5',
+        effort: 'high',
+        collaborationMode: 'default',
+        overrides: { model: true, effort: true },
+      },
     )
   })
 
@@ -387,7 +469,6 @@ describe('shared composer controller', () => {
     rerender({ model: 'gpt-5.6-terra' })
 
     await waitFor(() => expect(result.current.viewModel.model).toBe('gpt-5.6-terra'))
-    // oxlint-disable-next-line typescript/unbound-method -- Captured for restoration or mock inspection; never called without its receiver.
     const selectionWrite = adapter.selection?.write
     expect(selectionWrite).toHaveBeenLastCalledWith(
       'user-1',

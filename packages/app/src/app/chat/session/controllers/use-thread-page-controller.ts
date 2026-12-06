@@ -22,6 +22,8 @@ export type ThreadPageControllerOptions = {
   userId: string
   target: ThreadPageTarget
   runtimeReady: boolean
+  connectionReady?: boolean
+  connectionEpoch?: number
   runtimeStatus?: string
   onNavigateToThread: (thread: {
     projectId: string | null
@@ -47,6 +49,8 @@ export function useThreadPageController({
   userId,
   target,
   runtimeReady,
+  connectionReady = true,
+  connectionEpoch = 0,
   runtimeStatus,
   onNavigateToThread,
   onTurnAccepted,
@@ -77,6 +81,9 @@ export function useThreadPageController({
     runtimeReady && isThread ? target.threadId : null,
     onUnavailable,
     handleLifecycle,
+    undefined,
+    connectionReady,
+    connectionEpoch,
   )
   const detailSnapshot = useThreadSessionSnapshot(
     detail.model.status === 'ready' ? detail.model.session : null,
@@ -100,7 +107,7 @@ export function useThreadPageController({
   )
   const composer = useThreadComposerController({
     userId,
-    runtimeReady,
+    runtimeReady: runtimeReady && connectionReady,
     runtimeStatus,
     host: {
       target,
@@ -110,7 +117,8 @@ export function useThreadPageController({
           detail.model.status === 'ready' &&
           Boolean(detail.synchronized) &&
           !detail.eventError &&
-          runtimeReady,
+          runtimeReady &&
+          connectionReady,
         blocked:
           Boolean(mergedThread?.pendingInputCount) ||
           Object.values(
@@ -188,7 +196,6 @@ export function useThreadPageController({
       cancelUserInput: () => detail.cancelUserInput(),
     },
     lockEpoch: visiblePending?.lockEpoch ?? 0,
-    retryState: composer.retryState,
     inputErrors: detail.inputErrors,
     pendingAccepted: pending.pending ? Boolean(pending.pending.accepted) : true,
   }

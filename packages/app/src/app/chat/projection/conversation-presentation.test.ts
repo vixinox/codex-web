@@ -30,6 +30,14 @@ function fixture(): ConversationSnapshot {
 }
 
 describe('Conversation presentation', () => {
+  it('delivers current thread settings to the Composer presentation', () => {
+    expect(
+      projectConversation(
+        { ...fixture(), model: 'model-a', reasoningEffort: 'high', modelProvider: 'provider' },
+        null,
+      ),
+    ).toMatchObject({ model: 'model-a', reasoningEffort: 'high', modelProvider: 'provider' })
+  })
   it('projects Composer usage fields and preserves an unknown context window', () => {
     const last = {
       inputTokens: 20,

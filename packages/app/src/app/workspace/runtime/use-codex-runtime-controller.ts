@@ -180,7 +180,8 @@ export function useCodexRuntimeController(ownerReady = true): CodexRuntimeContro
           ? modelRef.current.codex.currentCredentialId
           : modelRef.current.currentCredentialId
       emitError(message)
-      updateModel({ status: 'error', message, currentCredentialId })
+      if (modelRef.current.status !== 'started')
+        updateModel({ status: 'error', message, currentCredentialId })
     }
   }, [applyTerminalStatus, emitError, updateModel, waitForTerminalStatus])
 
@@ -225,7 +226,10 @@ export function useCodexRuntimeController(ownerReady = true): CodexRuntimeContro
         if (disposed || (error instanceof DOMException && error.name === 'AbortError')) return
         const message = presentAppError(error, 'Codex could not start.')
         emitError(message)
-        updateModel({ status: 'stopped', currentCredentialId: null })
+        // A transport failure does not report a Codex lifecycle transition.
+        // Keep a previously observed runtime until the Owner answers again.
+        if (modelRef.current.status !== 'started')
+          updateModel({ status: 'error', message, currentCredentialId: null })
       } finally {
         if (!disposed) setBootstrapping(false)
       }
@@ -239,6 +243,8 @@ export function useCodexRuntimeController(ownerReady = true): CodexRuntimeContro
     }
   }, [applyTerminalStatus, emitError, ownerReady, runLifecycle, updateModel, waitForTerminalStatus])
 
+  const reportUnavailable = React.useCallback(() => void refresh(), [refresh])
+
   return {
     model,
     bootstrapping,
@@ -246,7 +252,7 @@ export function useCodexRuntimeController(ownerReady = true): CodexRuntimeContro
     start,
     restart,
     refresh,
-    reportUnavailable: () => void refresh(),
+    reportUnavailable,
   }
 }
 

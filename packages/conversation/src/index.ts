@@ -227,6 +227,9 @@ export type ConversationSnapshot = {
   id: ConversationId
   status: ConversationStatus
   title?: string
+  model?: string | null
+  reasoningEffort?: string | null
+  modelProvider?: string
   tokenUsage?: TokenUsage
   watermark: number
   turns: Record<string, Turn>
@@ -252,6 +255,9 @@ export type ConversationChange =
       conversationId: ConversationId
       status?: ConversationStatus
       title?: string
+      model?: string | null
+      reasoningEffort?: string | null
+      modelProvider?: string
       tokenUsage?: TokenUsage
     })
   | (ChangeBase & { type: 'turn.upserted'; turn: Turn })
@@ -403,6 +409,9 @@ export function applyChange(
     case 'conversation.updated':
       if (change.status) next.status = change.status
       if (change.title !== undefined) next.title = change.title
+      if (change.model !== undefined) next.model = change.model
+      if (change.reasoningEffort !== undefined) next.reasoningEffort = change.reasoningEffort
+      if (change.modelProvider !== undefined) next.modelProvider = change.modelProvider
       if (change.tokenUsage !== undefined) next.tokenUsage = change.tokenUsage
       break
     case 'turn.planUpdated':

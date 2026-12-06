@@ -1,7 +1,6 @@
 import * as React from 'react'
 
 import { ownerWorkspace, type ProjectSummary } from '@/app/workspace/domain/owner-workspace'
-import { getOwnerBridge } from '@/lib/bridge/owner-runtime'
 import type { WorkspaceThread, WorkspaceSidebarModel } from '@/app/workspace/workspace-model'
 import type { WorkspaceRuntimeModel } from '@/app/workspace/runtime/use-codex-runtime-controller'
 import {
@@ -25,6 +24,7 @@ export type WorkspaceSidebarController = WorkspaceCatalogActions & {
 export function useWorkspaceSidebarController(
   runtimeSource: WorkspaceSidebarRuntimeSource,
   activeThread: WorkspaceSidebarActiveThread = null,
+  connectionReady = true,
 ): WorkspaceSidebarController {
   const catalogRef = React.useRef<WorkspaceCatalog | null>(null)
   if (!catalogRef.current) {
@@ -40,20 +40,7 @@ export function useWorkspaceSidebarController(
         archive: ownerWorkspace.threads.archive,
         delete: ownerWorkspace.threads.delete,
       },
-      subscribeToWorkspaceEvents: (onEvent) =>
-        (() => {
-          const stream = getOwnerBridge().openStream(
-            { method: 'events.subscribe', params: { scope: 'workspace' } },
-            {
-              onEvent: (value) => {
-                if (!value || typeof value !== 'object') return
-                const method = (value as { method?: unknown }).method
-                if (typeof method === 'string') onEvent(new Event(method))
-              },
-            },
-          )
-          return () => stream.cancel()
-        })(),
+      subscribeToWorkspaceEvents: ownerWorkspace.subscribeToEvents,
     })
   }
   const catalog = catalogRef.current
@@ -62,8 +49,13 @@ export function useWorkspaceSidebarController(
     catalog.getSnapshot,
     catalog.getSnapshot,
   )
-  const runtimeReady = runtimeSource.model.status === 'started'
-  const reportUnavailable = runtimeSource.reportUnavailable
+  const runtimeReady = runtimeSource.model.status === 'started' && connectionReady
+  const runtimeSourceRef = React.useRef(runtimeSource)
+  runtimeSourceRef.current = runtimeSource
+  const reportUnavailable = React.useCallback(
+    () => runtimeSourceRef.current.reportUnavailable(),
+    [],
+  )
 
   React.useEffect(() => {
     catalog.connect({

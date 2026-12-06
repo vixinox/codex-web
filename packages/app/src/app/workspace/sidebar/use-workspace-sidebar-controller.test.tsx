@@ -89,7 +89,17 @@ describe('useWorkspaceSidebarController optimistic mutations', () => {
     })
     ownerBridge.openStream.mockImplementation((_request, handlers) => {
       const subscription = {
-        onEvent: (event: Event) => handlers.onEvent({ method: event.type, params: {} }),
+        onEvent: (event: Event) =>
+          handlers.onEvent({
+            cursor: { epoch: 'workspace-epoch', sequence: 1 },
+            event: {
+              eventId: 1,
+              type: `codex.${event.type}`,
+              runtime: 'codex',
+              createdAt: '2026-01-01T00:00:00.000Z',
+              payload: {},
+            },
+          }),
       }
       eventSource.current = subscription
       return {
@@ -331,7 +341,7 @@ describe('useWorkspaceSidebarController optimistic mutations', () => {
     )
   })
 
-  it('restores an unarchived thread to the sidebar from the native lifecycle event', async () => {
+  it('restores an unarchived thread to the sidebar from an Owner lifecycle event', async () => {
     let rootThreads: Array<{
       id: string
       projectId: null

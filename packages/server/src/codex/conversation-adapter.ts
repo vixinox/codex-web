@@ -58,6 +58,10 @@ export function adaptCodexSnapshot(
   const snapshot = createConversationSnapshot(toConversationId(value.id), watermark)
   const title = contentText(value.name ?? value.preview)
   if (title !== undefined) snapshot.title = title
+  if (typeof value.model === 'string' || value.model === null) snapshot.model = value.model
+  if (typeof value.reasoningEffort === 'string' || value.reasoningEffort === null)
+    snapshot.reasoningEffort = value.reasoningEffort
+  if (typeof value.modelProvider === 'string') snapshot.modelProvider = value.modelProvider
   const tokenUsage = projectTokenUsage(value.tokenUsage)
   if (tokenUsage) snapshot.tokenUsage = tokenUsage
   snapshot.status =
@@ -141,6 +145,33 @@ function mapCodexNotification(
   const rawConversationId = text(params.threadId)
   const conversationId = rawConversationId ? toConversationId(rawConversationId) : undefined
   if (!conversationId) return [diagnostic(identity, 'MISSING_CONVERSATION_ID')]
+  // These reviewed metadata notifications have no entity in the chat projection.
+  // Keep the fallback diagnostic for unknown events and unsupported transcript data.
+  if (
+    method === 'thread/readState/changed' ||
+    method === 'thread/goal/cleared' ||
+    method === 'turn/moderationMetadata'
+  )
+    return []
+  if (method === 'warning') return [diagnostic(identity, 'CODEX_RUNTIME_WARNING')]
+  if (method === 'thread/status/changed') {
+    const status = isRecord(params.status) ? params.status.type : undefined
+    if (status === 'active' || status === 'idle' || status === 'notLoaded')
+      return [
+        {
+          type: 'conversation.updated',
+          identity,
+          conversationId,
+          status: status === 'active' ? 'active' : 'idle',
+        },
+      ]
+    return [
+      diagnostic(
+        identity,
+        status === 'systemError' ? 'CODEX_THREAD_SYSTEM_ERROR' : 'INVALID_THREAD_STATUS',
+      ),
+    ]
+  }
   const turnValue = isRecord(params.turn) ? params.turn : undefined
   const rawTurnId = text(params.turnId) ?? text(turnValue?.id)
   const turnId = rawTurnId ? toTurnId(rawTurnId) : undefined
@@ -183,6 +214,27 @@ function mapCodexNotification(
     return tokenUsage
       ? [{ type: 'conversation.updated', identity, conversationId, tokenUsage }]
       : [diagnostic(identity, 'INVALID_TOKEN_USAGE')]
+  }
+  if (method === 'thread/settings/updated') {
+    if (!isRecord(params.threadSettings)) return [diagnostic(identity, 'INVALID_THREAD_SETTINGS')]
+    const settings = params.threadSettings
+    const model = typeof settings.model === 'string' ? settings.model : undefined
+    const reasoningEffort =
+      typeof settings.effort === 'string' || settings.effort === null ? settings.effort : undefined
+    const modelProvider =
+      typeof settings.modelProvider === 'string' ? settings.modelProvider : undefined
+    if (!model && !reasoningEffort && !modelProvider)
+      return [diagnostic(identity, 'INVALID_THREAD_SETTINGS')]
+    return [
+      {
+        type: 'conversation.updated',
+        identity,
+        conversationId,
+        model,
+        reasoningEffort,
+        modelProvider,
+      },
+    ]
   }
   if (method === 'item/started' || method === 'item/completed') {
     if (!isRecord(params.item) || !text(params.item.id) || !turnId)

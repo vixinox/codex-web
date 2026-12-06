@@ -1,4 +1,6 @@
 import { getOwnerBridge } from '@/lib/bridge/owner-runtime'
+import { parseOwnerEventStreamMessage } from '@codex-web/protocol/owner'
+import type { StreamHandle } from '@/lib/owner-ws/owner-runtime'
 export type ProjectSummary = { id: string; name: string }
 import type { ThreadSummary } from '@/lib/bridge/interfaces/thread'
 import type { RuntimeCapabilityModel } from '@/app/chat/composer/model/composer-capabilities'
@@ -12,6 +14,41 @@ export type WorkspaceSkill = {
 }
 
 export const ownerWorkspace = {
+  subscribeToEvents(this: void, onEvent: (event: Event) => void) {
+    const bridge = getOwnerBridge()
+    let stream: StreamHandle | undefined
+    let active = true
+    let resetting = false
+    const subscribe = () =>
+      bridge.openStream(
+        { method: 'events.subscribe', params: { scope: 'workspace' } },
+        {
+          onEvent(value) {
+            if (!active) return
+            const parsed = parseOwnerEventStreamMessage(value)
+            if (!parsed.ok) return
+            if ('method' in parsed.message) {
+              onEvent(new Event('events.reset'))
+              if (resetting) return
+              resetting = true
+              queueMicrotask(() => {
+                if (!active) return
+                stream?.cancel()
+                resetting = false
+                stream = subscribe()
+              })
+            } else if (parsed.message.event.type.startsWith('codex.')) {
+              onEvent(new Event(parsed.message.event.type.slice('codex.'.length)))
+            }
+          },
+        },
+      )
+    stream = subscribe()
+    return () => {
+      active = false
+      stream?.cancel()
+    }
+  },
   projects: {
     list: async (signal?: AbortSignal): Promise<readonly ProjectSummary[]> => {
       const result = await getOwnerBridge().request('projects.list', undefined, { signal })

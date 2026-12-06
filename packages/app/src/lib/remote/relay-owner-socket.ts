@@ -11,6 +11,12 @@ import {
 import { createSessionContext, verifyOwnerIdentity } from '@codex-web/protocol/relay/crypto'
 import type { RelayAttachFrame } from '@codex-web/protocol/relay'
 
+const RELAY_CLIENT_CLOSE_CODE = 4000
+
+function closeRelaySocket(socket: WebSocket, reason: string) {
+  socket.close(RELAY_CLIENT_CLOSE_CODE, reason.slice(0, 123))
+}
+
 export type RelayTarget = {
   nodeId?: string
   trustEpoch?: number
@@ -53,7 +59,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
     const bytes = new TextEncoder().encode(value).byteLength
     if (queuedBytes + bytes > 1024 * 1024) {
       failed = true
-      socket.close(1013, 'slow_consumer')
+      closeRelaySocket(socket, 'slow_consumer')
       return
     }
     if (!key || !connectionId || !handshakeConfirmed) {
@@ -81,7 +87,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
       })
       .catch(() => {
         failed = true
-        socket.close(1008, 'owner_channel_failed')
+        closeRelaySocket(socket, 'owner_channel_failed')
       })
       .finally(() => {
         queuedBytes -= bytes
@@ -100,14 +106,14 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
           data: JSON.stringify({ type: 'close', code: 'protocol_version_mismatch' }),
         }),
       )
-      socket.close(1002, 'protocol_version_mismatch')
+      closeRelaySocket(socket, 'protocol_version_mismatch')
       return
     }
     const challenge = parseFrame(String(event.data))
     if (!challenge || !isRelayChallengeFrame(challenge)) return
     event.stopImmediatePropagation()
     if (attached || challenge.expiresAt <= Date.now()) {
-      socket.close(1008, 'relay_challenge_expired')
+      closeRelaySocket(socket, 'relay_challenge_expired')
       return
     }
     attached = true
@@ -124,7 +130,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
       }
     } else {
       if (!target.nodeId || target.trustEpoch === undefined || !target.deviceId) {
-        socket.close(1008, 'paired_identity_unavailable')
+        closeRelaySocket(socket, 'paired_identity_unavailable')
         return
       }
       frame = {
@@ -153,7 +159,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
         (target.nodeId && frame.nodeId !== target.nodeId) ||
         !isOwnerIdentity(frame.identity)
       ) {
-        socket.close(1008, 'invalid_relay_ready')
+        closeRelaySocket(socket, 'invalid_relay_ready')
         return
       }
       void verifyOwnerIdentity(frame.identity)
@@ -167,7 +173,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
               target.expectedSigningPublicKey !== frame.identity.signingPublicKey) ||
             (target.trustEpoch !== undefined && target.trustEpoch !== frame.identity.trustEpoch)
           ) {
-            socket.close(1008, 'owner_identity_mismatch')
+            closeRelaySocket(socket, 'owner_identity_mismatch')
             return undefined
           }
           connectionId = frame.connectionId
@@ -177,7 +183,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
           void startHandshake()
           return undefined
         })
-        .catch(() => socket.close(1008, 'owner_identity_invalid'))
+        .catch(() => closeRelaySocket(socket, 'owner_identity_invalid'))
       return
     }
     if (frame.type !== 'relay.forward' || frame.connectionId !== connectionId) return
@@ -188,7 +194,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
     if (payload.type === 'connection.close') return
     if (!key || !isEncryptedFrame(payload) || payload.sequence !== receiveSequence + 1) {
       failed = true
-      socket.close(1008, 'owner_record_invalid')
+      closeRelaySocket(socket, 'owner_record_invalid')
       return
     }
     receiveSequence = payload.sequence
@@ -241,7 +247,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
       })
       .catch(() => {
         failed = true
-        socket.close(1008, 'owner_handshake_failed')
+        closeRelaySocket(socket, 'owner_handshake_failed')
         return undefined
       })
   })
@@ -254,11 +260,11 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
     const handshakeTrustEpoch = target.trustEpoch ?? relayTrustEpoch
     const ownerPublicKey = relayOwnerPublicKey
     if (!handshakeNodeId || handshakeTrustEpoch === null || handshakeTrustEpoch === undefined) {
-      socket.close(1008, 'owner_identity_unavailable')
+      closeRelaySocket(socket, 'owner_identity_unavailable')
       return
     }
     if (!ownerPublicKey) {
-      socket.close(1008, 'owner_identity_unavailable')
+      closeRelaySocket(socket, 'owner_identity_unavailable')
       return
     }
     try {
@@ -294,7 +300,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
         }),
       )
     } catch {
-      socket.close(1008, 'owner_handshake_failed')
+      closeRelaySocket(socket, 'owner_handshake_failed')
     }
   }
 }

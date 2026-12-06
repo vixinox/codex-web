@@ -13,8 +13,13 @@ export type ComposerSelectionTarget = { projectId: string | null; threadId: stri
  * storage; a runtime without durable selection omits the seam entirely.
  */
 export type ComposerSelectionStore = {
-  read(userId: string, target: ComposerSelectionTarget): ComposerPreferences
-  write(userId: string, target: ComposerSelectionTarget, preferences: ComposerPreferences): void
+  read(this: void, userId: string, target: ComposerSelectionTarget): ComposerPreferences
+  write(
+    this: void,
+    userId: string,
+    target: ComposerSelectionTarget,
+    preferences: ComposerPreferences,
+  ): void
 }
 
 /**
@@ -60,7 +65,7 @@ export type ComposerHost = {
   onThreadCreated?(turn: AcceptedTurn): void
   /** Working Turn was cancelled; the screen refreshes or drops optimistic state. */
   onTurnCancelled?(): void
-  onUnavailable?(): void
+  onUnavailable?(this: void): void
   /** Runtime reported a Composer error the screen should surface outside the composer. */
   onError?(message: string): void
 }

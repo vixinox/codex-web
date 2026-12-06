@@ -25,6 +25,10 @@ const optional =
   (check: Check): Check =>
   (value) =>
     value === undefined || check(value)
+const nullable =
+  (check: Check): Check =>
+  (value) =>
+    value === null || check(value)
 const array =
   (check: Check): Check =>
   (value) =>
@@ -271,6 +275,9 @@ const snapshot = shape({
   id,
   status: conversationStatus,
   title: optional(text),
+  model: optional(nullable(text)),
+  reasoningEffort: optional(nullable(text)),
+  modelProvider: optional(text),
   tokenUsage: optional(tokenUsage),
   watermark: sequence,
   turns: dictionary(turn, 'id'),
@@ -289,6 +296,9 @@ const change = variant('type', {
     conversationId: id,
     status: optional(conversationStatus),
     title: optional(text),
+    model: optional(nullable(text)),
+    reasoningEffort: optional(nullable(text)),
+    modelProvider: optional(text),
     tokenUsage: optional(tokenUsage),
   }),
   'turn.upserted': changeShape('turn.upserted', { turn }),

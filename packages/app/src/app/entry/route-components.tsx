@@ -55,11 +55,12 @@ export function CandidateRoute() {
   if (!isKnownAppRoute(location.pathname)) return <Navigate to="/app" replace />
   if (!local && !profileId) return <Navigate to="/login" replace />
 
-  return <AuthenticatedWorkspace connectionProfileId={profileId} />
+  return <AuthenticatedWorkspace key={profileId ?? 'local'} connectionProfileId={profileId} />
 }
 
 export function AuthenticatedWorkspace({ connectionProfileId }: { connectionProfileId?: string }) {
-  const { status, error, ownerId, isRemote } = useOwnerRuntime(connectionProfileId)
+  const { status, error, ownerId, isRemote, retry, connectionEpoch } =
+    useOwnerRuntime(connectionProfileId)
   const runtime = useCodexRuntimeController(status === 'ready')
 
   useEffect(() => {
@@ -71,10 +72,28 @@ export function AuthenticatedWorkspace({ connectionProfileId }: { connectionProf
     })
   }, [runtime.errorEvent])
 
-  if (status === 'connecting' || status === 'idle')
-    return <div className="min-h-svh bg-background" aria-label="Connecting Owner" />
-  if (status === 'failed')
-    return <div className="min-h-svh bg-background p-8 text-destructive">{error}</div>
+  if (!ownerId && (status === 'connecting' || status === 'idle'))
+    return (
+      <div
+        className="flex min-h-svh items-center justify-center bg-background text-muted-foreground"
+        role="status"
+      >
+        Connecting Owner…
+      </div>
+    )
+  if (!ownerId && status === 'failed')
+    return (
+      <div className="min-h-svh bg-background p-8 text-destructive" role="alert">
+        <p className="whitespace-pre-wrap">{error}</p>
+        <button
+          type="button"
+          className="mt-4 underline"
+          onClick={() => void retry().catch(() => undefined)}
+        >
+          Retry connection
+        </button>
+      </div>
+    )
   if (runtime.bootstrapping)
     return (
       <main className="flex min-h-svh items-center justify-center bg-background text-foreground">
@@ -94,7 +113,39 @@ export function AuthenticatedWorkspace({ connectionProfileId }: { connectionProf
         Owner identity is unavailable.
       </div>
     )
-  return <WorkspaceShell userId={ownerId} runtime={runtime} isRemote={isRemote} />
+  return (
+    <>
+      {status !== 'ready' ? (
+        <div
+          className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 border-b border-app-border bg-app-surface-raised px-4 py-2 text-sm text-foreground"
+          role={status === 'failed' ? 'alert' : 'status'}
+        >
+          <span className="whitespace-pre-wrap">
+            {status === 'failed' ? error : 'Reconnecting… Your conversation and draft are kept.'}
+          </span>
+          {status === 'failed' ? (
+            <button
+              type="button"
+              className="shrink-0 underline"
+              onClick={() => void retry().catch(() => undefined)}
+            >
+              Retry connection
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="contents" inert={status !== 'ready'}>
+        <WorkspaceShell
+          key={connectionProfileId ?? 'local'}
+          userId={ownerId}
+          runtime={runtime}
+          isRemote={isRemote}
+          connectionReady={status === 'ready'}
+          connectionEpoch={connectionEpoch}
+        />
+      </div>
+    </>
+  )
 }
 
 export function LoginRoute() {

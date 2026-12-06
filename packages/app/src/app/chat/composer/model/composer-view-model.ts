@@ -1,9 +1,8 @@
-import { resolveComposerUsage } from '../logic/usage-format'
 import type { ChatTokenUsage } from '@/app/chat/model/types'
 
 export type ComposerUsageView = {
-  /** Context used/total for the current Thread; zero when no snapshot exists. */
-  tokenUsage: ChatTokenUsage
+  /** Context used/total for the current Thread; absent until the Owner reports it. */
+  tokenUsage?: ChatTokenUsage
   /**
    * Denominator for the context percentage. `undefined` means "not trustworthily
    * known", which the renderer shows as `Context window unavailable` rather than
@@ -26,15 +25,15 @@ export function toComposerUsageView({
   contextWindow?: number
   runtimeReady: boolean
 }): ComposerUsageView {
-  const tokenUsage = resolveComposerUsage(thread?.tokenUsage)
-  const snapshotContextWindow = tokenUsage.modelContextWindow
+  const tokenUsage = thread?.tokenUsage
+  const snapshotContextWindow = tokenUsage?.modelContextWindow
   const resolvedContextWindow = validContextWindow(snapshotContextWindow)
     ? snapshotContextWindow
     : validContextWindow(contextWindow)
       ? contextWindow
       : undefined
   return {
-    tokenUsage,
+    ...(tokenUsage ? { tokenUsage } : {}),
     ...(runtimeReady && resolvedContextWindow !== undefined
       ? { contextWindow: resolvedContextWindow }
       : {}),

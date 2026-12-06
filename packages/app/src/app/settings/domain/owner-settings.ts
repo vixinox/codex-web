@@ -4,7 +4,7 @@ export type CredentialSnapshot = {
   items: readonly CredentialSummary[]
   currentCredentialId: string | null
 }
-export type ContextWindowConfig = { modelContextWindow: number }
+export type ContextWindowConfig = { modelContextWindow: number | null }
 
 export const ownerSettings = {
   credentials: {

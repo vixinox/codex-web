@@ -4,18 +4,8 @@ import type { ChatTokenUsage } from '@/app/chat/model/types'
  * Composer usage describes the current Thread snapshot only. Owner context-
  * window configuration is separate and is never derived from these numbers.
  */
-export const EMPTY_COMPOSER_USAGE: ChatTokenUsage = {
-  modelContextWindow: null,
-  last: { inputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0, totalTokens: 0 },
-  total: { inputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0, totalTokens: 0 },
-}
-
-export function resolveComposerUsage(usage: ChatTokenUsage | undefined) {
-  return usage ?? EMPTY_COMPOSER_USAGE
-}
-
 export function contextUsagePercent(usage: ChatTokenUsage | undefined, contextWindow?: number) {
-  if (!contextWindow || contextWindow <= 0) return null
+  if (!usage || !contextWindow || contextWindow <= 0) return null
   return Math.min(
     100,
     Math.max(0, Math.round(((usage?.last.totalTokens ?? 0) / contextWindow) * 100)),
@@ -34,6 +24,6 @@ export function formatTokenCount(value: number) {
 }
 
 export function formatTokenTotals(usage: ChatTokenUsage | undefined, contextWindow?: number) {
-  if (!contextWindow || contextWindow <= 0) return 'Context window unavailable'
-  return `${formatTokenCount(usage?.total.totalTokens ?? 0)} / ${formatTokenCount(contextWindow)} tokens used`
+  if (!usage || !contextWindow || contextWindow <= 0) return 'Context window unavailable'
+  return `${formatTokenCount(usage.last.totalTokens)} / ${formatTokenCount(contextWindow)} tokens used`
 }

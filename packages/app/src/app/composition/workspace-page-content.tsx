@@ -104,6 +104,14 @@ export function WorkspacePageContent({
         </div>
         {ready && !route.settingsActive && !threadLoading ? (
           <div className="z-10 flex-none pb-[calc(1rem+env(safe-area-inset-bottom))]">
+            {page.model.status === 'empty' && page.composer.error ? (
+              <p
+                role="alert"
+                className="mx-auto mb-3 max-w-3xl whitespace-pre-wrap px-4 text-sm text-destructive"
+              >
+                {page.composer.error}
+              </p>
+            ) : null}
             {page.model.status === 'empty' ? (
               <ComposerInput
                 viewModel={page.composer}

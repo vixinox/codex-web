@@ -27,6 +27,8 @@ export type OwnerRuntimeController = {
   error: string | null
   isRemote: boolean
   ownerId: string | null
+  connectionEpoch: number
+  retry: () => Promise<void>
   request: <T = unknown>(
     this: void,
     method: string,
@@ -37,7 +39,12 @@ export type OwnerRuntimeController = {
   close: (this: void, reason?: string) => void
 }
 
-const runtimes = new Map<string, SessionController>()
+type RuntimeSession = {
+  runtime: SessionController
+  configureSocket(factory: (url: string) => WebSocket): void
+}
+
+const runtimes = new Map<string, RuntimeSession>()
 const runtimeDisposalTimers = new Map<SessionController, number>()
 
 export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeController {
@@ -50,24 +57,23 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
       ? `remote-profile:${selectedProfileId}`
       : 'remote-unavailable'
   const active = local || selectedProfileId !== undefined
-  const remoteSocketRef = React.useRef<WebSocket | null>(null)
-  const remoteSocketBuilderRef = React.useRef<(() => WebSocket) | null>(null)
-  const runtime = React.useMemo(() => {
+  const connection = React.useMemo(() => {
     const existing = runtimes.get(key)
     if (existing) return existing
-    const created = createOwnerRuntimeController(
-      createOwnerRuntime((url) => {
-        if (remoteSocketRef.current && remoteSocketRef.current.readyState < WebSocket.CLOSING)
-          return remoteSocketRef.current
-        const next = remoteSocketBuilderRef.current?.() ?? new WebSocket(url)
-        remoteSocketRef.current = next
-        return next
-      }),
-    )
+    let socketFactory = (url: string) => new WebSocket(url)
+    const created: RuntimeSession = {
+      runtime: createOwnerRuntimeController(createOwnerRuntime((url) => socketFactory(url))),
+      configureSocket: (factory) => {
+        socketFactory = factory
+      },
+    }
     runtimes.set(key, created)
     return created
   }, [key])
+  const runtime = connection.runtime
   const [snapshot, setSnapshot] = React.useState(() => ({ ...runtime.state }))
+  const [connectionEpoch, setConnectionEpoch] = React.useState(0)
+  const [connectAttempt, setConnectAttempt] = React.useState(0)
   const authenticated =
     snapshot.transport === 'connected' && snapshot.authentication === 'authenticated'
   const status: OwnerRuntimeController['status'] = !active
@@ -84,7 +90,7 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
             ? 'failed'
             : 'idle'
   const error =
-    status === 'failed'
+    status !== 'ready'
       ? (snapshot.error ??
         (local ? 'Local Owner access was rejected.' : 'Remote session is not authenticated.'))
       : null
@@ -97,8 +103,9 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
       runtimeDisposalTimers.delete(runtime)
     }
     let live = true
+    let wasAuthenticated = false
     let rejectionHandled = false
-    const connectionAbort = new AbortController()
+    let connectionStarted = false
     const rejectRemote = () => {
       if (rejectionHandled || local || !selectedProfileId) return
       rejectionHandled = true
@@ -112,13 +119,17 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
       setSnapshot({ ...current })
       if (current.transport === 'connected' && current.authentication === 'authenticated') {
         setOwnerBridge(runtime)
+        if (!wasAuthenticated) setConnectionEpoch((value) => value + 1)
+        wasAuthenticated = true
       } else {
+        wasAuthenticated = false
         setOwnerBridge(null)
         if (remoteSessionExpired(current)) rejectRemote()
       }
     })
     const connect = async () => {
       if (local) {
+        connectionStarted = true
         await runtime.connect({
           url: `${window.location.origin.replace(/^http/u, 'ws')}/ws`,
           clientId: 'owner-app',
@@ -131,6 +142,7 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
       if (!selectedProfileId) return
       const profile = await loadConnectionProfile(selectedProfileId)
       const session = await loadConnectionProfileSession(selectedProfileId)
+      if (!live) return
       if (
         !profile?.deviceId ||
         !profile.pairedClientToken ||
@@ -149,8 +161,8 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
         expectedSigningPublicKey: profile.signingPublicKey,
         reauth: isPairedClientTokenExpired(profile.pairedClientToken),
       }
-      remoteSocketRef.current = createRelayOwnerSocket(profile.relayUrl, socketTarget)
-      remoteSocketBuilderRef.current = () => createRelayOwnerSocket(profile.relayUrl, socketTarget)
+      connection.configureSocket(() => createRelayOwnerSocket(profile.relayUrl, socketTarget))
+      connectionStarted = true
       await runtime.connect({
         url: profile.relayUrl,
         sessionToken: session.token,
@@ -170,34 +182,44 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
         })
         .catch((cause: unknown) => {
           if (!live) return undefined
+          // Transport failures are already published by the controller. Only setup
+          // failures before connect() need a hook-owned error and another profile load.
+          if (connectionStarted) return undefined
           setOwnerBridge(null)
           if (runtime.state.reconnectAttempt > 0) return undefined
           setSnapshot({
             ...runtime.state,
+            transport: 'failed',
             error: presentAppError(cause, 'Owner connection failed'),
           })
           return undefined
         })
     }, 0)
+    const resume = () => {
+      if (document.visibilityState !== 'visible') return
+      void runtime.checkConnection().catch(() => undefined)
+    }
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('online', resume)
+    window.addEventListener('pageshow', resume)
     return () => {
       live = false
       window.clearTimeout(connectTimer)
-      connectionAbort.abort()
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('online', resume)
+      window.removeEventListener('pageshow', resume)
       unsubscribe()
       setOwnerBridge(null)
       const disposalTimer = window.setTimeout(() => {
         runtimeDisposalTimers.delete(runtime)
-        if (runtimes.get(key) === runtime) {
+        if (runtimes.get(key) === connection) {
           runtime.close('route disposed')
           runtimes.delete(key)
         }
-        remoteSocketRef.current?.close()
-        remoteSocketRef.current = null
-        remoteSocketBuilderRef.current = null
       }, 0)
       runtimeDisposalTimers.set(runtime, disposalTimer)
     }
-  }, [active, key, local, runtime, selectedProfileId])
+  }, [active, key, local, runtime, selectedProfileId, connection, connectAttempt])
 
   const request = React.useCallback<OwnerRuntimeController['request']>(
     (method, params, options) => runtime.request(method, params, options),
@@ -216,7 +238,12 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
     status,
     error,
     isRemote: !local,
-    ownerId: authenticated ? snapshot.ownerId : null,
+    ownerId: snapshot.ownerId,
+    connectionEpoch,
+    retry: async () => {
+      if (runtime.state.transport === 'disconnected') setConnectAttempt((value) => value + 1)
+      else await runtime.retry()
+    },
     request,
     openStream,
     close,

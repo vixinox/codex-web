@@ -82,7 +82,6 @@ export function MockWorkspacePreview({
           >
             <ThreadAssets
               thread={MOCK_THREAD}
-              retryState={null}
               lockEpoch={0}
               compacting={false}
               initialScrollPosition="top"

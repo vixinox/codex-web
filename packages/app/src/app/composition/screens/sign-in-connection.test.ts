@@ -38,6 +38,7 @@ describe('saved connection sign-in choices', () => {
     phase: 'ready',
     connectionId: 'connection',
     ownerId: 'owner',
+    error: null,
     request: vi.fn(),
     openStream: vi.fn(),
     cancelRequest: vi.fn(),

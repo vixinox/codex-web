@@ -72,6 +72,10 @@ Owner 应用协议与 domain event 不维护版本号，前后端共同调整。
 
 `threads.history.list({ threadId, projectId?, cursor?, limit? })` 返回 `{ threadId, turns, nextCursor, watermark }`，Turn 为带用户输入/最终回答节选的类型化摘要，按时间正序排列每页；继续游标读取更早页。默认 50、最大 100。`threads.history.items({ threadId, projectId?, turnId, cursor?, limit? })` 返回 `{ threadId, turnId, fragment, nextCursor, watermark }`；fragment 是正文片段和跨消息/活动的 itemOrder，不是 Conversation snapshot，分页不提供 Turn 生命周期。默认 100、最大 200。每次读取重新校验归属；页预算 700,000 字节，缩至单条仍超限则明确失败；浏览器拒绝重复游标与旧 epoch。
 
+Conversation snapshot 与 `conversation.updated` 可携带 `model?: string | null`、`reasoningEffort?: string | null` 和 `modelProvider?: string`，表示线程配置，不作为单个 Turn 的执行遥测。App Server 的 `thread/settings/updated.threadSettings.effort` 映射到 `reasoningEffort`。重新读取线程时恢复持久化的最新 tokenUsage；历史元数据不能覆盖读取响应已确认的更新配置，读取水位之后的通知仍按序应用。`configuration.contextWindow.read` 返回显式配置的正整数容量，未配置时为 `{ modelContextWindow: null, source: 'unavailable' }`，不推测所有模型共有的默认容量。
+
+`thread/status/changed` 的 active/idle/notLoaded 更新 Conversation 活跃状态，systemError 保留单独诊断。已审阅的 `thread/readState/changed`、`thread/goal/cleared`、`turn/moderationMetadata` 不投影到聊天实体；未知通知与无效聊天数据继续产生诊断。`warning` 使用不含原始参数的 `CODEX_RUNTIME_WARNING`，界面单独显示运行警告，不将其描述为正文丢失。
+
 MCP 调用通过 Conversation Activity 的可选 `mcp` 详情传输 server/tool、arguments、progress、result/content/structuredContent 与 error；snapshot 和 live 使用相同 adapter，一次调用一个稳定 Activity。资源只保留元数据，本轮不增加 elicitation 回复契约或 MCP App 执行。
 
 发送、取消、compact 和 Interaction reply 经 `conversation.command` 的 `turn.start`、`turn.cancel`、`conversation.compact`、`interaction.respond` 执行。旧 `threads.send`、`threads.cancel`、`threads.compact`、`threads.status`、`userInput.respond`、`approvals.resolve` 已移除，不提供别名；调用返回 `owner.request.method-not-found`。Workspace 通知仍使用现有 envelope，供 sidebar 和 skills 刷新。

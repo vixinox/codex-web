@@ -26,6 +26,7 @@ export type OwnerRuntimeController = {
   readonly state: OwnerRuntimeState
   connect(target: OwnerTarget): Promise<void>
   retry(): Promise<void>
+  checkConnection(): Promise<void>
   switchTarget(target: OwnerTarget): Promise<void>
   isAuthenticationRejection(): boolean
   request<T = unknown>(method: string, params?: unknown, options?: RequestOptions): Promise<T>
@@ -63,6 +64,8 @@ export function createOwnerRuntimeController(
   let explicitlyClosed = false
   let reconnectAttempt = 0
   let disposed = false
+  let generation = 0
+  let connectionCheck: Promise<void> | null = null
   const connectionWaiters = new Set<{
     resolve: () => void
     reject: (error: Error) => void
@@ -101,7 +104,7 @@ export function createOwnerRuntimeController(
 
   const waitForConnection = (signal?: AbortSignal) => {
     if (state.transport === 'connected') return Promise.resolve()
-    if (state.transport === 'disconnected')
+    if (state.transport === 'disconnected' || state.transport === 'failed')
       return Promise.reject(
         new OwnerConnectionError(state.error ?? 'Owner connection is unavailable.'),
       )
@@ -138,7 +141,7 @@ export function createOwnerRuntimeController(
       update({
         transport: 'failed',
         runtime: 'failed',
-        error: 'Owner connection could not be restored.',
+        error: state.error ?? 'Owner connection could not be restored.',
         reconnectAttempt: 0,
       })
       return
@@ -148,7 +151,7 @@ export function createOwnerRuntimeController(
       options.reconnectDelayMs * 2 ** reconnectAttempt,
     )
     reconnectAttempt += 1
-    update({ transport: 'reconnecting', runtime: 'resuming', reconnectAttempt, error: null })
+    update({ transport: 'reconnecting', runtime: 'resuming', reconnectAttempt })
     reconnectTimer = options.setTimeout(() => {
       reconnectTimer = null
       if (!target || explicitlyClosed) return
@@ -202,7 +205,7 @@ export function createOwnerRuntimeController(
           transport: 'reconnecting',
           authentication: runtime.authentication,
           runtime: 'resuming',
-          error: null,
+          error: runtime.error ? connectionFailureMessage(runtime.error) : state.error,
           reconnectAttempt,
         })
         return
@@ -211,8 +214,7 @@ export function createOwnerRuntimeController(
         transport: 'failed',
         authentication: runtime.authentication,
         runtime: 'failed',
-        error: 'Owner connection failed.',
-        ownerId: null,
+        error: runtime.error ? connectionFailureMessage(runtime.error) : 'Owner connection failed.',
       })
       scheduleReconnect()
       return
@@ -225,7 +227,7 @@ export function createOwnerRuntimeController(
         transport: target ? 'reconnecting' : 'disconnected',
         authentication: runtime.authentication,
         runtime: target ? 'resuming' : 'idle',
-        ownerId: null,
+        error: runtime.error ? connectionFailureMessage(runtime.error) : state.error,
       })
       scheduleReconnect()
     }
@@ -236,15 +238,17 @@ export function createOwnerRuntimeController(
     clearReconnect()
     explicitlyClosed = false
     target = next
+    const attemptGeneration = ++generation
     update({
       transport: isReconnect ? 'reconnecting' : 'connecting',
       authentication: next.sessionToken ? 'unknown' : 'unauthenticated',
       runtime: next.sessionToken ? 'resuming' : 'idle',
-      error: null,
-      ownerId: null,
+      error: isReconnect ? state.error : null,
+      ownerId: isReconnect ? state.ownerId : null,
     })
     try {
       await runtime.connect(next)
+      if (disposed || generation !== attemptGeneration) return
       update({
         transport: 'connected',
         authentication: runtime.authentication,
@@ -254,7 +258,9 @@ export function createOwnerRuntimeController(
         reconnectAttempt: 0,
       })
     } catch (error) {
-      const message = presentAppError(error, 'Owner connection failed.')
+      if (disposed || generation !== attemptGeneration) throw error
+      if (explicitlyClosed) throw error
+      const message = connectionFailureMessage(error)
       if (reconnectTimer === null) {
         update({
           transport: 'failed',
@@ -278,11 +284,45 @@ export function createOwnerRuntimeController(
       if (disposed) throw new OwnerConnectionError('Owner runtime controller is closed.')
       if (!target) throw new OwnerConnectionError('Owner connection target is missing.')
       reconnectAttempt = 0
-      await connectTarget(target)
+      await connectTarget(target, true)
+    },
+    checkConnection: () => {
+      if (connectionCheck) return connectionCheck
+      if (disposed || explicitlyClosed || !target) return Promise.resolve()
+      if (state.transport === 'connecting' || state.transport === 'reconnecting')
+        return Promise.resolve()
+      const currentGeneration = generation
+      connectionCheck = (async () => {
+        if (state.transport === 'connected') {
+          try {
+            await runtime.request('codex.status', undefined, { timeoutMs: 5_000 })
+            return
+          } catch (error) {
+            // A typed method error proves the peer answered; only transport failure needs replacement.
+            if (
+              !(error instanceof OwnerConnectionError) &&
+              !(
+                error instanceof Error &&
+                'code' in error &&
+                error.code === 'app.owner.request.timeout'
+              )
+            )
+              return
+            if (disposed || explicitlyClosed || generation !== currentGeneration) return
+          }
+        }
+        reconnectAttempt = 0
+        await connectTarget(target, true)
+      })().finally(() => {
+        connectionCheck = null
+      })
+      return connectionCheck
     },
     switchTarget: async (next) => {
       if (disposed) throw new OwnerConnectionError('Owner runtime controller is closed.')
       clearReconnect()
+      generation += 1
+      explicitlyClosed = true
       runtime.close('switch target')
       await connectTarget(next)
     },
@@ -296,6 +336,7 @@ export function createOwnerRuntimeController(
     waitForConnection: (signal) => waitForConnection(signal),
     close: (reason = 'closed') => {
       disposed = true
+      generation += 1
       explicitlyClosed = true
       target = null
       clearReconnect()
@@ -325,4 +366,18 @@ export function createOwnerRuntimeController(
       return () => listeners.delete(listener)
     },
   }
+}
+
+function connectionFailureMessage(error: unknown) {
+  if (error instanceof OwnerConnectionError) {
+    if (error.closeReason === 'protocol_version_mismatch')
+      return 'Relay, Owner and App must be upgraded together.'
+    if (error.closeReason === 'CONNECTION_TIMEOUT')
+      return 'Owner connection setup timed out. Check the connection and retry.'
+    if (error.closeCode !== undefined) {
+      const reason = error.closeReason?.match(/^[a-z0-9_:-]{1,60}$/iu)?.[0]
+      return `Owner connection closed (WebSocket ${error.closeCode}${reason ? `: ${reason}` : ''}). Check the connection and retry.`
+    }
+  }
+  return presentAppError(error, 'Owner connection failed.')
 }

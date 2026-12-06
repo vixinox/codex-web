@@ -68,6 +68,7 @@ const capabilities = {
   ...EMPTY_OWNER_COMPOSER_CAPABILITIES,
   availableModels: ['demo'],
   availableEfforts: ['medium'],
+  modelEfforts: {},
 }
 
 function Scene({

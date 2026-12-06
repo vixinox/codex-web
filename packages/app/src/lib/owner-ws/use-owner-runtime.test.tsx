@@ -28,6 +28,7 @@ describe('Owner authentication notifications', () => {
         },
         connect: vi.fn().mockResolvedValue(undefined),
         retry: unused,
+        checkConnection: vi.fn().mockResolvedValue(undefined),
         switchTarget: unused,
         request: unused,
         openStream: unused,
@@ -51,6 +52,11 @@ describe('Owner authentication notifications', () => {
       window.addEventListener(AUTH_EXPIRED_EVENT, onExpiry)
       const hook = renderHook(() => useOwnerRuntime('affected-profile'))
       try {
+        act(() => {
+          listeners.forEach((listener) => listener())
+          listeners.forEach((listener) => listener())
+        })
+        expect(hook.result.current.connectionEpoch).toBe(1)
         act(() => {
           controller.state.transport = 'failed'
           controller.state.authentication = 'unknown'

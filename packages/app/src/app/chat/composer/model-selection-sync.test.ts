@@ -47,14 +47,52 @@ describe('Thread Composer selection sync', () => {
     })
   })
 
-  it('applies only server fields that changed since the previous truth', () => {
+  it('updates server-owned effort independently of a manual model choice', () => {
     expect(
       syncComposerPreferences(
-        { ...current, model: 'gpt-5.5' },
+        { ...current, model: 'gpt-5.5', overrides: { model: true } },
         { model: 'gpt-5.6-sol', reasoningEffort: 'high' },
         owner,
-        { model: 'gpt-5.6-sol', reasoningEffort: 'medium' },
       ),
-    ).toEqual({ ...current, model: 'gpt-5.5', effort: 'high' })
+    ).toEqual({ ...current, model: 'gpt-5.5', effort: 'high', overrides: { model: true } })
+  })
+
+  it('preserves explicitly chosen draft values when a reopened Thread has stale settings', () => {
+    const preferences = {
+      ...current,
+      model: 'gpt-5.5',
+      effort: 'high',
+      overrides: { model: true, effort: true },
+    }
+    expect(
+      syncComposerPreferences(
+        preferences,
+        { model: 'gpt-5.6-sol', reasoningEffort: 'medium' },
+        owner,
+      ),
+    ).toEqual(preferences)
+  })
+
+  it('normalizes effort against the selected model instead of the catalog union', () => {
+    const capabilities = composerCapabilitiesFromModels(
+      [
+        { id: 'model-a', displayName: 'A', reasoningEfforts: ['low', 'high'] },
+        {
+          id: 'model-b',
+          displayName: 'B',
+          reasoningEfforts: ['medium'],
+          defaultReasoningEffort: 'medium',
+        },
+      ],
+      'full',
+      { attachments: true, contextUsage: true },
+    )
+    expect(
+      syncComposerPreferences(
+        { ...current, model: 'model-b', effort: 'high' },
+        undefined,
+        capabilities,
+      ),
+    ).toMatchObject({ model: 'model-b', effort: 'medium' })
   })
 })

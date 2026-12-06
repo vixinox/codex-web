@@ -105,7 +105,7 @@ describe('thread composer skills controller', () => {
   })
 
   it('loads Skills, refreshes after skills/changed, and clears a successful selection', async () => {
-    let onSkillsChanged: ((event: Event) => void) | undefined
+    let onSkillsChanged: ((event: unknown) => void) | undefined
     bridge.subscribeToEvents.mockImplementation(({ onEvent }) => {
       onSkillsChanged = onEvent
       return () => undefined
@@ -125,7 +125,18 @@ describe('thread composer skills controller', () => {
     act(() => result.current.actions.setDraft('Create a report.', [skill]))
     await waitFor(() => expect(result.current.viewModel.selectedSkills).toEqual([skill]))
 
-    act(() => onSkillsChanged?.(new Event('skills/changed')))
+    act(() =>
+      onSkillsChanged?.({
+        cursor: { epoch: 'e1', sequence: 1 },
+        event: {
+          eventId: 1,
+          type: 'codex.skills/changed',
+          runtime: 'codex',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          payload: {},
+        },
+      }),
+    )
     await waitFor(() => expect(bridge.fetchSkills).toHaveBeenCalledTimes(2))
 
     await act(async () => result.current.actions.submit('Create a report.'))

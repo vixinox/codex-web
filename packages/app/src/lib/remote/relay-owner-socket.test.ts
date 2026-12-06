@@ -35,7 +35,9 @@ class FakeWebSocket extends EventTarget {
     this.sent.push(value)
   }
 
-  close() {
+  close(code?: number) {
+    if (code !== undefined && code !== 1000 && (code < 3000 || code > 4999))
+      throw new DOMException('Invalid close code', 'InvalidAccessError')
     this.readyState = 3
   }
 

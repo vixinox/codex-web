@@ -42,7 +42,7 @@ export function ConfigurationSection({ runtime }: { runtime: CodexRuntimeControl
       .read(controller.signal)
       .then((config) => {
         if (controller.signal.aborted) return undefined
-        setValue(String(config.modelContextWindow))
+        setValue(config.modelContextWindow === null ? '' : String(config.modelContextWindow))
         setStatus('ready')
         setError(null)
         setSettledRequest(requestKey)
@@ -124,6 +124,7 @@ export function ConfigurationSection({ runtime }: { runtime: CodexRuntimeControl
               step={1}
               inputMode="numeric"
               value={value}
+              placeholder="Use the model's reported capacity"
               disabled={displayStatus !== 'ready' || saving}
               aria-invalid={Boolean(validationError)}
               onChange={(event) => {

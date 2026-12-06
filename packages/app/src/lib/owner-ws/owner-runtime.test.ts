@@ -39,6 +39,73 @@ function ready(socket: FakeSocket) {
 }
 
 describe('Owner runtime transport', () => {
+  it('does not send requests or subscriptions whose caller already cancelled', async () => {
+    const socket = new FakeSocket()
+    const runtime = createOwnerRuntime(() => socket)
+    try {
+      const connected = runtime.connect({ url: 'ws://owner.test' })
+      socket.open()
+      ready(socket)
+      await connected
+      const abort = new AbortController()
+      abort.abort()
+      const sent = socket.sent.length
+      await expect(
+        runtime.request('threads.list', undefined, { signal: abort.signal }),
+      ).rejects.toBeInstanceOf(OwnerLocalRequestError)
+      const onClose = vi.fn()
+      runtime.openStream(
+        { method: 'events.subscribe', options: { signal: abort.signal } },
+        { onEvent: vi.fn(), onClose },
+      )
+      expect(onClose).toHaveBeenCalledWith('REQUEST_CANCELLED')
+      expect(socket.sent).toHaveLength(sent)
+    } finally {
+      runtime.close()
+    }
+  })
+  it.each([false, true])(
+    'bounds socket setup and the authentication handshake, opened=%s',
+    async (opened) => {
+      vi.useFakeTimers()
+      const socket = new FakeSocket()
+      const runtime = createOwnerRuntime(() => socket)
+      try {
+        const result = runtime.connect({ url: 'ws://owner.test' }).catch((error: unknown) => error)
+        if (opened) socket.open()
+        await vi.advanceTimersByTimeAsync(30_001)
+        await expect(result).resolves.toMatchObject({ closeReason: 'CONNECTION_TIMEOUT' })
+        expect(runtime.state).toBe('disconnected')
+        expect(socket.close).toHaveBeenCalled()
+      } finally {
+        runtime.close()
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it('preserves native close details without treating an untrusted reason as revocation', async () => {
+    const socket = new FakeSocket()
+    const runtime = createOwnerRuntime(() => socket)
+    try {
+      const connected = runtime.connect({ url: 'ws://owner.test' })
+      socket.open()
+      ready(socket)
+      await connected
+      const request = runtime.request('threads.list').catch((error: unknown) => error)
+      socket.onclose?.(
+        new CloseEvent('close', { code: 1013, reason: 'device_revoked', wasClean: true }),
+      )
+      await expect(request).resolves.toMatchObject({
+        closeCode: 1013,
+        closeReason: 'device_revoked',
+        wasClean: true,
+      })
+      expect(runtime.authentication).not.toBe('revoked')
+    } finally {
+      runtime.close()
+    }
+  })
   it('projects the authenticated Owner identity from ready and clears it on close', async () => {
     const socket = new FakeSocket()
     const runtime = createOwnerRuntime(() => socket)
@@ -255,8 +322,7 @@ describe('Owner runtime transport', () => {
   })
 
   it('still times out a stream request that never receives stream.open', async () => {
-    // The runtime has a zero-delay stream-id poll; fake only the timeout under test.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.useFakeTimers()
     const socket = new FakeSocket()
     const runtime = createOwnerRuntime(() => socket)
     try {

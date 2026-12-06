@@ -216,6 +216,9 @@ export function projectConversation(
     id: state.id,
     title: state.title ?? 'Untitled thread',
     projectId,
+    ...(state.model ? { model: state.model } : {}),
+    ...(state.reasoningEffort ? { reasoningEffort: state.reasoningEffort } : {}),
+    ...(state.modelProvider ? { modelProvider: state.modelProvider } : {}),
     turns,
     isBusy: turns.some((turn) => turn.status === 'inProgress'),
     ...(state.tokenUsage

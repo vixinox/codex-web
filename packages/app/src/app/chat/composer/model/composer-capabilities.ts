@@ -11,6 +11,7 @@ export type ComposerCapabilities = {
   availableModels: readonly ChatModel[]
   modelDisplayNames: Readonly<Record<string, string>>
   modelDefaultEfforts: Readonly<Record<string, string>>
+  modelEfforts: Readonly<Record<string, readonly ChatEffort[]>>
   availableEfforts: readonly ChatEffort[]
   access: ChatAccess
 }
@@ -39,6 +40,12 @@ export function composerCapabilitiesFromModels(
         model.defaultReasoningEffort ? [[model.id, model.defaultReasoningEffort]] : [],
       ),
     ),
+    modelEfforts: Object.fromEntries(
+      models.map((model) => [
+        model.id,
+        model.reasoningEfforts.map((effort) => (typeof effort === 'string' ? effort : effort.id)),
+      ]),
+    ),
     availableEfforts: [
       ...new Set(
         models.flatMap((model) =>
@@ -56,6 +63,7 @@ const emptyComposerCapabilities = (access: ChatAccess): ComposerCapabilities => 
   availableModels: [],
   modelDisplayNames: {},
   modelDefaultEfforts: {},
+  modelEfforts: {},
   availableEfforts: [],
   access,
 })
@@ -68,12 +76,11 @@ export function defaultComposerPreferences(
 ) {
   const model = capabilities.availableModels[0] ?? ''
   const preferredEffort = model ? capabilities.modelDefaultEfforts[model] : undefined
+  const efforts = capabilities.modelEfforts[model] ?? capabilities.availableEfforts
   return {
     model,
     effort:
-      preferredEffort && capabilities.availableEfforts.includes(preferredEffort)
-        ? preferredEffort
-        : (capabilities.availableEfforts[0] ?? ''),
+      preferredEffort && efforts.includes(preferredEffort) ? preferredEffort : (efforts[0] ?? ''),
     collaborationMode,
   }
 }

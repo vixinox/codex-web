@@ -41,4 +41,11 @@ describe('Composer usage view', () => {
       }).contextWindow,
     ).toBeUndefined()
   })
+
+  it('keeps usage unavailable until the Thread provides a real usage snapshot', () => {
+    expect(toComposerUsageView({ contextWindow: 256_000, runtimeReady: true })).toEqual({
+      tokenUsage: undefined,
+      contextWindow: 256_000,
+    })
+  })
 })

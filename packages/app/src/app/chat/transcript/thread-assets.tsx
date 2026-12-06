@@ -43,7 +43,6 @@ import {
 export const ThreadAssets = React.memo(function ThreadAssets({
   thread,
   session,
-  retryState,
   lockEpoch,
   compacting,
   pendingAccepted = true,
@@ -51,7 +50,6 @@ export const ThreadAssets = React.memo(function ThreadAssets({
 }: {
   thread: ChatThreadPresentation
   session?: ThreadSession
-  retryState?: { attempt: number; maxAttempts: number } | null
   lockEpoch?: number
   compacting?: boolean
   pendingAccepted?: boolean
@@ -156,7 +154,6 @@ export const ThreadAssets = React.memo(function ThreadAssets({
                     key={`${displayThread.id}:${turn.presentationId ?? turn.id}`}
                     turn={turn}
                     compacting={compacting}
-                    retryState={index === turnOrder.length - 1 ? retryState : null}
                     pendingQuestionnaire={
                       displayThread.userInput?.turnId === turn.id
                         ? displayThread.userInput
@@ -220,7 +217,6 @@ function scrollToBottom(parent: HTMLElement) {
 const ThreadTurn = React.memo(function ThreadTurn({
   turn,
   compacting = false,
-  retryState,
   pendingQuestionnaire,
   accepted = true,
   animateLive = false,
@@ -228,7 +224,6 @@ const ThreadTurn = React.memo(function ThreadTurn({
   animateLive?: boolean
   turn: ChatTurnPresentation
   compacting?: boolean
-  retryState?: { attempt: number; maxAttempts: number } | null
   pendingQuestionnaire?: ChatUserInputRequest
   accepted?: boolean
 }) {
@@ -345,7 +340,6 @@ const ThreadTurn = React.memo(function ThreadTurn({
     !hasCompactionBlock &&
     !hasRunningActivity &&
     !hasRunningCompaction &&
-    !retryState &&
     !pendingQuestionnaire &&
     !turn.error
   const showWorkSummary = accepted && Boolean(firstUser) && !isCompactionTurn
@@ -395,15 +389,6 @@ const ThreadTurn = React.memo(function ThreadTurn({
   }
   flushProcessGroup()
   renderQuestionnaire()
-  if (retryState) {
-    processBlocks.push(
-      <LiveRow
-        key="retry"
-        label={`Retrying connection · ${retryState.attempt}/${retryState.maxAttempts}`}
-        network
-      />,
-    )
-  }
 
   const turnTimestamp = formatTurnTimestamp(turn.completedAt ?? turn.startedAt)
 

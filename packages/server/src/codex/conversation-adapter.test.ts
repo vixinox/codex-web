@@ -13,6 +13,54 @@ const identity: EventIdentity = {
   occurredAt: '2026-01-01T00:00:00.000Z',
 }
 
+void test('separates runtime notices and non-transcript metadata from malformed chat events', () => {
+  const stream = activityStream()
+  for (const type of ['active', 'idle', 'notLoaded']) {
+    stream.send('thread/status/changed', { status: { type, activeFlags: [] } })
+    assert.equal(stream.state.status, type === 'active' ? 'active' : 'idle')
+  }
+  for (const method of [
+    'thread/readState/changed',
+    'thread/goal/cleared',
+    'turn/moderationMetadata',
+  ])
+    assert.deepEqual(stream.send(method, { metadata: 'synthetic-private-fixture' }), [])
+  for (const [method, params, code] of [
+    ['warning', { message: 'synthetic-private-fixture' }, 'CODEX_RUNTIME_WARNING'],
+    ['thread/status/changed', { status: { type: 'systemError' } }, 'CODEX_THREAD_SYSTEM_ERROR'],
+    ['thread/status/changed', { status: { type: 'invalid' } }, 'INVALID_THREAD_STATUS'],
+    ['unknown/event', { raw: 'synthetic-private-fixture' }, 'UNSUPPORTED_CONVERSATION_EVENT'],
+  ] as const) {
+    const [change] = stream.send(method, params)
+    assert.ok(change?.type === 'diagnostic')
+    assert.equal(change.diagnostic.code, code)
+    assert.doesNotMatch(JSON.stringify(change), /synthetic-private-fixture/u)
+  }
+})
+
+void test('preserves current thread configuration through snapshots and settings notifications', () => {
+  const snapshot = adaptCodexSnapshot(
+    { id: 'thread-1', model: 'model-a', reasoningEffort: 'high', modelProvider: 'provider-a' },
+    9,
+  )
+  assert.ok(snapshot)
+  assert.equal(snapshot.model, 'model-a')
+  assert.equal(snapshot.reasoningEffort, 'high')
+  const [change] = adaptCodexNotification(
+    'thread/settings/updated',
+    {
+      threadId: 'thread-1',
+      threadSettings: { model: 'model-b', effort: null, modelProvider: 'provider-b' },
+    },
+    identity,
+  )
+  assert.ok(change && isConversationChange(change))
+  const state = applyChange(createConversationState(snapshot), change)
+  assert.equal(state.model, 'model-b')
+  assert.equal(state.reasoningEffort, null)
+  assert.equal(state.modelProvider, 'provider-b')
+})
+
 void test('projects official item lifecycle timestamps from the notification, not receipt time', () => {
   const stream = activityStream()
   const item = { id: 'reply', type: 'agentMessage', text: 'Ready', phase: 'final_answer' }

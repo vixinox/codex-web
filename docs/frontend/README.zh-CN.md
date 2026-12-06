@@ -57,7 +57,15 @@ Settings → Connection 提供远程目标配置、远程 Passkey、登录链接
 
 Owner event envelope 由 `@codex-web/protocol/owner` 共享 parser 校验，应用协议不维护版本号。线程详情由 `threads.read` 的 Conversation snapshot 初始化，从同一响应的 watermark 订阅类型化 `conversation.change`，用共享 reducer 更新后再投影给 renderer。无需重建 Codex 通知；游标失效时重新读取，不能在已物化内容上重复追加历史增量。
 
+短暂 Owner 断线不卸载已认证工作台，也不销毁 Thread session registry、Composer 草稿或本地 Queue；连接不可用期间暂停业务交互，显示重连状态与最终失败后的重试入口。连接恢复后重新同步订阅，旧订阅的回调不能修改新状态。认证撤销或切换 connection profile 仍结束原工作台生命周期。Owner 连接与认证握手共同限时 30 秒；页面回到前台、online 和 pageshow 会合并检查连接，五秒无响应时替换半断开的传输，健康连接保持原位。普通网络错误保留关闭码、原因和 clean 状态，但只有可信加密关闭记录可认定设备撤销。
+
+Composer 偏好按 Owner、项目和 Thread/New Chat scope 隔离。Conversation 提供线程当前 model/effort，能力目录提供每个模型支持的 effort；目录未到达时不把线程配置标记为已应用。用户明确选择的 model/effort 分字段持久化并优先于延迟线程快照，未手动覆盖的字段继续跟随线程设置。Turn 接受回调不能用提交时的偏好覆盖请求期间的新选择，Queue 提交也不能改写当前草稿偏好；结果不确定的 Turn mutation 不自动重发。
+
+上下文用量来自线程 `tokenUsage`，缺失表示未知，不补零；百分比分母优先采用线程报告的容量，其次使用显式运行时配置，没有可信容量时不展示百分比。能力目录读取失败提供错误与重试；Owner 传输失败不能推断 Codex 进程已停止。
+
 ## 本地数据边界
+
+Workspace 事件由 `ownerWorkspace.subscribeToEvents` 统一校验和解包 `{ cursor, event }`，再按 `codex.*` 类型通知消费者；Composer 仅在 `skills/changed` 时重读技能列表，不因普通对话增量重复请求。`events.reset` 会刷新消费数据并从最新位置重建订阅。
 
 线程详情遵循 Conversation snapshot/change → 共享 reducer → presentation model → renderer。connection profile 和设备密钥只进入浏览器安全存储；session bearer 使用不可导出的 AES-GCM key 加密保存。已认证业务状态可保留原始正文与路径；正文中出现凭据样式文本不触发内容过滤。认证凭据、设备私钥和 session token 仍只进入专用受保护存储；日志、URL 和普通遥测不因此增加业务内容或凭据。
 

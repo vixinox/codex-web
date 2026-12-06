@@ -30,11 +30,13 @@ describe('chat model selection storage', () => {
       model: 'gpt-5.5',
       effort: 'xhigh',
       collaborationMode: 'default',
+      overrides: { model: true },
     })
 
     expect(readThreadSelection('user-a', 'thread-1')).toMatchObject({
       model: 'gpt-5.5',
       effort: 'xhigh',
+      overrides: { model: true, effort: false },
     })
     expect(readThreadSelection('user-a', 'thread-2')).toMatchObject({
       model: '',
@@ -61,6 +63,10 @@ describe('chat model selection storage', () => {
       JSON.stringify({ model: 'model', effort: 'high' }),
     )
     expect(readThreadSelection('user-a', 'thread-old').collaborationMode).toBe('default')
+    expect(readThreadSelection('user-a', 'thread-old').overrides).toEqual({
+      model: true,
+      effort: true,
+    })
   })
 
   it('isolates the same Thread id across projects', () => {

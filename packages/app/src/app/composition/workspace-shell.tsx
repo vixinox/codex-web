@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { presentAppError } from '@/lib/errors/presentation'
 import { WorkspaceLayout } from './workspace-layout'
 
 import { useThreadPageController } from '@/app/chat/session/controllers/use-thread-page-controller'
@@ -25,14 +26,24 @@ export function WorkspaceShell({
   userId,
   runtime,
   isRemote,
+  connectionReady = true,
+  connectionEpoch = 0,
 }: {
   userId: string
   runtime: CodexRuntimeController
   isRemote: boolean
+  connectionReady?: boolean
+  connectionEpoch?: number
 }) {
   return (
     <ThreadSessionRegistryProvider userId={userId}>
-      <WorkspaceShellContents userId={userId} runtime={runtime} isRemote={isRemote} />
+      <WorkspaceShellContents
+        userId={userId}
+        runtime={runtime}
+        isRemote={isRemote}
+        connectionReady={connectionReady}
+        connectionEpoch={connectionEpoch}
+      />
     </ThreadSessionRegistryProvider>
   )
 }
@@ -41,23 +52,40 @@ function WorkspaceShellContents({
   userId,
   runtime,
   isRemote,
+  connectionReady,
+  connectionEpoch,
 }: {
   userId: string
   runtime: CodexRuntimeController
   isRemote: boolean
+  connectionReady: boolean
+  connectionEpoch: number
 }) {
   const [capabilities, setCapabilities] = React.useState<ComposerCapabilities>()
+  const [capabilitiesError, setCapabilitiesError] = React.useState<string | null>(null)
+  const [capabilitiesRetry, setCapabilitiesRetry] = React.useState(0)
   React.useEffect(() => {
-    if (runtime.model.status !== 'started') return
-    void ownerWorkspace.capabilities().then((catalog) =>
-      setCapabilities(
-        composerCapabilitiesFromModels(catalog.models, 'full', {
-          attachments: true,
-          contextUsage: true,
-        }),
-      ),
-    )
-  }, [runtime.model.status])
+    if (!connectionReady || runtime.model.status !== 'started') return undefined
+    const abort = new AbortController()
+    setCapabilitiesError(null)
+    void ownerWorkspace
+      .capabilities(abort.signal)
+      .then((catalog) => {
+        if (!abort.signal.aborted)
+          setCapabilities(
+            composerCapabilitiesFromModels(catalog.models, 'full', {
+              attachments: true,
+              contextUsage: true,
+            }),
+          )
+        return undefined
+      })
+      .catch((error: unknown) => {
+        if (!abort.signal.aborted)
+          setCapabilitiesError(presentAppError(error, 'Could not load model options.'))
+      })
+    return () => abort.abort()
+  }, [runtime.model.status, connectionReady, connectionEpoch, capabilitiesRetry])
   const route = useWorkspaceRouteController()
   const controllerRef = React.useRef<WorkspaceSidebarController | null>(null)
   const orchestration = useWorkspaceOrchestration(controllerRef, route)
@@ -69,6 +97,8 @@ function WorkspaceShellContents({
     },
     runtimeReady: runtime.model.status === 'started',
     runtimeStatus: runtime.model.status,
+    connectionReady,
+    connectionEpoch,
     onNavigateToThread: orchestration.onNavigateToThread,
     onTurnAccepted: orchestration.onTurnAccepted,
     onUnavailable: runtime.reportUnavailable,
@@ -88,7 +118,7 @@ function WorkspaceShellContents({
           isBusy: page.model.thread.isBusy,
         }
       : null
-  const controller = useWorkspaceSidebarController(runtime, activeThread)
+  const controller = useWorkspaceSidebarController(runtime, activeThread, connectionReady)
   React.useEffect(() => {
     controllerRef.current = controller
     return () => {
@@ -102,26 +132,43 @@ function WorkspaceShellContents({
   const selectedNewChatProjectId = useWorkspaceProjectRouteValidation(route, projectIds)
 
   return (
-    <WorkspaceLayout
-      sidebar={
-        <WorkspaceNavigation
+    <>
+      {capabilitiesError ? (
+        <div
+          role="alert"
+          className="fixed inset-x-0 top-0 z-40 flex items-center justify-center gap-3 bg-app-surface-raised px-4 py-2 text-sm text-destructive"
+        >
+          <span>{capabilitiesError}</span>
+          <button
+            type="button"
+            className="underline"
+            onClick={() => setCapabilitiesRetry((value) => value + 1)}
+          >
+            Retry model options
+          </button>
+        </div>
+      ) : null}
+      <WorkspaceLayout
+        sidebar={
+          <WorkspaceNavigation
+            route={route}
+            runtime={runtime.model}
+            controller={controller}
+            actions={{ ...orchestration, startCodex: runtime.start }}
+            isRemote={isRemote}
+          />
+        }
+      >
+        <WorkspacePageContent
           route={route}
-          runtime={runtime.model}
+          runtime={runtime}
+          page={page}
           controller={controller}
-          actions={{ ...orchestration, startCodex: runtime.start }}
-          isRemote={isRemote}
+          orchestration={orchestration}
+          selectedNewChatProjectId={selectedNewChatProjectId}
+          capabilities={capabilities}
         />
-      }
-    >
-      <WorkspacePageContent
-        route={route}
-        runtime={runtime}
-        page={page}
-        controller={controller}
-        orchestration={orchestration}
-        selectedNewChatProjectId={selectedNewChatProjectId}
-        capabilities={capabilities}
-      />
-    </WorkspaceLayout>
+      </WorkspaceLayout>
+    </>
   )
 }

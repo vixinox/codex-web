@@ -35,6 +35,7 @@ const runtime = {
   phase: 'ready',
   connectionId: 'connection',
   ownerId: 'owner',
+  error: null,
 } satisfies OwnerRuntime
 const identity = {
   nodeId: 'node',

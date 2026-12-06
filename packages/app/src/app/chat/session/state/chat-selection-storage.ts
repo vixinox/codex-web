@@ -34,6 +34,12 @@ function readSelection(key: string): ChatSelection {
       model: value.model,
       effort: value.effort,
       collaborationMode: value.collaborationMode === 'plan' ? 'plan' : 'default',
+      overrides: isRecord(value.overrides)
+        ? {
+            model: value.overrides.model === true,
+            effort: value.overrides.effort === true,
+          }
+        : { model: true, effort: true },
     }
   } catch {
     return { ...DEFAULT_SELECTION }
@@ -42,7 +48,16 @@ function readSelection(key: string): ChatSelection {
 
 function writeSelection(key: string, selection: ChatSelection) {
   try {
-    localStorage.setItem(key, JSON.stringify(selection))
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        ...selection,
+        overrides: {
+          model: selection.overrides?.model === true,
+          effort: selection.overrides?.effort === true,
+        },
+      }),
+    )
   } catch {
     // Storage can be unavailable; sending a Turn must still work.
   }

@@ -52,11 +52,11 @@ export function createCodexOperations(dependencies: Dependencies) {
           modelContextWindow:
             typeof configured === 'number' && Number.isSafeInteger(configured) && configured > 0
               ? configured
-              : 256_000,
+              : null,
           source:
             typeof configured === 'number' && Number.isSafeInteger(configured) && configured > 0
               ? 'configured'
-              : 'default',
+              : 'unavailable',
         }
       } catch (error) {
         throw new OwnerMethodError('CODEX_UNAVAILABLE', true, { cause: error })

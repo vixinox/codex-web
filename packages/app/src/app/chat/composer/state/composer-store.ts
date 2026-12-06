@@ -13,6 +13,8 @@ export type ComposerPreferences = {
   model: ChatModel
   effort: ChatEffort
   collaborationMode: CollaborationMode
+  /** Explicit draft choices take precedence over delayed server settings. */
+  overrides?: { model?: boolean; effort?: boolean }
 }
 
 export type QueuedMessage = {

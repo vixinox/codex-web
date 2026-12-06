@@ -1,43 +1,29 @@
-import {
-  queueTransition,
-  claimQueuedMessage,
-  reconcileCompaction,
-} from '@/app/chat/composer/state/queued-message'
 import * as React from 'react'
 
 import {
   composerStore,
   clearComposerDraft,
   clearComposerSkills,
-  DEFAULT_COMPOSER_PREFERENCES,
   ensureComposerScope,
   setComposerDraft,
   updateComposerPreferences,
-  useComposerScopeSnapshot,
-  type ComposerPreferences,
 } from '@/app/chat/composer/state/composer-store'
 import { composerScopeForTarget } from '@/app/chat/composer/state/composer-scope'
 import { toComposerUsageView } from '@/app/chat/composer/model/composer-view-model'
-import {
-  syncComposerPreferences,
-  type ThreadComposerSelection,
-} from '@/app/chat/composer/state/model-selection-sync'
-import { defaultComposerPreferences } from '@/app/chat/composer/model/composer-capabilities'
 import { trackProductEvent } from '@/lib/connection/telemetry'
 import type {
-  ChatEffort,
-  ChatModel,
-  CollaborationMode,
   ComposerActions,
   ComposerSkill,
   ComposerViewModel,
-  SkillPickerViewModel,
 } from '@/app/chat/model/composer-types'
 import type { ChatPendingTurn } from '@/app/chat/model/types'
 import type { CodeSnippetAttachment } from '@/app/chat/composer/model/draft-model'
 import type { ComposerSession, ComposerSessionOptions } from '../interface'
-import type { AcceptedTurn } from '../adapters/composer-adapter'
 import { presentAppError } from '@/lib/errors/presentation'
+import { useComposerPreferences } from './use-composer-preferences'
+import { useComposerResources } from './use-composer-resources'
+import { useComposerQueue } from './use-composer-queue'
+import { isCodexUnavailable } from './composer-errors'
 
 export type {
   AcceptedTurn,
@@ -47,11 +33,9 @@ export type {
 
 export type ComposerControllerOptions = ComposerSessionOptions
 
-const MAX_RETRIES = 5
-
 /**
- * The single Composer state machine for both runtimes. Runtime differences
- * arrive through `adapter` (transport, capability config, selection storage)
+ * The shared Composer state machine. Runtime differences arrive through the
+ * adapter (transport, capability config, selection storage)
  * and composition differences through `host` (navigation, refresh, feedback).
  *
  * Host callbacks are read through a ref so a host that rebuilds its callback
@@ -76,32 +60,25 @@ export function useComposerController({
   React.useEffect(() => {
     hostRef.current = host
   }, [host])
-  const scope = composerScopeForTarget(userId, host.target)
-  const targetProjectId = host.target.projectId
-  const selection = adapter.selection
-  const resolvedCapabilities = capabilities ?? adapter.capabilities
-  const storedSelection = selection?.read(userId, host.target)
-  const initialSelection = storedSelection ?? defaultComposerPreferences(resolvedCapabilities)
-  ensureComposerScope(
+  const {
     scope,
-    initialSelection.model ? initialSelection : DEFAULT_COMPOSER_PREFERENCES,
-  )
-  const snapshot = useComposerScopeSnapshot(scope)
-  const appliedThreadSelections = React.useRef(
-    new Map<string, ThreadComposerSelection | undefined>(),
-  )
-  const createdThreadScopes = React.useRef(new Set<string>())
+    snapshot,
+    resolvedCapabilities,
+    persistSelection,
+    setModel,
+    setEffort,
+    setCollaborationMode,
+  } = useComposerPreferences(userId, adapter, host, capabilities, threadSelection)
   const [error, setError] = React.useState<string | null>(null)
-  const [retryAttempt, setRetryAttempt] = React.useState(0)
+  const resources = useComposerResources(
+    adapter,
+    host.target.projectId,
+    runtimeReady,
+    runtimeStatus,
+    host.onUnavailable,
+  )
   const compacting = Boolean(snapshot.compaction)
   const [submitting, setSubmitting] = React.useState(false)
-  const [skills, setSkills] = React.useState<SkillPickerViewModel>({
-    status: 'loading',
-    items: [],
-  })
-  const [skillRetryKey, setSkillRetryKey] = React.useState(0)
-  const [settledSkillRequest, setSettledSkillRequest] = React.useState<string | null>(null)
-  const [contextWindow, setContextWindow] = React.useState<number | undefined>(undefined)
   const operation = React.useRef<AbortController | null>(null)
   const sequence = React.useRef(0)
   const targetGeneration = React.useRef(0)
@@ -120,82 +97,6 @@ export function useComposerController({
     setError(null)
   }, [targetKey])
 
-  React.useEffect(() => {
-    const hasApplied = appliedThreadSelections.current.has(scope)
-    const applied = appliedThreadSelections.current.get(scope)
-    const createdThread = createdThreadScopes.current.has(scope)
-    if (createdThread && !threadSelection) return
-    if (createdThread) {
-      createdThreadScopes.current.delete(scope)
-      appliedThreadSelections.current.set(scope, threadSelection)
-      return
-    }
-    if (
-      hasApplied &&
-      applied?.model === threadSelection?.model &&
-      applied?.reasoningEffort === threadSelection?.reasoningEffort
-    )
-      return
-    const preferences = syncComposerPreferences(
-      snapshot.preferences,
-      threadSelection,
-      resolvedCapabilities,
-      hasApplied ? applied : undefined,
-    )
-    appliedThreadSelections.current.set(scope, threadSelection)
-    if (
-      preferences.model === snapshot.preferences.model &&
-      preferences.effort === snapshot.preferences.effort
-    )
-      return
-    updateComposerPreferences(scope, () => preferences)
-    if (host.target.threadId) selection?.write(userId, host.target, preferences)
-  }, [
-    host.target,
-    resolvedCapabilities,
-    scope,
-    selection,
-    snapshot.preferences,
-    threadSelection,
-    userId,
-  ])
-
-  React.useEffect(() => {
-    const preferences = syncComposerPreferences(
-      snapshot.preferences,
-      undefined,
-      resolvedCapabilities,
-    )
-    if (
-      preferences.model === snapshot.preferences.model &&
-      preferences.effort === snapshot.preferences.effort
-    )
-      return
-    updateComposerPreferences(scope, () => preferences)
-    selection?.write(userId, host.target, preferences)
-  }, [resolvedCapabilities, scope, selection, snapshot.preferences, userId, host.target])
-
-  // Selection defaults follow the scope the user is actually looking at.
-  const persistSelection = React.useCallback(
-    (threadId: string | null, preferences: ComposerPreferences) => {
-      if (!selection) return
-      selection.write(
-        userId,
-        { projectId: hostRef.current.target.projectId, threadId },
-        preferences,
-      )
-    },
-    [selection, userId],
-  )
-
-  const updatePreferences = React.useCallback(
-    (update: (preferences: ComposerPreferences) => ComposerPreferences) => {
-      const next = updateComposerPreferences(scope, update)
-      persistSelection(hostRef.current.target.threadId, next)
-    },
-    [persistSelection, scope],
-  )
-
   const setDraft = React.useCallback(
     (draft: string, nextSkills?: readonly ComposerSkill[]) => {
       setComposerDraft(scope, draft, nextSkills)
@@ -203,82 +104,6 @@ export function useComposerController({
     },
     [scope],
   )
-  const setModel = React.useCallback(
-    (model: ChatModel) => {
-      updatePreferences((current) => ({ ...current, model }))
-    },
-    [updatePreferences],
-  )
-  const setEffort = React.useCallback(
-    (effort: ChatEffort) => {
-      updatePreferences((current) => ({ ...current, effort }))
-    },
-    [updatePreferences],
-  )
-  const setCollaborationMode = React.useCallback(
-    (collaborationMode: CollaborationMode) => {
-      updatePreferences((current) => ({ ...current, collaborationMode }))
-    },
-    [updatePreferences],
-  )
-
-  React.useEffect(() => {
-    if (!runtimeReady) return undefined
-    const controller = new AbortController()
-    const requestKey = `${targetProjectId ?? '<root>'}\0${skillRetryKey}`
-    void adapter
-      .listSkills(targetProjectId, controller.signal)
-      .then((items) => {
-        if (controller.signal.aborted) return undefined
-        setSkills({ status: 'ready', items })
-        setSettledSkillRequest(requestKey)
-        return undefined
-      })
-      .catch((nextError: unknown) => {
-        if (
-          controller.signal.aborted ||
-          (nextError instanceof DOMException && nextError.name === 'AbortError')
-        )
-          return
-        if (isCodexUnavailable(nextError)) hostRef.current.onUnavailable?.()
-        setSkills({
-          status: 'error',
-          items: [],
-          message:
-            adapter.messages?.skillsError ??
-            presentAppError(nextError, 'Could not load skills right now.'),
-        })
-        setSettledSkillRequest(requestKey)
-      })
-    return () => controller.abort()
-  }, [adapter, runtimeReady, skillRetryKey, targetProjectId])
-
-  React.useEffect(
-    () => adapter.subscribeToSkillChanges?.(() => setSkillRetryKey((value) => value + 1)),
-    [adapter],
-  )
-
-  const readContextWindow = adapter.readContextWindow
-  React.useEffect(() => {
-    if (!runtimeReady || !readContextWindow) return undefined
-    const controller = new AbortController()
-    void readContextWindow(controller.signal)
-      .then((window) => {
-        if (!controller.signal.aborted) setContextWindow(window)
-        return undefined
-      })
-      .catch((nextError: unknown) => {
-        if (
-          controller.signal.aborted ||
-          (nextError instanceof DOMException && nextError.name === 'AbortError')
-        )
-          return
-        if (isCodexUnavailable(nextError)) hostRef.current.onUnavailable?.()
-        setContextWindow(undefined)
-      })
-    return () => controller.abort()
-  }, [readContextWindow, runtimeReady, runtimeStatus])
-
   const submit = React.useCallback(
     async (
       text: string,
@@ -349,52 +174,27 @@ export function useComposerController({
         ],
         startedAt: Date.now(),
       }
-      onPendingChange?.(
-        optimisticTurn,
-        target.threadId ? `${target.projectId ?? '<root>'}\0${target.threadId}` : scope,
-      )
+      onPendingChange?.(optimisticTurn, scope)
       setSubmitting(true)
       setError(null)
-      setRetryAttempt(0)
       const input = {
         projectId: target.projectId,
         text,
-        model: snapshot.preferences.model,
-        reasoningEffort: snapshot.preferences.effort,
+        model: currentScope.preferences.model,
+        reasoningEffort: currentScope.preferences.effort,
         collaborationMode: mode,
         skills: submittedSkills.map(({ name, path }) => ({ name, path })),
       }
-      let accepted: AcceptedTurn | undefined
       try {
-        for (let attempt = 1; attempt <= MAX_RETRIES; attempt += 1) {
-          try {
-            if (target.threadId) {
-              // oxlint-disable-next-line no-await-in-loop -- Retry attempts must observe the preceding result and backoff before another mutation.
-              const result = await adapter.threads.startTurn(
-                target.threadId,
-                input,
-                controller.signal,
-              )
-              accepted = {
-                projectId: target.projectId,
-                threadId: target.threadId,
-                turnId: result.turnId,
-              }
-            } else {
-              // oxlint-disable-next-line no-await-in-loop -- Retry attempts must observe the preceding result and backoff before another mutation.
-              accepted = await adapter.threads.createThread(input, controller.signal)
+        const acceptedTurn = target.threadId
+          ? {
+              projectId: target.projectId,
+              threadId: target.threadId,
+              turnId: (await adapter.threads.startTurn(target.threadId, input, controller.signal))
+                .turnId,
             }
-            break
-          } catch (nextError) {
-            if (!isNetworkError(nextError) || attempt === MAX_RETRIES) throw nextError
-            setRetryAttempt(attempt)
-            // oxlint-disable-next-line no-await-in-loop -- Retry attempts must observe the preceding result and backoff before another mutation.
-            await waitForRetry(controller.signal, 2 ** (attempt - 1) * 1000)
-          }
-        }
-        if (!accepted) return
+          : await adapter.threads.createThread(input, controller.signal)
         trackProductEvent('turn_accepted')
-        const acceptedTurn = accepted
         if (placeholderId)
           onThreadCreationResolved?.(placeholderId, acceptedTurn.projectId, acceptedTurn.threadId)
         if (generation !== targetGeneration.current) return
@@ -419,19 +219,22 @@ export function useComposerController({
           clearComposerDraft(scope)
           clearComposerSkills(scope)
         }
-        updateComposerPreferences(scope, (current) => ({ ...current, collaborationMode: mode }))
-        const submitted: ComposerPreferences = {
-          ...snapshot.preferences,
-          collaborationMode: mode,
+        const currentPreferences = ensureComposerScope(scope).preferences
+        const persistedPreferences = {
+          ...currentPreferences,
+          collaborationMode:
+            currentPreferences.collaborationMode === snapshot.preferences.collaborationMode
+              ? mode
+              : currentPreferences.collaborationMode,
         }
-        persistSelection(target.threadId ?? acceptedTurn.threadId, submitted)
+        updateComposerPreferences(scope, () => persistedPreferences)
+        persistSelection(target.threadId ?? acceptedTurn.threadId, persistedPreferences)
         if (!target.threadId) {
           const createdScope = composerScopeForTarget(userId, {
             projectId: acceptedTurn.projectId,
             threadId: acceptedTurn.threadId,
           })
-          updateComposerPreferences(createdScope, () => submitted)
-          createdThreadScopes.current.add(createdScope)
+          updateComposerPreferences(createdScope, () => persistedPreferences)
         }
         // Establish the native Thread URL as soon as creation is accepted so
         // Settings/back navigation never loses the source while availability
@@ -462,7 +265,6 @@ export function useComposerController({
         if (operation.current === controller) operation.current = null
         if (generation === targetGeneration.current) {
           setSubmitting(false)
-          setRetryAttempt(0)
         }
       }
     },
@@ -478,155 +280,21 @@ export function useComposerController({
     ],
   )
 
-  const sendQueued = React.useCallback(
-    async (steer: boolean) => {
-      const state = composerStore.scopes[scope]
-      const queued = state?.queued
-      const current = hostRef.current
-      const context = current.queueContext
-      const threadId = current.target.threadId
-      const turnId = queued?.turnId
-      if (
-        !queued ||
-        queued.status === 'sending' ||
-        !threadId ||
-        !context?.healthy ||
-        context.blocked ||
-        operation.current
-      )
-        return
-      if (
-        steer &&
-        (queued.status === 'paused' ||
-          !turnId ||
-          state.compaction ||
-          current.activeTurnId !== turnId ||
-          context.nonSteerable ||
-          !adapter.threads.steerTurn)
-      )
-        return
-      if (
-        !steer &&
-        (queued.status !== 'queued' ||
-          working ||
-          state.compaction ||
-          context.turns.find((turn) => turn.id === queued.turnId)?.status !== 'completed')
-      )
-        return
-      const generation = targetGeneration.current
-      // Claim synchronously before awaiting: effects and button actions share this lock.
-      if (!claimQueuedMessage(queued)) return
-      const controller = new AbortController()
-      operation.current = controller
-      setSubmitting(true)
-      setError(null)
-      const pendingKey = composerScopeForTarget(userId, current.target)
-      const optimisticTurn: ChatPendingTurn | undefined = steer
-        ? undefined
-        : {
-            clientTurnId: `client-turn-${++sequence.current}`,
-            projectId: current.target.projectId,
-            optimisticThreadId: threadId,
-            nativeThreadId: threadId,
-            text: queued.text,
-            content: [
-              ...queued.skills.map((skill) => ({
-                type: 'reference' as const,
-                kind: 'skill' as const,
-                label: skill.displayName,
-              })),
-              ...(queued.attachments ?? []).map((attachment) => ({
-                type: 'codeSnippet' as const,
-                text: attachment.text,
-                title: attachment.title,
-                lineCount: attachment.lineCount,
-                characterCount: attachment.characterCount,
-              })),
-              { type: 'text' as const, text: queued.text },
-            ],
-            startedAt: Date.now(),
-          }
-      if (optimisticTurn) onPendingChange?.(optimisticTurn, pendingKey)
-      const input = {
-        projectId: current.target.projectId,
-        text: queued.text,
-        model: queued.preferences.model,
-        reasoningEffort: queued.preferences.effort,
-        collaborationMode: queued.preferences.collaborationMode,
-        skills: queued.skills.map(({ name, path }) => ({ name, path })),
-      }
-      try {
-        const result = steer
-          ? await adapter.threads.steerTurn!(threadId, turnId!, input)
-          : await adapter.threads.startTurn(threadId, input, controller.signal)
-        if (!result?.turnId || (steer && result.turnId !== queued.turnId))
-          throw new Error('Codex returned an invalid turn response.')
-        if (state.queued?.id === queued.id) delete state.queued
-        if (generation !== targetGeneration.current) return
-        if (!steer) {
-          trackProductEvent('turn_accepted')
-          current.onTurnAccepted({
-            projectId: current.target.projectId,
-            threadId,
-            turnId: result.turnId,
-          })
-          onPendingChange?.(
-            { ...optimisticTurn!, accepted: true, nativeTurnId: result.turnId },
-            pendingKey,
-          )
-          persistSelection(threadId, queued.preferences)
-        }
-        current.onTurnFollowed?.({
-          projectId: current.target.projectId,
-          threadId,
-          turnId: result.turnId,
-        })
-      } catch (nextError) {
-        if (state.queued?.id !== queued.id) return
-        queued.status = 'paused'
-        const code = (isRecord(nextError) ? nextError : {})?.code
-        const rejected =
-          code === 'owner.turn.invalid-request' ||
-          code === 'owner.auth.unauthorized' ||
-          code === 'owner.thread.not-found'
-        queued.error =
-          presentAppError(
-            nextError,
-            adapter.messages?.submitError ?? 'Codex could not send this message.',
-          ) +
-          (rejected
-            ? ''
-            : ' It may have been sent. Check the conversation before editing and resending.')
-        if (generation === targetGeneration.current) {
-          if (optimisticTurn) onPendingChange?.(null, null)
-          current.onError?.(queued.error)
-          if (isCodexUnavailable(nextError)) current.onUnavailable?.()
-        }
-      } finally {
-        if (operation.current === controller) operation.current = null
-        if (generation === targetGeneration.current) setSubmitting(false)
-      }
-    },
-    [adapter, scope, working, userId, onPendingChange, persistSelection],
-  )
-
-  React.useEffect(() => {
-    const state = composerStore.scopes[scope]
-    if (!state) return
-    reconcileCompaction(state, host.queueContext)
-    const queued = state?.queued
-    if (!queued || queued.status !== 'queued') return
-    const context = host.queueContext
-    if (!context?.healthy) return
-    const transition = queueTransition(queued, context, working || Boolean(state.compaction))
-    if (transition === 'pause') {
-      queued.status = 'paused'
-      queued.error =
-        'The current turn failed or stopped. Your next message was kept; edit to resend.'
-    } else if (transition === 'send') {
-      void sendQueued(false)
-    }
-  }, [host.queueContext, scope, snapshot.queued, snapshot.compaction, working, sendQueued])
+  const sendQueued = useComposerQueue({
+    adapter,
+    scope,
+    userId,
+    working,
+    host,
+    hostRef,
+    snapshot,
+    operation,
+    targetGeneration,
+    sequence,
+    setSubmitting,
+    setError,
+    onPendingChange,
+  })
 
   const stop = React.useCallback(async () => {
     const current = hostRef.current
@@ -700,7 +368,7 @@ export function useComposerController({
     setModel,
     setEffort,
     setCollaborationMode,
-    retrySkills: () => setSkillRetryKey((value) => value + 1),
+    retrySkills: resources.retrySkills,
     submit: (text, loadedSkills, attachments) =>
       submit(text, loadedSkills, snapshot.preferences.collaborationMode, attachments),
     submitWithMode: (text, mode) => submit(text, snapshot.skills, mode),
@@ -716,15 +384,9 @@ export function useComposerController({
       }
     },
   }
-  const skillRequestKey = `${targetProjectId ?? '<root>'}\0${skillRetryKey}`
-  const viewSkills: SkillPickerViewModel = !runtimeReady
-    ? { status: 'ready', items: [] }
-    : settledSkillRequest === skillRequestKey
-      ? skills
-      : { status: 'loading', items: skills.items }
   const usage = toComposerUsageView({
     thread: tokenUsage ? { tokenUsage } : null,
-    contextWindow,
+    contextWindow: resources.contextWindow,
     runtimeReady,
   })
   const viewModel: ComposerViewModel = {
@@ -753,7 +415,7 @@ export function useComposerController({
     working: working || compacting,
     error: snapshot.queued?.error ?? error,
     ...usage,
-    skills: viewSkills,
+    skills: resources.skills,
     selectedSkills: snapshot.skills,
   }
   return {
@@ -761,43 +423,6 @@ export function useComposerController({
     viewModel,
     actions,
     capabilities: resolvedCapabilities,
-    retryState: retryAttempt ? { attempt: retryAttempt, maxAttempts: MAX_RETRIES } : null,
     compacting,
   }
-}
-
-function isNetworkError(error: unknown) {
-  const status = (isRecord(error) ? error : {})?.status
-  return (
-    typeof status === 'number' &&
-    (status === 0 || status === 408 || status === 429 || status >= 500)
-  )
-}
-
-function isCodexUnavailable(error: unknown) {
-  const value = isRecord(error) ? error : {}
-  return (
-    value?.code === 'owner.runtime.unavailable' ||
-    value?.code === 'owner.runtime.start-required' ||
-    value?.status === 409 ||
-    value?.status === 502
-  )
-}
-
-function waitForRetry(signal: AbortSignal, delay: number) {
-  return new Promise<void>((resolve, reject) => {
-    const timer = window.setTimeout(resolve, delay)
-    signal.addEventListener(
-      'abort',
-      () => {
-        window.clearTimeout(timer)
-        reject(new DOMException('Aborted', 'AbortError'))
-      },
-      { once: true },
-    )
-  })
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

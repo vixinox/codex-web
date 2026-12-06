@@ -105,7 +105,6 @@ export type ComposerSession = {
   viewModel: ComposerViewModel
   actions: ComposerActions
   capabilities: ComposerCapabilities
-  retryState: { attempt: number; maxAttempts: number } | null
   compacting: boolean
 }
 
@@ -163,7 +162,6 @@ export type ThreadPageSession = {
     cancelUserInput: ChatSession['cancelUserInput']
   }
   lockEpoch: number
-  retryState: ComposerSession['retryState']
   inputErrors: readonly string[]
   pendingAccepted: boolean
 }

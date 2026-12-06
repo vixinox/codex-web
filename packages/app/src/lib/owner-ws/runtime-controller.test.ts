@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { encodeOwnerFrame } from '@codex-web/protocol/owner'
+import { encodeOwnerFrame, parseOwnerFrame } from '@codex-web/protocol/owner'
 import { createOwnerRuntime } from './owner-runtime'
 import { createOwnerRuntimeController } from './runtime-controller'
 
@@ -118,6 +118,8 @@ describe('Owner runtime controller', () => {
       await vi.runAllTimersAsync()
       expect(factory).toHaveBeenCalledTimes(1)
       await expect(controller.retry()).rejects.toThrow()
+      await controller.checkConnection()
+      expect(factory).toHaveBeenCalledTimes(1)
     } finally {
       controller.close()
       vi.useRealTimers()
@@ -182,6 +184,37 @@ describe('Owner runtime controller', () => {
     }
   })
 
+  it('keeps the authenticated identity through an automatic reconnect', async () => {
+    vi.useFakeTimers()
+    const sockets: FakeSocket[] = []
+    const controller = createOwnerRuntimeController(
+      createOwnerRuntime(() => {
+        const socket = new FakeSocket()
+        sockets.push(socket)
+        return socket
+      }),
+      { reconnectDelayMs: 10 },
+    )
+    try {
+      const connected = controller.connect({ url: 'ws://owner', sessionToken: 'token' })
+      sockets[0].open()
+      ready(sockets[0])
+      await connected
+      sockets[0].onclose?.(new CloseEvent('close', { code: 1006, reason: 'network_reset' }))
+      expect(controller.state).toMatchObject({ transport: 'reconnecting', ownerId: 'owner-1' })
+      await vi.advanceTimersByTimeAsync(10)
+      expect(sockets).toHaveLength(2)
+      expect(controller.state.ownerId).toBe('owner-1')
+      sockets[1].open()
+      ready(sockets[1])
+      await vi.runOnlyPendingTimersAsync()
+      expect(controller.state).toMatchObject({ transport: 'connected', ownerId: 'owner-1' })
+    } finally {
+      controller.close()
+      vi.useRealTimers()
+    }
+  })
+
   it('marks failure as terminal only after reconnect attempts are exhausted', async () => {
     vi.useFakeTimers()
     const sockets: FakeSocket[] = []
@@ -205,7 +238,12 @@ describe('Owner runtime controller', () => {
       await vi.advanceTimersByTimeAsync(60_000)
       expect(sockets).toHaveLength(2)
       expect(controller.state.transport).toBe('failed')
-
+      const recovered = controller.checkConnection()
+      expect(sockets).toHaveLength(3)
+      sockets[2].open()
+      ready(sockets[2])
+      await recovered
+      expect(controller.state.transport).toBe('connected')
       controller.close()
     } finally {
       controller.close()
@@ -223,6 +261,63 @@ describe('Owner runtime controller', () => {
     await connected
     await expect(waitForConnection).resolves.toBeUndefined()
     controller.close()
+  })
+
+  it('deduplicates foreground checks and replaces a half-open connection after timeout', async () => {
+    vi.useFakeTimers()
+    const sockets: FakeSocket[] = []
+    const controller = createOwnerRuntimeController(
+      createOwnerRuntime(() => {
+        const socket = new FakeSocket()
+        sockets.push(socket)
+        return socket
+      }),
+    )
+    try {
+      const connected = controller.connect({ url: 'ws://owner', sessionToken: 'token' })
+      sockets[0].open()
+      ready(sockets[0])
+      await connected
+      const firstCheck = controller.checkConnection()
+      const secondCheck = controller.checkConnection()
+      expect(firstCheck).toBe(secondCheck)
+      await vi.advanceTimersByTimeAsync(5_001)
+      await Promise.resolve()
+      expect(sockets).toHaveLength(2)
+      sockets[1].open()
+      ready(sockets[1])
+      await Promise.all([firstCheck, secondCheck])
+      expect(controller.state.transport).toBe('connected')
+      expect(sockets).toHaveLength(2)
+    } finally {
+      controller.close()
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a healthy connection after a foreground health response', async () => {
+    const socket = new FakeSocket()
+    const factory = vi.fn(() => socket)
+    const controller = createOwnerRuntimeController(createOwnerRuntime(factory))
+    try {
+      const connected = controller.connect({ url: 'ws://owner' })
+      socket.open()
+      ready(socket)
+      await connected
+      const checking = controller.checkConnection()
+      const frame = parseOwnerFrame(String(socket.send.mock.calls.at(-1)?.[0]))
+      if (!frame.ok || frame.frame.type !== 'request') throw new Error('Health request missing')
+      socket.receive({
+        type: 'response',
+        requestId: frame.frame.requestId,
+        result: { status: 'ready' },
+      })
+      await checking
+      expect(factory).toHaveBeenCalledTimes(1)
+      expect(controller.state.transport).toBe('connected')
+    } finally {
+      controller.close()
+    }
   })
 
   it('forwards notifications through the controller boundary', async () => {
