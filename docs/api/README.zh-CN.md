@@ -68,6 +68,12 @@ Relay challenge 的有效期固定为 10 秒。Owner 根据该 challenge 的到�
 
 Owner 应用协议与 domain event 不维护版本号，前后端共同调整。事件正文包含 `eventId`、`type`、`runtime`、可选关联 ID、`createdAt` 和 object `payload`，由 `@codex-web/protocol/owner` 统一校验。`events.subscribe`/`events.resume` 保留 epoch + sequence cursor；epoch 在进程重启时变化，旧 epoch、过期或超前 cursor 触发 `events.reset`。实时 eventId 必须等于 cursor sequence；非法契约或同 cursor 内容冲突停止消费。事件表直接使用当前结构，不提供旧结构迁移或兼容入口。Relay、IPC 和 runtime manifest 的版本不属于本契约。
 
+Workspace 订阅只交付 Owner 的工作区通知目录（`codex.skills/changed`、项目通知和线程生命周期/配置通知等），不交付 `conversation.change`；实时与 replay 过滤一致。过滤沿用全局 sequence，序号可以不连续。thread 订阅仍按线程交付完整变化。`events.subscribe` / `events.resume` 建立后，服务端在 replay 与缓冲 live 事件交付完毕时发送 `{ method: 'events.synced', params: { cursor } }`；cursor 表示该流已经交付的位置。`stream.open` 本身不表示会话同步完成；reset 后必须重新读取快照。
+
+Owner 远程连接在 E2EE 加密前按连接批量发送 domain stream events：`{ type: 'stream.events', events: [{ streamId, event }, ...] }`。每批最多 128 条、编码后最多 256 KiB，正常批次间隔 50 毫秒；逐条保留内容、cursor 和跨流顺序，接收端先校验整批再交付。单事件帧继续用于本机、终端和控制事件；reset、同步标记、结束与响应不能越过已排队事件。待批处理和发送中内容共同计入连接输出预算；事件积压超限时清理对应流，发送 reset 并重新读取快照，不静默截断，也不自动重发 mutation。
+
+Relay 保留现有节点消息与字节预算。已验证且目标存在的 Owner forward 超额只关闭被寻址 client；client 入站超额关闭该 client。消息/字节预算耗尽使用 `1013 / relay_busy`，socket 输出积压使用 `4002 / slow_consumer`。Owner 控制消息违规或 Owner socket 故障仍可结束节点；关闭与路由清理幂等，原始安全关闭原因传递给受影响 peer，不被 `peer_disconnected` 覆盖。Relay 只记录限额类别、容量数值与安全连接标识，Owner connector 只记录已知公共关闭原因和原生关闭码。
+
 `threads.read({ threadId, projectId? })` 校验线程归属后返回 `{ snapshot, watermark, history }`，其中 `snapshot.watermark` 等于 `watermark.sequence`。`history` 单独标记原生 legacy/paginated 模式、Turn 摘要目录、nextCursor、complete 和 loadedTurnIds；目录元数据不代表正文已加载。paginated 首次读取最多最近 10 个 Turn，超大页逐步减小，必要时退到摘要；legacy 使用原生完整读取。线程详情从该游标订阅；后续变化使用 `conversation.change`（`payload: { change }`），不返回原生 Thread DTO 或 `historyEvents`。收到 `events.reset` 时重新读取快照，再从新游标订阅。SQLite 的 `conversation_events` 保存类型化 change，内容保持原值；不读取或迁移旧 `domain_events` 表。
 
 `threads.history.list({ threadId, projectId?, cursor?, limit? })` 返回 `{ threadId, turns, nextCursor, watermark }`，Turn 为带用户输入/最终回答节选的类型化摘要，按时间正序排列每页；继续游标读取更早页。默认 50、最大 100。`threads.history.items({ threadId, projectId?, turnId, cursor?, limit? })` 返回 `{ threadId, turnId, fragment, nextCursor, watermark }`；fragment 是正文片段和跨消息/活动的 itemOrder，不是 Conversation snapshot，分页不提供 Turn 生命周期。默认 100、最大 200。每次读取重新校验归属；页预算 700,000 字节，缩至单条仍超限则明确失败；浏览器拒绝重复游标与旧 epoch。

@@ -24,6 +24,7 @@ import {
   mapRelayConnectionClose,
   type RelayConnectionCloseCode,
   type RelayFailureCode,
+  type RelaySocketClose,
 } from './close-policy.js'
 import { containRelayLogger, nullRelayLogger, safeRelayIdentifier } from './logging.js'
 
@@ -258,11 +259,13 @@ export class RelayRouter {
     return { ok: true, session, ...(existing ? { replaced: existing } : {}) }
   }
 
-  detach(sessionId: string) {
+  detach(sessionId: string, close?: RelaySocketClose) {
     if (!this.sessions.has(sessionId)) return
     this.removeSession(
       this.sessions.get(sessionId)!,
       TelemetryErrorCode.relayConnectionPeerDisconnected,
+      close,
+      false,
     )
   }
 
@@ -274,13 +277,22 @@ export class RelayRouter {
     const frameBytes = encoder.encode(data).byteLength
     if (frameBytes > this.maxFrameBytes)
       return this.rejectFrame(TelemetryErrorCode.relayFrameTooLarge)
-    if (!this.consumeMessage(session)) return this.rejectFrame('relay.busy')
     const frame = parseFrame(data)
     if (!isRelayForwardFrame(frame)) return this.rejectFrame(TelemetryErrorCode.relayFrameInvalid)
     const peer = this.nodes.get(session.nodeId)?.clients.get(frame.connectionId)
+    if (!this.consumeMessage(session)) {
+      if (!peer) return this.rejectFrame('relay.busy')
+      this.closeForCapacity(peer, 'message_rate')
+      return { ok: true }
+    }
     if (!peer) return { ok: true }
-    if (!this.hasOutboundCapacity(peer, frameBytes) || !this.consumeBytes(session, frameBytes)) {
-      this.removeSession(peer, TelemetryErrorCode.relayConnectionSlowConsumer)
+    if (!this.hasOutboundCapacity(peer, frameBytes)) {
+      this.closeForCapacity(peer, 'output_queue')
+      return { ok: true }
+    }
+    const byteFailure = this.consumeBytes(session, frameBytes)
+    if (byteFailure) {
+      this.closeForCapacity(peer, byteFailure)
       return { ok: true }
     }
     try {
@@ -306,14 +318,22 @@ export class RelayRouter {
     const frameBytes = encoder.encode(data).byteLength
     if (frameBytes > this.maxFrameBytes)
       return this.rejectFrame(TelemetryErrorCode.relayFrameTooLarge)
-    if (!this.consumeMessage(session)) return this.rejectFrame('relay.busy')
+    if (!this.consumeMessage(session)) {
+      this.closeForCapacity(session, 'message_rate')
+      return { ok: true }
+    }
     const frame = parseFrame(data)
     if (!isRelayForwardFrame(frame) || frame.connectionId !== session.connectionId)
       return this.rejectFrame(TelemetryErrorCode.relayFrameInvalid)
     const owner = this.nodes.get(session.nodeId)?.owner
     if (!owner) return { ok: true }
-    if (!this.hasOutboundCapacity(owner, frameBytes) || !this.consumeBytes(session, frameBytes)) {
-      this.removeSession(session, TelemetryErrorCode.relayConnectionSlowConsumer)
+    if (!this.hasOutboundCapacity(owner, frameBytes)) {
+      this.closeForCapacity(session, 'output_queue')
+      return { ok: true }
+    }
+    const byteFailure = this.consumeBytes(session, frameBytes)
+    if (byteFailure) {
+      this.closeForCapacity(session, byteFailure)
       return { ok: true }
     }
     try {
@@ -481,7 +501,7 @@ export class RelayRouter {
 
   private consumeBytes(session: RelaySession, bytes: number) {
     const node = this.nodes.get(session.nodeId)
-    if (!node) return false
+    if (!node) return 'node_byte_budget' as const
     const now = this.now()
     node.byteTokens = Math.min(
       4 * 1024 * 1024,
@@ -493,10 +513,29 @@ export class RelayRouter {
       this.totalByteTokens + (Math.max(0, now - this.totalByteUpdatedAt) * 8 * 1024 * 1024) / 1000,
     )
     this.totalByteUpdatedAt = now
-    if (node.byteTokens < bytes || this.totalByteTokens < bytes) return false
+    if (node.byteTokens < bytes) return 'node_byte_budget' as const
+    if (this.totalByteTokens < bytes) return 'global_byte_budget' as const
     node.byteTokens -= bytes
     this.totalByteTokens -= bytes
-    return true
+    return undefined
+  }
+
+  private closeForCapacity(
+    session: RelaySession,
+    limit: 'message_rate' | 'node_byte_budget' | 'global_byte_budget' | 'output_queue',
+  ) {
+    const code =
+      limit === 'output_queue' ? TelemetryErrorCode.relayConnectionSlowConsumer : 'relay.busy'
+    this.logger.warn('relay.frame.rejected', {
+      code,
+      limit,
+      role: session.role,
+      queuedBytes: session.socket.bufferedAmount?.() ?? 0,
+      nodeMessageTokens: this.nodes.get(session.nodeId)?.messageTokens ?? 0,
+      nodeByteTokens: this.nodes.get(session.nodeId)?.byteTokens ?? 0,
+      globalByteTokens: this.totalByteTokens,
+    })
+    this.removeSession(session, code)
   }
 
   private sendControl(session: RelaySession, frame: Parameters<typeof encodeFrame>[0]) {
@@ -583,13 +622,18 @@ export class RelayRouter {
    * replacement attach, or from an explicit router close; the session presence check makes every
    * repeated path a no-op so peers are never closed twice and node entries never leak.
    */
-  private removeSession(session: RelaySession, reason: RelayConnectionCloseCode) {
+  private removeSession(
+    session: RelaySession,
+    reason: RelayConnectionCloseCode,
+    override?: RelaySocketClose,
+    closeSocket = true,
+  ) {
     if (!this.sessions.delete(session.sessionId)) return
-    this.logConnectionClose(session, reason)
-    const close = mapRelayConnectionClose(reason)
+    this.logConnectionClose(session, reason, override)
+    const close = override ?? mapRelayConnectionClose(reason)
     const node = this.nodes.get(session.nodeId)
     if (!node) {
-      session.socket.close(close.code, close.reason)
+      if (closeSocket) session.socket.close(close.code, close.reason)
       return
     }
     if (session.role === 'owner') {
@@ -604,7 +648,7 @@ export class RelayRouter {
         // Owner loss is a connection-level event: clients reconnect and re-handshake, so no
         // `relay.client.disconnected` is owed to an owner that is no longer there.
         if (this.sessions.delete(client.sessionId)) {
-          this.logConnectionClose(client, reason)
+          this.logConnectionClose(client, reason, override)
           client.socket.close(close.code, close.reason)
         }
       }
@@ -621,7 +665,7 @@ export class RelayRouter {
     }
     if (this.nodes.get(session.nodeId) === node && !node.owner && !node.clients.size)
       this.nodes.delete(session.nodeId)
-    session.socket.close(close.code, close.reason)
+    if (closeSocket) session.socket.close(close.code, close.reason)
   }
 
   private removeEnrollmentReference(reference: string, nodeId: string) {
@@ -727,13 +771,20 @@ export class RelayRouter {
     return { ok: false, code: TelemetryErrorCode.relayEnrollmentReferenceInvalid }
   }
 
-  private logConnectionClose(session: RelaySession, code: RelayConnectionCloseCode) {
+  private logConnectionClose(
+    session: RelaySession,
+    code: RelayConnectionCloseCode,
+    override?: RelaySocketClose,
+  ) {
     const event =
       code === TelemetryErrorCode.relayConnectionReplaced
         ? 'relay.connection.replaced'
         : 'relay.connection.closed'
     this.logger.info(event, {
       code,
+      closeCode: (override ?? mapRelayConnectionClose(code)).code,
+      closeReason: (override ?? mapRelayConnectionClose(code)).reason,
+      queuedBytes: session.socket.bufferedAmount?.() ?? 0,
       role: session.role,
       ...(safeRelayIdentifier(session.nodeId)
         ? { nodeId: safeRelayIdentifier(session.nodeId) }

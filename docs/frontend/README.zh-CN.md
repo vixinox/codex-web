@@ -63,6 +63,12 @@ Composer 偏好按 Owner、项目和 Thread/New Chat scope 隔离。Conversation
 
 上下文用量来自线程 `tokenUsage`，缺失表示未知，不补零；百分比分母优先采用线程报告的容量，其次使用显式运行时配置，没有可信容量时不展示百分比。能力目录读取失败提供错误与重试；Owner 传输失败不能推断 Codex 进程已停止。
 
+## 断线与恢复
+
+已认证工作台在 transport 中断时保留 transcript、草稿、模型选择与 Queue；阅读、复制、滚动和草稿编辑继续可用。服务端操作（发送、停止、压缩、Steer、审批、终端输入及管理写入）在断线期间不可用，Composer controller 也校验可用性。短暂恢复先静默，连续中断三秒后显示非阻塞提示，重试次数变化不重置宽限；重试耗尽立即显示故障与手动重试。认证失效、撤销和协议不匹配继续使用原终止流程。
+
+连接恢复不立即解锁当前线程操作：同步状态绑定连接 epoch，读取快照并接收该订阅的 `events.synced` 后才允许提交与 Queue 自动发送。结果不确定的 mutation 不自动重放。模型没有正文或长时间思考不作为断线信号；连接检查和超时仍以 transport / Owner 响应为依据。
+
 ## 本地数据边界
 
 Workspace 事件由 `ownerWorkspace.subscribeToEvents` 统一校验和解包 `{ cursor, event }`，再按 `codex.*` 类型通知消费者；Composer 仅在 `skills/changed` 时重读技能列表，不因普通对话增量重复请求。`events.reset` 会刷新消费数据并从最新位置重建订阅。
@@ -86,6 +92,12 @@ Vite 开发入口 `/__dev/ui` 使用合成 Conversation 数据并复用正式 re
 ThreadHeader 最右侧按钮展开终端侧栏，桌面复用 SidebarResizeHandle 的反向拖拽与键盘调整，默认 420px、范围 320–720px，优先保留聊天区域；窄屏使用 Sheet。空面板只有 Terminal 选项。面板宽度保存在本地，shell 身份与 xterm 屏幕只属于当前浏览器页面的 Thread 会话，隐藏和切换 Thread 保留，刷新不恢复。
 
 终端在 App Server 独立 PTY 上运行，经认证 Owner 方法和专用字节流读写，与模型 Turn 分开。xterm 与 FitAddon 按需加载，终端语义色、ANSI 色随主题更新，尺寸与主题变更不创建新 shell。短断连仅在同页内存 token 下恢复，写入结果不确定时不重放输入。退出 Owner 会清空页面会话与显示资源；服务端负责设备撤销、Thread 删除和 runtime 关闭后的进程清理。
+
+## 消息数学公式
+
+消息 Markdown 沿用 `react-markdown`，由 `remark-math` 解析、`rehype-katex` 排版。支持 `$…$`、`$$…$$`、`\(…\)` 和 `\[…\]`；反斜杠定界符在 Markdown 转义处理前规范化，代码区域与转义文本保持原文，常见未配对货币金额不当作公式。流式分块等待公式闭合，忽略公式内部的 Markdown 标记；回复结束仍未闭合时保留源码，不补造公式。非法或不支持的 TeX 在消息内降级，不使会话渲染失败。
+
+KaTeX 的 CSS 与字体随前端依赖打包，长块级公式在消息内横向滚动；不加载第三方公式 CDN。数学渲染禁用可信 HTML/外部资源命令，并限制宏展开与尺寸。可在开发场景 `math-markdown` 核对输出与窄列布局。
 
 ## UI 主题
 

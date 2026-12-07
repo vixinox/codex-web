@@ -63,6 +63,23 @@ describe('streaming Markdown blocks', () => {
     expect(result).toEqual({ blocks: [], pending: 'hello' })
   })
 
+  it('does not split display math at blank lines or interpret TeX as Markdown emphasis', () => {
+    const formula = '$$\nx_i * y_i\n\n+ z_i\n$$'
+    expect(splitCompleteMarkdownBlocks(`Intro\n\n${formula}\n\nTail`)).toEqual({
+      blocks: [
+        { id: 'markdown-0', text: 'Intro' },
+        { id: 'markdown-1', text: formula },
+      ],
+      pending: 'Tail',
+    })
+    const unfinished = String.raw`\[x_i` + '\n\n+ y_i'
+    expect(splitCompleteMarkdownBlocks(unfinished)).toEqual({ blocks: [], pending: unfinished })
+    expect(splitCompleteMarkdownBlocks(unfinished, true)).toEqual({
+      blocks: [{ id: 'markdown-0', text: unfinished }],
+      pending: '',
+    })
+  })
+
   it('commits a complete paragraph while the next Markdown block is pending', () => {
     expect(splitCompleteMarkdownBlocks('hello\n\n**unfinished')).toEqual({
       blocks: [{ id: 'markdown-0', text: 'hello' }],

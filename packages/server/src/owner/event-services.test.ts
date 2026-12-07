@@ -63,13 +63,72 @@ function fixture() {
   return { services, events, context, advance, cursor, timers, unrefs: () => unrefCount }
 }
 
+void test('workspace subscriptions exclude conversation changes in live delivery and replay', async () => {
+  const f = fixture()
+  const publish = () =>
+    f.events.publishDomain('owner-a', {
+      type: 'conversation.change',
+      runtime: 'codex',
+      threadId: 'thread-a',
+      createdAt: new Date().toISOString(),
+      payload: {
+        change: {
+          type: 'conversation.updated',
+          conversationId: 'thread-a',
+          title: 'Title',
+          identity: {
+            sourceId: 'fixture',
+            sourceEventId: 'change',
+            receivedAt: new Date().toISOString(),
+          },
+        },
+      },
+    })
+  await publish()
+  const subscriptions = await Promise.all([
+    f.services.eventsSubscribe(f.context, { scope: 'workspace', cursor: f.cursor }),
+    f.services.eventsSubscribe(f.context, { scope: 'workspace', cursor: f.cursor }),
+    f.services.eventsSubscribe(f.context, {
+      scope: 'thread',
+      threadId: 'thread-a',
+      cursor: f.cursor,
+    }),
+  ])
+  const abort = new AbortController()
+  const deliveries: unknown[][] = [[], [], []]
+  const running = subscriptions.map((subscription, index) =>
+    subscription.stream.run(async (event) => {
+      if (typeof event === 'object' && event !== null && 'event' in event)
+        deliveries[index].push(event)
+    }, abort.signal),
+  )
+  try {
+    await f.events.flush()
+    await publish()
+    await f.events.publishDomain('owner-a', {
+      type: 'codex.skills/changed',
+      runtime: 'codex',
+      createdAt: new Date().toISOString(),
+      payload: {},
+    })
+    assert.deepEqual(
+      deliveries.map((events) => events.length),
+      [1, 1, 2],
+    )
+  } finally {
+    abort.abort()
+    await Promise.all(running)
+    f.advance(ttlMs)
+  }
+})
+
 void test('reclaims abandoned records after expiry with one unrefed timer and preserves a live stream', async () => {
   const f = fixture()
   const subscription = await f.services.eventsSubscribe(f.context, { scope: 'workspace' })
   const abort = new AbortController()
   const delivered: unknown[] = []
   const running = subscription.stream.run(async (event) => {
-    delivered.push(event)
+    if (typeof event === 'object' && event !== null && 'event' in event) delivered.push(event)
   }, abort.signal)
   try {
     assert.equal(f.timers.size, 1)

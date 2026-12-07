@@ -4,7 +4,19 @@ import assert from 'node:assert/strict'
 import { RelayRouter } from './relay-router.js'
 import { createRelayApp, type RelayUpgrade } from './app.js'
 import { RelayAdmissionController } from './admission-controller.js'
-import { RELAY_PROTOCOL_VERSION } from '@codex-web/protocol/relay'
+import {
+  RELAY_PROTOCOL_VERSION,
+  parseFrame,
+  isRelayChallengeFrame,
+} from '@codex-web/protocol/relay'
+import {
+  generateKeyPair,
+  serializeKeyPair,
+  generateSigningKeyPair,
+  createOwnerIdentity,
+  signOwnerAttachProof,
+  signPairedClientToken,
+} from '@codex-web/protocol/relay/crypto'
 
 function createApp() {
   return createRelayApp(
@@ -136,4 +148,109 @@ void test('version rejection fences and releases a pending socket before native 
   assert.equal(admission.totalConnections, 0)
   events!.onClose?.(new CloseEvent('close'), ws)
   assert.equal(admission.totalConnections, 0)
+})
+
+void test('an attached Owner capacity close is sent once and keeps its reason through peer cleanup', async () => {
+  const admission = new RelayAdmissionController()
+  const router = new RelayRouter({ messagesPerSecond: 1, now: () => 0 })
+  let handlers: import('hono/ws').WSEvents | undefined
+  const { app } = createRelayApp(
+    router,
+    {
+      websocket: {},
+      upgradeWebSocket: (factory) => async (c) => {
+        handlers = factory(c)
+        return new Response('upgraded')
+      },
+    },
+    undefined,
+    { admission },
+  )
+  const connect = async () => {
+    await app.fetch(new Request('http://relay.test/ws'), {
+      requestIP: () => ({ address: '192.0.2.1' }),
+    })
+    const events = handlers!
+    const sent: string[] = []
+    const closed: Array<[number, string]> = []
+    const ws = new WSContext({
+      readyState: 1,
+      send: (value) => {
+        if (typeof value !== 'string') throw new Error('Expected text frame')
+        sent.push(value)
+      },
+      close: (code = 1000, reason = '') => {
+        closed.push([code, reason])
+      },
+    })
+    events.onOpen?.(new Event('open'), ws)
+    const challenge = parseFrame(sent[0])
+    assert.ok(isRelayChallengeFrame(challenge))
+    return {
+      events,
+      sent,
+      closed,
+      challenge,
+      ws,
+      receive: async (frame: unknown) => {
+        await Promise.resolve(
+          events.onMessage?.(new MessageEvent('message', { data: JSON.stringify(frame) }), ws),
+        )
+      },
+    }
+  }
+  const signing = await generateSigningKeyPair()
+  const ecdh = await serializeKeyPair(await generateKeyPair())
+  const identity = await createOwnerIdentity(signing.privateKey, {
+    ownerPublicKey: ecdh.publicKey,
+    trustEpoch: 0,
+  })
+  const owner = await connect()
+  let client: Awaited<ReturnType<typeof connect>> | undefined
+  try {
+    await owner.receive({
+      type: 'relay.attach',
+      version: 2,
+      role: 'owner',
+      connectionId: 'owner',
+      identity,
+      proof: await signOwnerAttachProof(
+        signing.privateKey,
+        identity,
+        owner.challenge.nonce,
+        'owner',
+      ),
+    })
+    client = await connect()
+    await client.receive({
+      type: 'relay.attach',
+      version: 2,
+      role: 'client',
+      connectionId: 'client',
+      nodeId: identity.nodeId,
+      deviceId: 'device',
+      trustEpoch: 0,
+      clientToken: await signPairedClientToken(signing.privateKey, {
+        nodeId: identity.nodeId,
+        deviceId: 'device',
+        trustEpoch: 0,
+        expiresAt: Date.now() + 60_000,
+      }),
+    })
+    const control = { type: 'relay.enrollment.unregister', version: 2 }
+    await owner.receive(control)
+    await owner.receive(control)
+    await owner.receive(control)
+    assert.deepEqual(owner.closed, [[1013, 'relay_busy']])
+    assert.deepEqual(client.closed, [[1013, 'relay_busy']])
+    assert.equal(router.connectionCount(), 0)
+    assert.equal(admission.totalConnections, 0)
+    owner.events.onClose?.(new CloseEvent('close'), owner.ws)
+    client.events.onClose?.(new CloseEvent('close'), client.ws)
+    assert.equal(owner.closed.length, 1)
+    assert.equal(client.closed.length, 1)
+  } finally {
+    owner.events.onClose?.(new CloseEvent('close'), owner.ws)
+    client?.events.onClose?.(new CloseEvent('close'), client.ws)
+  }
 })

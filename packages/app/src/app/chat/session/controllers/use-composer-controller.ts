@@ -56,6 +56,10 @@ export function useComposerController({
   onThreadCreationFailed,
   onThreadCreationResolved,
 }: ComposerControllerOptions): ComposerSession {
+  const serviceReady =
+    runtimeReady && (!host.target.threadId || host.queueContext?.healthy !== false)
+  const serviceReadyRef = React.useRef(serviceReady)
+  serviceReadyRef.current = serviceReady
   const hostRef = React.useRef(host)
   React.useEffect(() => {
     hostRef.current = host
@@ -115,6 +119,7 @@ export function useComposerController({
       >[] = [],
     ) => {
       if (
+        !serviceReadyRef.current ||
         !text.trim() ||
         operation.current ||
         composerStore.scopes[scope]?.queued?.status === 'sending'
@@ -297,6 +302,7 @@ export function useComposerController({
   })
 
   const stop = React.useCallback(async () => {
+    if (!serviceReadyRef.current) return
     const current = hostRef.current
     const queued = composerStore.scopes[scope]?.queued
     if (queued?.status === 'queued') {
@@ -319,6 +325,7 @@ export function useComposerController({
   }, [adapter, working, scope])
 
   const compact = React.useCallback(async () => {
+    if (!serviceReadyRef.current) return
     const current = hostRef.current
     const state = ensureComposerScope(scope)
     if (!current.target.threadId || state.compaction || operation.current || working) return
@@ -390,6 +397,7 @@ export function useComposerController({
     runtimeReady,
   })
   const viewModel: ComposerViewModel = {
+    serviceUnavailable: !serviceReady,
     queue:
       snapshot.queued && snapshot.queued.status !== 'sending'
         ? {

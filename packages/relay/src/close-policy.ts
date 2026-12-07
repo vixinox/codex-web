@@ -5,6 +5,7 @@ export type RelayFailureCode = Extract<KnownTelemetryErrorCode, `relay.${string}
 export type RelayCloseContext = 'attach' | 'enrollment' | 'frame' | 'text-frame' | 'session-missing'
 
 export type RelayConnectionCloseCode =
+  | 'relay.busy'
   | typeof TelemetryErrorCode.relayConnectionPeerDisconnected
   | typeof TelemetryErrorCode.relayConnectionReplaced
   | typeof TelemetryErrorCode.relayConnectionSlowConsumer
@@ -29,6 +30,8 @@ export function mapRelaySocketClose(
 
 export function mapRelayConnectionClose(code: RelayConnectionCloseCode): RelaySocketClose {
   switch (code) {
+    case 'relay.busy':
+      return { code: 1013, reason: 'relay_busy' }
     case TelemetryErrorCode.relayConnectionPeerDisconnected:
       return { code: 4002, reason: 'peer_disconnected' }
     case TelemetryErrorCode.relayConnectionReplaced:

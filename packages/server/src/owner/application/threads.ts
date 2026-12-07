@@ -102,7 +102,7 @@ export function createThreadOperations(dependencies: Dependencies) {
               input: turnInput(text, selectedSkills),
               effort: reasoningEffort,
               collaborationMode: {
-                mode: collaborationMode ?? 'plan',
+                mode: collaborationMode ?? 'default',
                 settings: { model, reasoning_effort: reasoningEffort },
               },
             },

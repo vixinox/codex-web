@@ -36,6 +36,14 @@ export function getServerLogger(): Logger {
 }
 
 export const log = {
+  debugLazy: (event: string, fields: () => LogFields) => {
+    if (process.env.LOG_LEVEL?.trim().toLowerCase() !== 'debug') return
+    try {
+      safeWrite('debug', event, fields())
+    } catch {
+      // Diagnostic projection must not affect Owner work.
+    }
+  },
   debug: (event: string, fields?: LogFields, error?: unknown) =>
     safeWrite('debug', event, fields, error),
   info: (event: string, fields?: LogFields, error?: unknown) =>

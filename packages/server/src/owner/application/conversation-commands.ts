@@ -196,7 +196,7 @@ export function createConversationCommands(dependencies: Dependencies) {
           model,
           effort: reasoningEffort,
           collaborationMode: {
-            mode: collaborationMode ?? 'plan',
+            mode: collaborationMode ?? 'default',
             settings: { model, reasoning_effort: reasoningEffort },
           },
         },

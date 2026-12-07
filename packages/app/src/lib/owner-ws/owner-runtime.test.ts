@@ -39,6 +39,65 @@ function ready(socket: FakeSocket) {
 }
 
 describe('Owner runtime transport', () => {
+  it('delivers batches across streams in order and rejects an entire malformed batch', async () => {
+    const socket = new FakeSocket()
+    const runtime = createOwnerRuntime(() => socket)
+    try {
+      const connected = runtime.connect({ url: 'ws://owner.test' })
+      socket.open()
+      ready(socket)
+      await connected
+      const delivered: unknown[] = []
+      runtime.openStream(
+        { method: 'events.subscribe' },
+        { onEvent: (value) => delivered.push(['first', value]) },
+      )
+      runtime.openStream(
+        { method: 'events.subscribe' },
+        { onEvent: (value) => delivered.push(['second', value]) },
+      )
+      socket.receive({ type: 'stream.open', streamId: 'first', requestId: 'owner-1' })
+      socket.receive({ type: 'stream.open', streamId: 'second', requestId: 'owner-2' })
+      const event = (sequence: number) => ({
+        cursor: { epoch: 'epoch', sequence },
+        event: {
+          eventId: sequence,
+          type: 'codex.skills/changed',
+          runtime: 'codex',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          payload: { text: `字${sequence}` },
+        },
+      })
+      socket.receive({
+        type: 'stream.events',
+        events: [
+          { streamId: 'first', event: event(1) },
+          { streamId: 'second', event: event(2) },
+          { streamId: 'first', event: event(3) },
+        ],
+      })
+      expect(delivered).toEqual([
+        ['first', event(1)],
+        ['second', event(2)],
+        ['first', event(3)],
+      ])
+      socket.onmessage?.(
+        new MessageEvent('message', {
+          data: JSON.stringify({
+            type: 'stream.events',
+            events: [
+              { streamId: 'first', event: event(4) },
+              { streamId: 'second', event: {} },
+            ],
+          }),
+        }),
+      )
+      expect(delivered).toHaveLength(3)
+      expect(runtime.state).toBe('failed')
+    } finally {
+      runtime.close()
+    }
+  })
   it('does not send requests or subscriptions whose caller already cancelled', async () => {
     const socket = new FakeSocket()
     const runtime = createOwnerRuntime(() => socket)

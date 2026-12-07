@@ -146,31 +146,33 @@ export class CodexRpcClient {
     const requestId = message.id
     const pending = isRequestId(requestId) ? this.pending.get(requestId) : undefined
     const hasResponse = isRequestId(requestId) && ('result' in message || 'error' in message)
-    const isServerRequest = typeof message.method === 'string' && isRequestId(requestId)
-    const direction = hasResponse
-      ? 'response'
-      : isServerRequest
-        ? 'server-request'
-        : typeof message.method === 'string'
-          ? 'notification'
-          : 'unclassified'
-    const method =
-      typeof message.method === 'string'
-        ? message.method.replace(/[^A-Za-z0-9._/-]/gu, '?').slice(0, 80)
-        : (pending?.method ?? (hasResponse ? 'unmatched-response' : 'unknown'))
-    const shape = hasResponse
-      ? 'error' in message
-        ? summarizeRpcShape(message.error)
-        : summarizeRpcShape(message.result)
-      : 'params' in message
-        ? summarizeRpcShape(message.params)
-        : summarizeRpcShape(message)
-    log.info('codex.rpc.message', {
-      direction,
-      sequence,
-      method,
-      id: formatRpcMessageId(requestId),
-      shape: shape.slice(0, 120),
+    log.debugLazy('codex.rpc.message', () => {
+      const isServerRequest = typeof message.method === 'string' && isRequestId(requestId)
+      const direction = hasResponse
+        ? 'response'
+        : isServerRequest
+          ? 'server-request'
+          : typeof message.method === 'string'
+            ? 'notification'
+            : 'unclassified'
+      const method =
+        typeof message.method === 'string'
+          ? message.method.replace(/[^A-Za-z0-9._/-]/gu, '?').slice(0, 80)
+          : (pending?.method ?? (hasResponse ? 'unmatched-response' : 'unknown'))
+      const shape = hasResponse
+        ? 'error' in message
+          ? summarizeRpcShape(message.error)
+          : summarizeRpcShape(message.result)
+        : 'params' in message
+          ? summarizeRpcShape(message.params)
+          : summarizeRpcShape(message)
+      return {
+        direction,
+        sequence,
+        method,
+        id: formatRpcMessageId(requestId),
+        shape: shape.slice(0, 120),
+      }
     })
 
     if (isRequestId(message.id) && ('result' in message || 'error' in message)) {

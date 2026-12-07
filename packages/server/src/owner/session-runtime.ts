@@ -1,8 +1,8 @@
 import {
-  OWNER_MAX_FRAME_BYTES,
   parseOwnerEventStreamMessage,
   parseOwnerFrame,
   type OwnerFrame,
+  type OwnerEventCursor,
   isTerminalStreamEvent,
 } from '@codex-web/protocol/owner'
 import type { OwnerErrorDto } from '@codex-web/telemetry/errors'
@@ -85,6 +85,7 @@ export class OwnerSessionRuntime {
       transport,
       options.maxQueuedBytes ?? DEFAULT_MAX_QUEUED_BYTES,
       (code, reason) => this.shutdown(code, reason),
+      (streamId, reason, cursor) => this.stopStream(streamId, reason, cursor),
     )
   }
 
@@ -366,14 +367,7 @@ export class OwnerSessionRuntime {
       }
       return
     }
-    if (streamId) {
-      const stream = this.activeStreams.get(streamId)
-      if (stream && !stream.controller.signal.aborted) {
-        stream.controller.abort()
-        this.activeStreams.delete(streamId)
-        void this.send({ type: 'stream.close', streamId, reason: 'REQUEST_CANCELLED' })
-      }
-    }
+    if (streamId) this.stopStream(streamId, 'REQUEST_CANCELLED')
   }
 
   private async respondError(requestId: string, error: OwnerErrorDto): Promise<void> {
@@ -388,35 +382,26 @@ export class OwnerSessionRuntime {
     return id
   }
 
-  private async send(frame: OwnerFrame): Promise<void> {
-    if (this.closed) return
-    const encoded = JSON.stringify(frame)
-    const bytes = new TextEncoder().encode(encoded).byteLength
-    if (bytes > OWNER_MAX_FRAME_BYTES) {
-      if (frame.type === 'response') {
-        await this.send({
-          type: 'response',
-          requestId: frame.requestId,
-          error: {
-            code: 'owner.protocol.frame-too-large',
-            retryable: false,
-            message: 'Owner response exceeds the frame size limit.',
-          },
-        })
-      } else if (frame.type === 'stream.event') {
-        this.activeStreams.get(frame.streamId)?.controller.abort()
-        this.activeStreams.delete(frame.streamId)
-        await this.send({
-          type: 'stream.close',
-          streamId: frame.streamId,
-          reason: 'FRAME_TOO_LARGE',
-        })
-      } else this.shutdown(1009, 'FRAME_TOO_LARGE')
-      return
-    }
-    const parsed = parseOwnerFrame(encoded)
-    if (!parsed.ok) throw new TypeError(parsed.error.message)
-    await this.sender.send(encoded, bytes)
+  private send(frame: OwnerFrame): Promise<void> {
+    return this.sender.send(frame)
+  }
+
+  private stopStream(streamId: string, reason: string, cursor?: OwnerEventCursor) {
+    const stream = this.activeStreams.get(streamId)
+    if (!stream) return
+    this.activeStreams.delete(streamId)
+    stream.controller.abort()
+    this.sender.cancelStream(streamId)
+    if (cursor)
+      void this.send({
+        type: 'stream.event',
+        streamId,
+        event: {
+          method: 'events.reset',
+          params: { cursor, reason: 'cursor_gap' },
+        },
+      })
+    void this.send({ type: 'stream.close', streamId, reason })
   }
 
   private async rejectConnection(code: string, message: string, closeCode: number): Promise<void> {

@@ -64,13 +64,39 @@ function setup() {
       return { streamId: 'stream-1', cancel }
     },
   })
-  const observer = { replaceSnapshot: vi.fn(), applyChange: vi.fn(), transportError: vi.fn() }
+  const observer = {
+    replaceSnapshot: vi.fn(),
+    applyChange: vi.fn(),
+    transportError: vi.fn(),
+    syncStatus: vi.fn(),
+  }
   const abort = new AbortController()
   const watch = () => client.watch({ projectId: null, conversationId }, observer, abort.signal)
   return { read, streams, observer, abort, watch }
 }
 
 describe('Owner Conversation client', () => {
+  it('waits for replay completion before exposing a synchronized chat', async () => {
+    const f = setup()
+    const done = f.watch()
+    try {
+      await vi.waitFor(() => expect(f.streams).toHaveLength(1))
+      expect(f.observer.syncStatus).not.toHaveBeenCalledWith(true)
+      f.streams[0].handlers.onEvent(delivery('epoch-1', 8))
+      expect(f.observer.syncStatus).not.toHaveBeenCalledWith(true)
+      f.streams[0].handlers.onEvent({
+        method: 'events.synced',
+        params: { cursor: { epoch: 'epoch-1', sequence: 8 } },
+      })
+      expect(f.observer.syncStatus).toHaveBeenLastCalledWith(true)
+      expect(f.observer.applyChange).toHaveBeenCalledExactlyOnceWith(
+        delivery('epoch-1', 8).event.payload.change,
+      )
+    } finally {
+      f.abort.abort()
+      await done
+    }
+  })
   it('subscribes at the snapshot cursor and resumes at the last delivered event', async () => {
     const { streams, observer, abort, watch } = setup()
     const done = watch()

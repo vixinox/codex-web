@@ -150,13 +150,15 @@ function WorkspaceShellContents({
       ) : null}
       <WorkspaceLayout
         sidebar={
-          <WorkspaceNavigation
-            route={route}
-            runtime={runtime.model}
-            controller={controller}
-            actions={{ ...orchestration, startCodex: runtime.start }}
-            isRemote={isRemote}
-          />
+          <div className="contents" inert={!connectionReady}>
+            <WorkspaceNavigation
+              route={route}
+              runtime={runtime.model}
+              controller={controller}
+              actions={{ ...orchestration, startCodex: runtime.start }}
+              isRemote={isRemote}
+            />
+          </div>
         }
       >
         <WorkspacePageContent
@@ -167,6 +169,7 @@ function WorkspaceShellContents({
           orchestration={orchestration}
           selectedNewChatProjectId={selectedNewChatProjectId}
           capabilities={capabilities}
+          connectionReady={connectionReady}
         />
       </WorkspaceLayout>
     </>

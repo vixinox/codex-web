@@ -82,10 +82,10 @@ void test('forwards string-id server requests to request listeners', () => {
   assert.equal(requests[0]?.id, 'request-42')
 })
 
-void test('logs every inbound message shape before dispatch without logging values', async (context) => {
+void test('debug diagnostics describe inbound messages without logging values', async (context) => {
   const lines: string[] = []
-  context.mock.method(log, 'info', (event: string, fields: Record<string, unknown>) => {
-    if (event === 'codex.rpc.message') lines.push(JSON.stringify(fields))
+  context.mock.method(log, 'debugLazy', (event: string, fields: () => Record<string, unknown>) => {
+    if (event === 'codex.rpc.message') lines.push(JSON.stringify(fields()))
   })
   const transport = new FakeTransport()
   const client = new CodexRpcClient(transport)

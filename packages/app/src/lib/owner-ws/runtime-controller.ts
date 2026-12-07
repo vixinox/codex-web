@@ -374,6 +374,13 @@ function connectionFailureMessage(error: unknown) {
       return 'Relay, Owner and App must be upgraded together.'
     if (error.closeReason === 'CONNECTION_TIMEOUT')
       return 'Owner connection setup timed out. Check the connection and retry.'
+    if (error.closeReason === 'relay_busy')
+      return 'Relay capacity was reached. Your chat is kept; retry the connection.'
+    if (
+      error.closeReason === 'slow_consumer' ||
+      error.closeReason === 'BACKPRESSURE_LIMIT_EXCEEDED'
+    )
+      return 'Connection output could not keep up. Your chat is kept; retry the connection.'
     if (error.closeCode !== undefined) {
       const reason = error.closeReason?.match(/^[a-z0-9_:-]{1,60}$/iu)?.[0]
       return `Owner connection closed (WebSocket ${error.closeCode}${reason ? `: ${reason}` : ''}). Check the connection and retry.`

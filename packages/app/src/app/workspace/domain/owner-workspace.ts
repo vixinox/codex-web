@@ -28,6 +28,7 @@ export const ownerWorkspace = {
             const parsed = parseOwnerEventStreamMessage(value)
             if (!parsed.ok) return
             if ('method' in parsed.message) {
+              if (parsed.message.method !== 'events.reset') return
               onEvent(new Event('events.reset'))
               if (resetting) return
               resetting = true

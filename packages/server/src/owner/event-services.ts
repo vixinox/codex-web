@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { parseOwnerEventCursor, type OwnerEventCursor } from '@codex-web/protocol/owner'
 import type { CodexOwnerPort } from '../codex/owner-port.js'
+import { isWorkspaceEventType } from '../codex/domain-events.js'
 import { OwnerMethodError } from './errors.js'
 import { requireOwner } from './owner-context.js'
 import type { OwnerMethodContext } from './session-runtime.js'
@@ -186,6 +187,7 @@ export function createOwnerEventServices(
               requestedSequence,
               (event) => {
                 if (stopped) return
+                if (scope === 'workspace' && !isWorkspaceEventType(event.message.type)) return
                 void emit({
                   cursor: makeOwnerEventCursor(owner.ownerId, event.id),
                   event: event.message,
@@ -195,6 +197,18 @@ export function createOwnerEventServices(
                 })
               },
               () => reset('cursor_gap'),
+              (sequence) => {
+                if (!stopped)
+                  void emit({
+                    method: 'events.synced',
+                    params: {
+                      cursor: makeOwnerEventCursor(owner.ownerId, sequence),
+                    },
+                  }).catch((error) => {
+                    stop()
+                    reject(error)
+                  })
+              },
             )
               .then((cleanup) => {
                 unsubscribe = cleanup

@@ -35,6 +35,7 @@ export function useThreadDetailController(
     null,
   )
   const session = projectId !== undefined && threadId ? registry.get(projectId, threadId) : null
+  const synchronizationKey = session ? `${session.key}\0${connectionEpoch}` : null
   const snapshot = useThreadSessionSnapshot(session)
   const retry = React.useCallback(() => setRetryKey((value) => value + 1), [])
 
@@ -59,7 +60,7 @@ export function useThreadDetailController(
         { projectId, conversationId: toConversationId(threadId) },
         {
           syncStatus(ready) {
-            if (!controller.signal.aborted) setSyncKey(ready ? session.key : null)
+            if (!controller.signal.aborted) setSyncKey(ready ? synchronizationKey : null)
           },
           replaceSnapshot(value) {
             if (!controller.signal.aborted) session.replaceConversation(value)
@@ -106,6 +107,7 @@ export function useThreadDetailController(
     retry,
     retryKey,
     session,
+    synchronizationKey,
     threadId,
   ])
 
@@ -118,18 +120,20 @@ export function useThreadDetailController(
         : { status: 'loading' }
   const answerUserInput = React.useCallback(
     async (answers: Record<string, { answers: string[] }>) => {
+      if (!connectionReady || !synchronizationKey || syncKey !== synchronizationKey) return
       const request = snapshot.userInput
       if (threadId && request) await client.answerUserInput(threadId, request.requestId, answers)
     },
-    [client, snapshot.userInput, threadId],
+    [client, snapshot.userInput, threadId, connectionReady, syncKey, synchronizationKey],
   )
   const cancelUserInput = React.useCallback(async () => {
+    if (!connectionReady || !synchronizationKey || syncKey !== synchronizationKey) return
     const request = snapshot.userInput
     if (threadId && request) await client.cancelTurn(threadId, request.turnId)
-  }, [client, snapshot.userInput, threadId])
+  }, [client, snapshot.userInput, threadId, connectionReady, syncKey, synchronizationKey])
   return {
     model,
-    synchronized: syncKey === session?.key,
+    synchronized: connectionReady && Boolean(synchronizationKey) && syncKey === synchronizationKey,
     retry,
     followTurn: retry,
     answerUserInput,

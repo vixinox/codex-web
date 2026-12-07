@@ -11,6 +11,13 @@ const workspaceMethods = new Set([
   'thread/settings/updated',
 ])
 
+export function isWorkspaceEventType(type: string): boolean {
+  return (
+    type === 'workspace.changed' ||
+    (type.startsWith('codex.') && workspaceMethods.has(type.slice(6)))
+  )
+}
+
 export function workspaceEvent(value: unknown): DomainEventInput | undefined {
   if (!record(value) || typeof value.method !== 'string' || !record(value.params)) return undefined
   if (!workspaceMethods.has(value.method)) return undefined

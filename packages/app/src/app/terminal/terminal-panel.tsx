@@ -11,11 +11,13 @@ export function TerminalPanel({
   projectId,
   open,
   onClose,
+  connectionReady = true,
 }: {
   threadId: string | null
   projectId: string | null
   open: boolean
   onClose: () => void
+  connectionReady?: boolean
 }) {
   const [selected, setSelected] = React.useState(false)
   const [desktop, setDesktop] = React.useState(
@@ -62,10 +64,14 @@ export function TerminalPanel({
   }
   const content =
     selected && threadId ? (
-      <TerminalView threadId={threadId} projectId={projectId} />
+      <TerminalView threadId={threadId} projectId={projectId} connectionReady={connectionReady} />
     ) : (
       <div className="flex flex-1 items-center justify-center p-6">
-        <Button variant="outline" disabled={!threadId} onClick={() => setSelected(true)}>
+        <Button
+          variant="outline"
+          disabled={!threadId || !connectionReady}
+          onClick={() => setSelected(true)}
+        >
           <TerminalIcon data-icon="inline-start" />
           Terminal
         </Button>

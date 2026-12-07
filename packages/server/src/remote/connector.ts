@@ -21,6 +21,7 @@ import { log } from '../logger.js'
 import { OwnerSessionRuntime, type OwnerMethodRegistry } from '../owner/session-runtime.js'
 import { RemoteTrustStore } from './trust-store.js'
 import { RemoteClientSessions } from './sessions/index.js'
+import { readRelaySocketClose } from './relay-close.js'
 
 export type ConnectorTransport = {
   send(data: string): void
@@ -248,20 +249,9 @@ export class OwnerConnector {
     }
     socket.onclose = (...args: never[]) => {
       if (this.socket !== socket) return
-      const [eventOrCode, closeReason] = args as unknown[]
-      const event =
-        typeof eventOrCode === 'object' && eventOrCode !== null
-          ? (eventOrCode as { reason?: unknown })
-          : undefined
-      const reason =
-        typeof event?.reason === 'string'
-          ? event.reason
-          : typeof closeReason === 'string'
-            ? closeReason
-            : Buffer.isBuffer(closeReason)
-              ? closeReason.toString()
-              : undefined
-      this.protocolVersionMismatch ||= reason === 'protocol_version_mismatch'
+      const details = readRelaySocketClose(args[0], args[1])
+      log.warn('owner.remote.closed', details)
+      this.protocolVersionMismatch ||= details.closeReason === 'protocol_version_mismatch'
       if (this.socket === socket) this.socket = undefined
       this.clearRelayTimers()
       this.detachTransport()

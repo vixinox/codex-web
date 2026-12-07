@@ -210,6 +210,35 @@ void test('rejects non-text and over-limit frames', () => {
   assert.equal(parseOwnerFrame(' '.repeat(OWNER_MAX_FRAME_BYTES + 1)).ok, false)
 })
 
+void test('validates every batch member before accepting a bounded event batch', () => {
+  const entry = {
+    streamId: 'stream-1',
+    event: { cursor: { epoch: 'epoch-1', sequence: 7 }, event: validEvent },
+  }
+  const parse = (events: unknown[]) =>
+    parseOwnerFrame(JSON.stringify({ type: 'stream.events', events }))
+  assert.equal(parse([entry, entry]).ok, true)
+  assert.equal(parse([]).ok, false)
+  assert.equal(parse(Array.from({ length: 129 }, () => entry)).ok, false)
+  assert.equal(
+    parse([entry, { ...entry, event: { type: 'stream.events', events: [entry] } }]).ok,
+    false,
+  )
+  assert.equal(parse([{ ...entry, streamId: '' }]).ok, false)
+  assert.equal(
+    parse(
+      Array.from({ length: 128 }, () => ({
+        ...entry,
+        event: {
+          ...entry.event,
+          event: { ...validEvent, payload: { text: '字'.repeat(1000) } },
+        },
+      })),
+    ).ok,
+    false,
+  )
+})
+
 void test('validates mutually exclusive response outcomes and single cancellation target', () => {
   assert.equal(
     parseOwnerFrame(

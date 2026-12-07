@@ -185,6 +185,26 @@ const toolStatus = (id: string, status: Activity['status']) => ({
 })
 export const scenarios: Scenario[] = [
   scenario(
+    'math-markdown',
+    '数学公式与源码降级',
+    changes(
+      text('行内公式 $E = mc^2$，以及 \\(x_i = \\frac{1}{2}\\)。价格 $5 和 $10 保持原文。\n\n'),
+      text('$$\n\\begin{aligned}\nx_i &= \\frac{a_i + b_i}{2} \\\\\n\n'),
+      text('y_i &= \\sqrt{x_i^2 + 1}\n\\end{aligned}\n$$\n\n'),
+      text('\\[\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}\\]\n\n'),
+      text(
+        '$$\n' +
+          Array.from({ length: 40 }, (_, index) => `a_{${index + 1}}`).join('+') +
+          '=42\n$$\n\n',
+      ),
+      text('代码保持原文：`\\(x\\)` 和 `$value`。\n\n```tex\n\\[x^2\\]\n```\n\n'),
+      text('不支持的命令保留源码：$\\unknownMathCommand{x}$。\n\n'),
+      text('中途结束的公式：\\[x_i + y_i'),
+      end(),
+    ),
+    '核对四种公式定界符、流式分块、长公式滚动、货币与代码、错误和未闭合公式。',
+  ),
+  scenario(
     'streaming-markdown',
     '流式文字与 Markdown',
     changes(

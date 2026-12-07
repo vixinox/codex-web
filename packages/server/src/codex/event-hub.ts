@@ -291,6 +291,7 @@ export class EventHub {
     afterId: number,
     listener: (event: StoredEvent) => void,
     onGap?: () => void,
+    onReplayComplete?: (sequence: number) => void,
   ) {
     await this.pendingWrite
     if (this.hasWriteGap(userId, filterThreadId, afterId)) {
@@ -392,6 +393,7 @@ export class EventHub {
         deliver(pendingLive.splice(0), false)
       }
       flushing = false
+      if (!stopped) onReplayComplete?.(lastDeliveredId)
       return unsubscribe
     } catch (error) {
       unsubscribe()

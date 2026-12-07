@@ -36,7 +36,14 @@ export type OwnerResetStreamEvent = {
   params: { cursor: OwnerEventCursor; reason?: string }
 }
 
-export type OwnerEventStreamMessage = OwnerStreamEvent | OwnerResetStreamEvent
+export type OwnerSyncedStreamEvent = {
+  method: 'events.synced'
+  params: { cursor: OwnerEventCursor }
+}
+export type OwnerEventStreamMessage =
+  | OwnerStreamEvent
+  | OwnerResetStreamEvent
+  | OwnerSyncedStreamEvent
 
 export type DomainEventParseErrorCode = 'INVALID_EVENT_ENVELOPE'
 
@@ -123,6 +130,13 @@ export type OwnerStreamEventFrame = {
   event: unknown
 }
 
+export const OWNER_EVENT_BATCH_MAX_COUNT = 128
+export const OWNER_EVENT_BATCH_MAX_BYTES = 256 * 1024
+export type OwnerStreamEventsFrame = {
+  type: 'stream.events'
+  events: Array<{ streamId: string; event: unknown }>
+}
+
 export type OwnerStreamCloseFrame = {
   type: 'stream.close'
   streamId: string
@@ -149,6 +163,7 @@ export type OwnerFrame =
   | OwnerNotificationFrame
   | OwnerStreamOpenFrame
   | OwnerStreamEventFrame
+  | OwnerStreamEventsFrame
   | OwnerStreamCloseFrame
   | OwnerCancelFrame
   | OwnerCloseFrame
@@ -315,6 +330,21 @@ export function parseOwnerStreamEvent(value: unknown): OwnerStreamEventParseResu
 export function parseOwnerEventStreamMessage(
   value: unknown,
 ): { ok: true; message: OwnerEventStreamMessage } | { ok: false; error: OwnerStreamParseIssue } {
+  if (isRecord(value) && value.method === 'events.synced') {
+    const params = value.params
+    const cursor = isRecord(params) ? parseOwnerEventCursor(params.cursor) : null
+    if (
+      !hasOnlyKeys(value, ['method', 'params']) ||
+      !isRecord(params) ||
+      !hasOnlyKeys(params, ['cursor']) ||
+      !cursor
+    )
+      return {
+        ok: false,
+        error: { code: 'INVALID_STREAM_EVENT', message: 'Owner sync event is invalid.' },
+      }
+    return { ok: true, message: { method: 'events.synced', params: { cursor } } }
+  }
   if (isRecord(value) && value.method === 'events.reset') {
     const params = value.params
     if (
@@ -417,6 +447,27 @@ function validateFrame(value: Record<string, unknown>): OwnerProtocolIssue | nul
         !isJsonValue(value.event)
       )
         return failureValue('INVALID_FRAME', 'Stream event frame is invalid.')
+      return null
+    case 'stream.events':
+      if (
+        !hasOnlyKeys(value, ['type', 'events']) ||
+        !Array.isArray(value.events) ||
+        value.events.length === 0 ||
+        value.events.length > OWNER_EVENT_BATCH_MAX_COUNT ||
+        !isJsonValue(value.events) ||
+        byteLength(JSON.stringify(value)) > OWNER_EVENT_BATCH_MAX_BYTES
+      )
+        return failureValue('INVALID_STREAM_EVENT', 'Owner event batch exceeds its bounds.')
+      for (const entry of value.events) {
+        if (
+          !isRecord(entry) ||
+          !hasOnlyKeys(entry, ['streamId', 'event']) ||
+          !isIdentifier(entry.streamId)
+        )
+          return failureValue('INVALID_STREAM_EVENT', 'Owner event batch entry is invalid.')
+        const parsed = parseOwnerEventStreamMessage(entry.event)
+        if (!parsed.ok) return parsed.error
+      }
       return null
     case 'stream.close':
       if (
@@ -537,6 +588,7 @@ function isSupportedFrameType(value: string): value is OwnerFrame['type'] {
     value === 'notification' ||
     value === 'stream.open' ||
     value === 'stream.event' ||
+    value === 'stream.events' ||
     value === 'stream.close' ||
     value === 'cancel' ||
     value === 'close'

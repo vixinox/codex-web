@@ -467,27 +467,24 @@ function observeInteractionChanges(manager: CodexManager, threadId: string) {
   return changes
 }
 
-void test('logs server requests before rejecting requests without a thread id', async (context) => {
-  const lines: string[] = []
-  context.mock.method(log, 'info', (event: string, fields: Record<string, unknown>) => {
-    if (event === 'codex.rpc.message') lines.push(JSON.stringify(fields))
-  })
+void test('rejects unsupported server requests without a thread id', async () => {
   const transport = new AutoTransport()
   const manager = new CodexManager(config, workspace, () => transport)
-  await manager.get('user-a', 'project', 'credential')
-  lines.length = 0
-
-  transport.receive({ id: 45, method: 'future/request', params: { futureField: 'private value' } })
-
-  assert.equal(transport.sent.at(-1)?.id, 45)
-  assert.equal(transport.sent.at(-1)?.error && typeof transport.sent.at(-1)?.error, 'object')
-  assert.equal(lines.length, 1)
-  assert.match(
-    lines[0],
-    /"direction":"server-request".*"method":"future\/request".*futureField:string\(chars=13\)/,
-  )
-  assert.doesNotMatch(lines[0], /private value/)
-  await manager.shutdown()
+  try {
+    await manager.get('user-a', 'project', 'credential')
+    transport.receive({
+      id: 45,
+      method: 'future/request',
+      params: { futureField: 'private value' },
+    })
+    const response = transport.sent.at(-1)
+    assert.equal(response?.id, 45)
+    assert.ok(response?.error && typeof response.error === 'object' && 'code' in response.error)
+    assert.equal(response.error.code, -32601)
+    assert.doesNotMatch(JSON.stringify(response), /private value/)
+  } finally {
+    await manager.shutdown()
+  }
 })
 
 void test('shutdown rejects queued turns and clears their timers', async () => {

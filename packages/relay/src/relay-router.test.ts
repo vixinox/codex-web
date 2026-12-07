@@ -274,3 +274,75 @@ void test('byte exhaustion closes addressed client while keeping Owner and unrel
   assert.equal(owner.peer.closed.length, 0)
   assert.equal(router.connectionCount(), 2)
 })
+
+void test('message exhaustion closes only the addressed client with the original capacity reason', async () => {
+  const router = new RelayRouter({ messagesPerSecond: 1, now: () => 0 })
+  const owner = await admittedOwner(router)
+  const first = socket(),
+    second = socket()
+  assert.ok(
+    (await router.attach(await clientAttachment(owner, 'first'), first.value, owner.challenge)).ok,
+  )
+  assert.ok(
+    (await router.attach(await clientAttachment(owner, 'second'), second.value, owner.challenge))
+      .ok,
+  )
+  const data = JSON.stringify({
+    type: 'relay.forward',
+    version: 2,
+    connectionId: 'first',
+    payload: 'small',
+  })
+  for (let n = 0; n < 3; n++) assert.ok(router.forward(owner.session.sessionId, data).ok)
+  assert.deepEqual(first.closed, [[1013, 'relay_busy']])
+  assert.deepEqual(second.closed, [])
+  assert.deepEqual(owner.peer.closed, [])
+  assert.equal(router.connectionCount(), 2)
+})
+
+void test('eight clients sustain paced event batches within the unchanged shared node budget', async () => {
+  let now = 0
+  const router = new RelayRouter({ now: () => now })
+  const owner = await admittedOwner(router)
+  const peers = Array.from({ length: 8 }, () => socket())
+  await Promise.all(
+    peers.map(async (peer, index) => {
+      assert.ok(
+        (
+          await router.attach(
+            await clientAttachment(owner, `client-${index}`),
+            peer.value,
+            owner.challenge,
+          )
+        ).ok,
+      )
+    }),
+  )
+  for (let tick = 0; tick < 600; tick++) {
+    now += 50
+    for (let index = 0; index < peers.length; index++) {
+      const result = router.forward(
+        owner.session.sessionId,
+        JSON.stringify({
+          type: 'relay.forward',
+          version: 2,
+          connectionId: `client-${index}`,
+          payload: 'encrypted-batch',
+        }),
+      )
+      assert.ok(result.ok)
+    }
+  }
+  assert.equal(router.connectionCount(), 9)
+  assert.deepEqual(
+    peers.map((peer) => peer.closed),
+    Array.from({ length: 8 }, () => []),
+  )
+  assert.deepEqual(
+    peers.map((peer) => peer.sent.length),
+    Array.from({ length: 8 }, () => 600),
+  )
+  assert.deepEqual(owner.peer.closed, [])
+  router.detach(owner.session.sessionId)
+  assert.equal(router.connectionCount(), 0)
+})

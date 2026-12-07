@@ -55,6 +55,51 @@ describe('shared composer controller', () => {
     composerStore.scopes = {}
   })
 
+  it('keeps editing offline and blocks service actions until the current chat is synchronized', async () => {
+    const adapter = createAdapter()
+    const host: ComposerHost = {
+      target: { projectId: null, threadId: 'thread-1' },
+      onTurnAccepted: vi.fn(),
+      activeTurnId: 'turn-1',
+      queueContext: { healthy: false, blocked: false, nonSteerable: false, turns: [] },
+    }
+    const hook = renderHook(
+      ({ ready }) =>
+        useComposerController({
+          userId: 'offline-user',
+          adapter,
+          host,
+          runtimeReady: ready,
+          working: false,
+        }),
+      { initialProps: { ready: false } },
+    )
+    try {
+      act(() => hook.result.current.actions.setDraft('Edited offline'))
+      await act(async () => {
+        await hook.result.current.actions.submit('Edited offline')
+        await hook.result.current.actions.stop?.()
+        hook.result.current.actions.onCommand?.('compact')
+      })
+      expect(hook.result.current.viewModel.draft).toBe('Edited offline')
+      expect(hook.result.current.viewModel.serviceUnavailable).toBe(true)
+      expect(adapter.threads.startTurn).not.toHaveBeenCalled()
+      expect(adapter.threads.cancelTurn).not.toHaveBeenCalled()
+      expect(adapter.threads.compactThread).not.toHaveBeenCalled()
+      hook.rerender({ ready: true })
+      await act(async () => hook.result.current.actions.submit('Edited offline'))
+      expect(adapter.threads.startTurn).not.toHaveBeenCalled()
+      host.queueContext = { ...host.queueContext!, healthy: true }
+      hook.rerender({ ready: true })
+      expect(hook.result.current.viewModel.serviceUnavailable).toBe(false)
+      await act(async () => hook.result.current.actions.submit('Edited offline'))
+      expect(adapter.threads.startTurn).toHaveBeenCalledTimes(1)
+      expect(hook.result.current.viewModel.draft).toBe('')
+    } finally {
+      hook.unmount()
+    }
+  })
+
   it('applies Thread settings that arrive before the model catalog', async () => {
     const adapter = createAdapter()
     const hook = renderHook(

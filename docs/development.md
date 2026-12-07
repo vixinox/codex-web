@@ -7,6 +7,8 @@
 - 在独立终端运行 `pnpm dev` 和 `pnpm server`；Vite 使用 `5173`，Owner 使用 `3000`。
 - 打开 <http://localhost:5173> 或 <http://127.0.0.1:5173>。本机授权由 Owner 校验实际 loopback peer、Host 和 Origin；不要用反向代理或 forwarded headers 扩展该边界。
 
+Agent 为开发或验证启动服务前，先检查对应默认端口（Vite `5173`、Owner `3000`；其他服务使用其文档规定的端口）。默认端口未占用即表示用户已授权 Agent 自行启动任务所需服务，无需再次询问；端口已占用时优先复用适用实例。如果任务需要重启且端口已占用，先询问用户如何处理，不自行终止进程或改用其他端口。Agent 必须记录自己启动的服务，并在任务全部完成后清理这些服务、子进程和临时资源；已有服务未经用户授权不得停止或重启。
+
 Owner 默认在 `.data/codex` 创建 `owner.sqlite` 和运行时数据；用 `CODEX_DATA_ROOT` 指定其他数据目录。Thread transcript 属于 Codex Home，不在 Owner SQLite 中。数据库 reset 会删除 Owner 控制面、Passkey 和已登记设备；只有明确需要丢弃这些数据时才运行 `pnpm db:reset`。
 
 ## 远程开发
@@ -24,6 +26,8 @@ Owner 默认在 `.data/codex` 创建 `owner.sqlite` 和运行时数据；用 `CO
 - Relay 与共享协议：`packages/relay/src/`、`packages/protocol/src/`。
 
 ## 检查
+
+服务端默认使用 `LOG_LEVEL=info`，不输出逐条 Codex RPC 消息。排查协议时可临时以 `LOG_LEVEL=debug` 启动 `pnpm server`，开启有界结构摘要；不记录正文或认证值。未开启 debug 时也不计算摘要。连接、进程生命周期与异常继续使用现有 info/warn/error 日志。
 
 受影响包优先运行对应 `pnpm test:*` 命令。全量测试为 `pnpm test`（包含工具测试），类型检查为 `pnpm typecheck`（包含各包测试/fixture 和 JS 工具的 `typecheck:tools`）。`pnpm lint` 要求第一方生产、测试和工具代码零错误、零警告。里程碑使用 `pnpm quality:check` 检查耗时回归；维护和重新校准方式见[测试规范](testing.md)。Server 架构范围检查可单独运行 `pnpm lint:architecture`。
 

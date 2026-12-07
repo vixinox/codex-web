@@ -16,6 +16,7 @@ export function ThreadComposerSlot({
   slot,
   actions,
   capabilities = EMPTY_OWNER_COMPOSER_CAPABILITIES,
+  serviceUnavailable = false,
 }: {
   slot: ThreadComposerSlotModel
   actions: ComposerActions & {
@@ -24,6 +25,7 @@ export function ThreadComposerSlot({
     cancelUserInput: () => Promise<void>
   }
   capabilities?: ComposerCapabilities
+  serviceUnavailable?: boolean
 }) {
   const [dismissedPlan, setDismissedPlan] = React.useState<string | null>(null)
   const planKey = slot.kind === 'final-plan' ? JSON.stringify(slot.plan) : null
@@ -46,14 +48,19 @@ export function ThreadComposerSlot({
       {slot.kind === 'input' && slot.plan ? <PlanPanel plan={slot.plan} /> : null}
       {slot.kind === 'questionnaire' ? (
         <div className="space-y-2">
-          <Questionnaire
-            key={`${String(slot.request.requestId)}:${slot.request.questions.map((question) => question.id).join('|')}`}
-            questions={slot.request.questions}
-            inputPlaceholder="Tell what to do differently"
-            onSubmit={actions.answerUserInput}
-            onCancel={actions.cancelUserInput}
-            cancelLabel="Stop this turn"
-          />
+          <div
+            inert={serviceUnavailable}
+            title={serviceUnavailable ? 'Waiting for connection and chat sync' : undefined}
+          >
+            <Questionnaire
+              key={`${String(slot.request.requestId)}:${slot.request.questions.map((question) => question.id).join('|')}`}
+              questions={slot.request.questions}
+              inputPlaceholder="Tell what to do differently"
+              onSubmit={actions.answerUserInput}
+              onCancel={actions.cancelUserInput}
+              cancelLabel="Stop this turn"
+            />
+          </div>
           {!slot.request.isBlocking && slot.composer ? (
             <ComposerInput
               viewModel={slot.composer}
@@ -72,25 +79,30 @@ export function ThreadComposerSlot({
           ) : null}
         </div>
       ) : visibleFinalPlan && slot.kind === 'final-plan' ? (
-        <Questionnaire
-          key={`final-plan:${planKey}`}
-          questions={[
-            {
-              id: 'plan-confirmation',
-              question: 'Implement this plan?',
-              options: [{ label: 'Yes, implement this plan', recommended: false }],
-            },
-          ]}
-          inputPlaceholder="No, and tell what to do differently"
-          onSubmit={async (answers: QuestionnaireAnswer) => {
-            const answer = answers['plan-confirmation']?.answers[0]?.trim()
-            if (!answer) return
-            if (actions.submitWithMode) await actions.submitWithMode(answer, 'default')
-            else await actions.submit(answer, [])
-          }}
-          onCancel={async () => setDismissedPlan(planKey)}
-          onSkip={async () => setDismissedPlan(planKey)}
-        />
+        <div
+          inert={serviceUnavailable}
+          title={serviceUnavailable ? 'Waiting for connection and chat sync' : undefined}
+        >
+          <Questionnaire
+            key={`final-plan:${planKey}`}
+            questions={[
+              {
+                id: 'plan-confirmation',
+                question: 'Implement this plan?',
+                options: [{ label: 'Yes, implement this plan', recommended: false }],
+              },
+            ]}
+            inputPlaceholder="No, and tell what to do differently"
+            onSubmit={async (answers: QuestionnaireAnswer) => {
+              const answer = answers['plan-confirmation']?.answers[0]?.trim()
+              if (!answer) return
+              if (actions.submitWithMode) await actions.submitWithMode(answer, 'default')
+              else await actions.submit(answer, [])
+            }}
+            onCancel={async () => setDismissedPlan(planKey)}
+            onSkip={async () => setDismissedPlan(planKey)}
+          />
+        </div>
       ) : slot.kind === 'final-plan' ? (
         <ComposerInput
           viewModel={slot.composer}

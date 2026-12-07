@@ -179,10 +179,14 @@ it('retains the loaded conversation while transport reconnects and fences the ol
         thread: { title: 'Kept' },
       }),
     )
+    act(() => watch.mock.calls[0][1].syncStatus?.(true))
+    expect(hook.result.current.synchronized).toBe(true)
     hook.rerender({ ready: false, epoch: 1 })
+    expect(hook.result.current.synchronized).toBe(false)
     expect(watch.mock.calls[0][2]?.aborted).toBe(true)
     expect(hook.result.current.model).toMatchObject({ status: 'ready', thread: { title: 'Kept' } })
     hook.rerender({ ready: true, epoch: 2 })
+    expect(hook.result.current.synchronized).toBe(false)
     expect(watch).toHaveBeenCalledTimes(2)
     act(() =>
       watch.mock.calls[0][1].replaceSnapshot({
@@ -201,6 +205,8 @@ it('retains the loaded conversation while transport reconnects and fences the ol
       status: 'ready',
       thread: { title: 'Recovered' },
     })
+    act(() => watch.mock.calls[1][1].syncStatus?.(true))
+    expect(hook.result.current.synchronized).toBe(true)
   } finally {
     hook.unmount()
   }

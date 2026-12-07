@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { MessageContent } from '@/app/chat/content/message-content'
+import { analyzeMathMarkdown } from '@/app/chat/content/math-markdown'
 import { repairInterruptedCodeFence } from './markdown-repair'
 
 type MarkdownBlock = { id: string; text: string }
@@ -62,8 +63,10 @@ export function splitCompleteMarkdownBlocks(text: string, flush = false) {
 
 function isCompleteMarkdownBlock(text: string, allowRepairedFence = false) {
   if (!allowRepairedFence && hasUnclosedFence(text)) return false
+  const math = analyzeMathMarkdown(text)
+  if (!allowRepairedFence && !math.complete) return false
 
-  const withoutFences = text.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, '')
+  const withoutFences = math.prose.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, '')
   const strong = (withoutFences.match(/(?<!\\)(\*\*|__)/g) ?? []).length
   if (strong % 2 !== 0) return false
 

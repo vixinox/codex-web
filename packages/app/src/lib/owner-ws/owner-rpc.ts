@@ -67,6 +67,10 @@ export function createOwnerRpc(
       streams.get(frame.streamId)?.handlers.onEvent(frame.event)
       return true
     }
+    if (frame.type === 'stream.events') {
+      for (const { streamId, event } of frame.events) streams.get(streamId)?.handlers.onEvent(event)
+      return true
+    }
     if (frame.type === 'stream.close') {
       const stream = streams.get(frame.streamId)
       if (!stream) return true

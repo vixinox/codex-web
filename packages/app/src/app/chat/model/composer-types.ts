@@ -35,6 +35,7 @@ export type ComposerConfig = {
 }
 
 export type ComposerRuntime = {
+  serviceUnavailable?: boolean
   queue?: {
     text: string
     canSteer: boolean

@@ -130,15 +130,16 @@ function createWebSocketHandlers(
   let closed = false
   let attaching = false
   let timer: ReturnType<typeof setTimeout> | undefined
-  function cleanup() {
+  function cleanup(close?: { code: number; reason: string }) {
     if (closed) return
     closed = true
     clearTimeout(timer)
     reservation.release()
-    if (sessionId) router.detach(sessionId)
+    if (sessionId) router.detach(sessionId, close)
   }
   function closeSocket(ws: import('hono/ws').WSContext, code: number, reason: string) {
-    cleanup()
+    if (closed) return
+    cleanup({ code, reason })
     ws.close(code, reason)
   }
   const socketFor = (ws: import('hono/ws').WSContext): RelaySocket => {

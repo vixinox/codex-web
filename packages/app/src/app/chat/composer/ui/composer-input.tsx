@@ -78,7 +78,7 @@ export function ComposerInput({
   }, [viewModel.queue, viewModel.draft])
   const submit = () => {
     const text = serializeDraftSubmission(draft).trim()
-    if (text && !disabled && !viewModel.submitting)
+    if (text && !disabled && !viewModel.serviceUnavailable && !viewModel.submitting)
       void actions.submit(text, draftSkills(draft), draft.attachments)
   }
   return (
@@ -95,7 +95,7 @@ export function ComposerInput({
           <CommandPanel
             query={command.query}
             trigger={command.trigger}
-            disabled={disabled}
+            disabled={disabled || viewModel.serviceUnavailable}
             onCompact={() => {
               editorRef.current?.clear()
               setCommand(null)
@@ -178,13 +178,18 @@ export function ComposerInput({
           capabilities={capabilities}
           tokenUsage={viewModel.tokenUsage}
           contextWindow={viewModel.contextWindow}
-          disabled={disabled}
+          disabled={disabled || Boolean(viewModel.serviceUnavailable)}
           submitting={viewModel.submitting}
           working={viewModel.working}
           onSubmit={submit}
           onStop={actions.stop ? () => void actions.stop?.() : undefined}
           canSubmit={Boolean(serializeDraftSubmission(draft).trim())}
         />
+        {viewModel.serviceUnavailable ? (
+          <p className="px-2 pt-1 text-xs text-app-text-muted">
+            Waiting for connection and chat sync. You can keep editing.
+          </p>
+        ) : null}
       </div>
     </div>
   )

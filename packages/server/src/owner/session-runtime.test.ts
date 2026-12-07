@@ -11,6 +11,7 @@ import {
   VirtualOwnerTransport,
   type OwnerTransport,
   type OwnerMethodRegistry,
+  type OwnerMethodDefinition,
 } from './session-runtime.js'
 
 class FakeTransport implements OwnerTransport {
@@ -91,6 +92,90 @@ function markVerifiedRelay(transport: FakeTransport) {
   transport.pairedDeviceId = 'device-1'
   transport.e2eeVerified = true
 }
+
+void test('event backlog resets only its subscription without closing the remote connection', async () => {
+  const transport = new FakeTransport()
+  markVerifiedRelay(transport)
+  const runtime = createRuntime(
+    transport,
+    new Map<string, OwnerMethodDefinition>([
+      [
+        'events.subscribe',
+        {
+          access: 'authenticated',
+          handle: () => ({
+            stream: {
+              run: async (emit: (event: unknown) => Promise<void>, signal: AbortSignal) => {
+                await emit({
+                  cursor: { epoch: 'epoch', sequence: 1 },
+                  event: {
+                    eventId: 1,
+                    type: 'codex.skills/changed',
+                    runtime: 'codex',
+                    createdAt: '2026-01-01T00:00:00.000Z',
+                    payload: { text: 'x'.repeat(400) },
+                  },
+                })
+                await emit({
+                  cursor: { epoch: 'epoch', sequence: 2 },
+                  event: {
+                    eventId: 2,
+                    type: 'codex.skills/changed',
+                    runtime: 'codex',
+                    createdAt: '2026-01-01T00:00:00.000Z',
+                    payload: { text: 'x'.repeat(400) },
+                  },
+                })
+                if (!signal.aborted)
+                  await new Promise<void>((resolve) =>
+                    signal.addEventListener('abort', () => resolve(), { once: true }),
+                  )
+              },
+            },
+          }),
+        },
+      ],
+    ]),
+    {
+      maxQueuedBytes: 1000,
+      resumeSession: async () => ({ ownerId: 'owner', sessionId: 'session' }),
+    },
+  )
+  try {
+    transport.receive({
+      type: 'hello',
+      clientId: 'client',
+      capabilities: [],
+      sessionToken: 'synthetic',
+    })
+    await waitFor(() => readFrames(transport).some((frame) => frame.type === 'ready'))
+    transport.receive({ type: 'request', requestId: 'subscribe', method: 'events.subscribe' })
+    await waitFor(() => readFrames(transport).some((frame) => frame.type === 'stream.close'))
+    const frames = readFrames(transport)
+    assert.ok(
+      frames.some(
+        (frame) =>
+          frame.type === 'stream.event' &&
+          typeof frame.event === 'object' &&
+          frame.event !== null &&
+          'method' in frame.event &&
+          frame.event.method === 'events.reset',
+      ),
+    )
+    assert.ok(
+      frames.some(
+        (frame) => frame.type === 'stream.close' && frame.reason === 'EVENT_BACKPRESSURE',
+      ),
+    )
+    assert.equal(transport.closed, undefined)
+    assert.equal(
+      frames.some((frame) => frame.type === 'stream.events'),
+      false,
+    )
+  } finally {
+    runtime.close()
+  }
+})
 
 void test('a recovery flag cannot bypass device binding or E2EE admission', async () => {
   const transport = new FakeTransport()
@@ -676,7 +761,7 @@ void test('opens and explicitly cancels a stream, then cleans active work on dis
   })
   await waitFor(() => readFrames(transport).some((frame) => frame.type === 'ready'))
   transport.receive({ type: 'request', requestId: 'events-1', method: 'events.subscribe' })
-  await waitFor(() => readFrames(transport).some((frame) => frame.type === 'stream.event'))
+  await waitFor(() => readFrames(transport).some((frame) => frame.type === 'stream.events'))
   const open = readFrames(transport).find((frame) => frame.type === 'stream.open')
   assert.ok(open && open.type === 'stream.open')
   transport.receive({ type: 'cancel', streamId: open.streamId })

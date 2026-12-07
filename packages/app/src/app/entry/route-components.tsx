@@ -8,6 +8,7 @@ import { CodexLogo } from '@/components/shared/codex-logo'
 import { useOwnerRuntime } from '@/lib/owner-ws/use-owner-runtime'
 import { isKnownAppRoute } from '@/app/composition/routes/route-model'
 import { ownerTargetKind } from '@/lib/owner-ws/target'
+import { useRecoveryNotice } from '@/lib/owner-ws/use-recovery-notice'
 
 export const pageFallback = <div className="min-h-svh bg-background" aria-label="Loading page" />
 
@@ -62,6 +63,10 @@ export function AuthenticatedWorkspace({ connectionProfileId }: { connectionProf
   const { status, error, ownerId, isRemote, retry, connectionEpoch } =
     useOwnerRuntime(connectionProfileId)
   const runtime = useCodexRuntimeController(status === 'ready')
+  const showRecovery = useRecoveryNotice(
+    Boolean(ownerId) && status !== 'ready' && status !== 'failed',
+    status === 'failed',
+  )
 
   useEffect(() => {
     if (!runtime.errorEvent) return
@@ -115,7 +120,7 @@ export function AuthenticatedWorkspace({ connectionProfileId }: { connectionProf
     )
   return (
     <>
-      {status !== 'ready' ? (
+      {showRecovery ? (
         <div
           className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-3 border-b border-app-border bg-app-surface-raised px-4 py-2 text-sm text-foreground"
           role={status === 'failed' ? 'alert' : 'status'}
@@ -134,7 +139,7 @@ export function AuthenticatedWorkspace({ connectionProfileId }: { connectionProf
           ) : null}
         </div>
       ) : null}
-      <div className="contents" inert={status !== 'ready'}>
+      <div className="contents">
         <WorkspaceShell
           key={connectionProfileId ?? 'local'}
           userId={ownerId}

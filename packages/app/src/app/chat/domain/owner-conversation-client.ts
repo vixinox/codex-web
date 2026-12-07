@@ -61,7 +61,6 @@ export function createOwnerConversationClient(
             // oxlint-disable-next-line no-await-in-loop -- Each read or stream continuation depends on the cursor and reset result of the previous attempt.
             const exit = await consumeStream(port, request, signal, {
               onOpen(meta) {
-                observer.syncStatus?.(true)
                 if (isRecord(meta) && typeof meta.subscriptionId === 'string') {
                   subscriptionId = meta.subscriptionId
                 }
@@ -69,7 +68,16 @@ export function createOwnerConversationClient(
               onEvent(value) {
                 const parsed = parseOwnerEventStreamMessage(value)
                 if (!parsed.ok) throw new Error(parsed.error.message)
-                if ('method' in parsed.message) return 'reset'
+                if ('method' in parsed.message) {
+                  if (parsed.message.method === 'events.reset') return 'reset'
+                  const watermark = parsed.message.params.cursor
+                  if (watermark.epoch !== cursor.epoch || watermark.sequence !== cursor.sequence)
+                    throw new Error(
+                      'Owner stream synchronization cursor does not match delivered events.',
+                    )
+                  observer.syncStatus?.(true)
+                  return undefined
+                }
 
                 const { cursor: next, event } = parsed.message
                 if (next.epoch !== cursor.epoch) return undefined

@@ -18,15 +18,17 @@ import '@xterm/xterm/css/xterm.css'
 // Keep the emulator's screen/parser state with its page session while the panel is hidden.
 const displays = new WeakMap<
   BrowserTerminal,
-  { instance: Terminal; fit: FitAddon; processId?: string }
+  { instance: Terminal; fit: FitAddon; processId?: string; inputEnabled: boolean }
 >()
 
 export function TerminalView({
   threadId,
   projectId,
+  connectionReady = true,
 }: {
   threadId: string
   projectId: string | null
+  connectionReady?: boolean
 }) {
   const entry = React.useMemo(() => terminalFor(threadId, projectId), [threadId, projectId])
   const state = React.useSyncExternalStore(
@@ -37,9 +39,11 @@ export function TerminalView({
   const terminal = React.useRef<Terminal | null>(null)
   const [loadError, setLoadError] = React.useState<string | null>(null)
   const theme = useTheme()
+  const connectionReadyRef = React.useRef(connectionReady)
+  connectionReadyRef.current = connectionReady
   React.useEffect(() => {
-    if (entry.snapshot.status === 'idle') void openTerminal(entry)
-  }, [entry])
+    if (connectionReady && entry.snapshot.status === 'idle') void openTerminal(entry)
+  }, [entry, connectionReady])
   React.useEffect(() => {
     const element = container.current
     if (!element) return undefined
@@ -57,6 +61,7 @@ export function TerminalView({
             scrollback: 5000,
             convertEol: false,
             cursorBlink: true,
+            disableStdin: !connectionReadyRef.current,
           })
           const fit = new FitAddon()
           instance.loadAddon(fit)
@@ -64,8 +69,15 @@ export function TerminalView({
           for (const chunk of entry.chunks) instance.write(chunk)
           const output = (bytes: Uint8Array) => instance.write(bytes)
           entry.output.add(output)
-          const input = instance.onData((data) => writeTerminal(entry, data))
-          display = { instance, fit, processId: entry.terminalId }
+          const input = instance.onData((data) => {
+            if (displays.get(entry)?.inputEnabled) writeTerminal(entry, data)
+          })
+          display = {
+            instance,
+            fit,
+            processId: entry.terminalId,
+            inputEnabled: connectionReadyRef.current,
+          }
           displays.set(entry, display)
           entry.disposeDisplay = () => {
             input.dispose()
@@ -82,7 +94,9 @@ export function TerminalView({
           }
         }
         const { instance, fit } = display
+        display.inputEnabled = connectionReadyRef.current
         terminal.current = instance
+        instance.options.disableStdin = !connectionReadyRef.current
         instance.options.theme = terminalTheme(document.documentElement)
         let resizeTimer: ReturnType<typeof setTimeout> | undefined
         const resize = () => {
@@ -90,7 +104,8 @@ export function TerminalView({
           resizeTimer = setTimeout(() => {
             if (element.clientWidth && element.clientHeight) {
               fit.fit()
-              void resizeTerminal(entry, instance.cols, instance.rows)
+              if (connectionReadyRef.current)
+                void resizeTerminal(entry, instance.cols, instance.rows)
             }
           }, 60)
         }
@@ -101,6 +116,7 @@ export function TerminalView({
           observer.disconnect()
           if (resizeTimer) clearTimeout(resizeTimer)
           terminal.current = null
+          display.inputEnabled = false
         }
         return undefined
       })
@@ -116,6 +132,11 @@ export function TerminalView({
   React.useEffect(() => {
     if (terminal.current) terminal.current.options.theme = terminalTheme(document.documentElement)
   }, [theme.themeId, theme.resolvedVariant])
+  React.useEffect(() => {
+    const display = displays.get(entry)
+    if (display) display.inputEnabled = connectionReady
+    if (terminal.current) terminal.current.options.disableStdin = !connectionReady
+  }, [connectionReady, entry])
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex items-center justify-between gap-2 px-3 text-xs text-app-text-muted">
@@ -129,11 +150,21 @@ export function TerminalView({
                 : 'Shell exited'}
         </span>
         {state.status === 'running' ? (
-          <Button size="sm" variant="ghost" onClick={() => void closeTerminal(entry)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!connectionReady}
+            onClick={() => void closeTerminal(entry)}
+          >
             Terminate
           </Button>
         ) : state.status !== 'opening' ? (
-          <Button size="sm" variant="outline" onClick={() => void openTerminal(entry)}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!connectionReady}
+            onClick={() => void openTerminal(entry)}
+          >
             {state.status === 'idle' ? 'Open terminal' : 'Reopen terminal'}
           </Button>
         ) : null}

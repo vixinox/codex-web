@@ -56,6 +56,7 @@ export function WorkspacePageContent({
   orchestration,
   selectedNewChatProjectId,
   capabilities,
+  connectionReady = true,
 }: {
   route?: WorkspaceRouteController
   runtime?: CodexRuntimeController
@@ -64,6 +65,7 @@ export function WorkspacePageContent({
   orchestration?: WorkspaceOrchestration
   selectedNewChatProjectId?: string | null
   capabilities?: ComposerCapabilities
+  connectionReady?: boolean
 }) {
   const [panelOpen, setPanelOpen] = React.useState(false)
   if (!runtime || !route || !page || !controller || !orchestration) return null
@@ -87,11 +89,13 @@ export function WorkspacePageContent({
         ) : null}
         <div className="min-h-0 flex-1 scrollbar-gutter-stable overflow-auto overscroll-none">
           {route.settingsActive ? (
-            <SettingsScreen
-              runtime={runtime}
-              archived={route.archivedChatsActive}
-              connection={route.connectionActive}
-            />
+            <div inert={!connectionReady}>
+              <SettingsScreen
+                runtime={runtime}
+                archived={route.archivedChatsActive}
+                connection={route.connectionActive}
+              />
+            </div>
           ) : ready ? (
             <ThreadPageSurface controller={surfacePage} onRetry={() => page.actions.retry()} />
           ) : (
@@ -123,7 +127,7 @@ export function WorkspacePageContent({
                     selectedProjectId={
                       route.selection?.projectId ?? selectedNewChatProjectId ?? null
                     }
-                    disabled={false}
+                    disabled={!connectionReady}
                     onProjectChange={route.openNewChat}
                     onCreateProject={orchestration.createProject}
                   />
@@ -135,6 +139,7 @@ export function WorkspacePageContent({
                 slot={page.composerSlot}
                 actions={page.actions}
                 capabilities={capabilities ?? page.capabilities}
+                serviceUnavailable={!connectionReady || !page.detail.synchronized}
               />
             )}
           </div>
@@ -145,6 +150,7 @@ export function WorkspacePageContent({
         threadId={surfacePage.model.status === 'ready' ? surfacePage.model.thread.id : null}
         open={panelOpen && !route.settingsActive}
         onClose={() => setPanelOpen(false)}
+        connectionReady={connectionReady}
       />
     </div>
   )

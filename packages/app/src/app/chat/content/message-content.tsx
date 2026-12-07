@@ -1,8 +1,12 @@
-import { createContext, useContext } from 'react'
+import { createContext, memo, useContext } from 'react'
 import type { ComponentPropsWithoutRef, ReactNode, Ref } from 'react'
 import type { Components, ExtraProps } from 'react-markdown'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
+import { analyzeMathMarkdown } from './math-markdown'
 import { parseCodeFenceInfo, remarkCodeFenceInfo } from './code-fence-info'
 import { ShikiCodeBlock } from './shiki-code-block'
 
@@ -102,7 +106,7 @@ const markdownComponents: Components = {
   },
 }
 
-export function MessageContent({
+export const MessageContent = memo(function MessageContent({
   text,
   markdown = true,
   rootRef,
@@ -118,15 +122,18 @@ export function MessageContent({
     <div
       ref={rootRef}
       data-markdown-root="true"
-      className="space-y-2 text-sm leading-6 wrap-break-word text-foreground"
+      className="message-markdown min-w-0 space-y-2 text-sm leading-6 wrap-break-word text-foreground"
     >
       <ReactMarkdown
         skipHtml
-        remarkPlugins={[remarkGfm, remarkCodeFenceInfo]}
+        remarkPlugins={[remarkGfm, remarkCodeFenceInfo, remarkMath]}
+        rehypePlugins={[
+          [rehypeKatex, { trust: false, maxExpand: 1000, maxSize: 20, strict: 'ignore' }],
+        ]}
         components={markdownComponents}
       >
-        {text}
+        {analyzeMathMarkdown(text).text}
       </ReactMarkdown>
     </div>
   )
-}
+})
