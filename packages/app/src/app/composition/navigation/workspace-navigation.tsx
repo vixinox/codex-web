@@ -21,13 +21,7 @@ type WorkspaceNavigationActions = WorkspaceOrchestration & {
   startCodex: CodexRuntimeController['start']
 }
 
-export function MobileWorkspaceNavigation({
-  children,
-  sidebarWidth,
-}: {
-  children: React.ReactNode
-  sidebarWidth: number
-}) {
+export function MobileWorkspaceNavigation({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = React.useState(false)
   const location = useLocation()
   const locationRef = React.useRef(`${location.pathname}${location.search}${location.hash}`)
@@ -59,9 +53,6 @@ export function MobileWorkspaceNavigation({
   }, [open])
   return (
     <>
-      <aside className="hidden shrink-0 self-stretch xl:block" style={{ width: sidebarWidth }}>
-        {children}
-      </aside>
       <div className="mobile-nav-trigger fixed top-2 left-3 z-30 xl:hidden">
         <Drawer open={open} onOpenChange={setOpen} swipeDirection="left">
           <DrawerTrigger
@@ -85,18 +76,34 @@ export function MobileWorkspaceNavigation({
   )
 }
 
+export function DesktopWorkspaceNavigation({
+  children,
+  sidebarWidth,
+}: {
+  children: React.ReactNode
+  sidebarWidth: number
+}) {
+  return (
+    <aside className="hidden shrink-0 self-stretch xl:block" style={{ width: sidebarWidth }}>
+      {children}
+    </aside>
+  )
+}
+
 export function WorkspaceNavigation({
   route,
   runtime,
   controller,
   actions,
   isRemote,
+  variant = 'responsive',
 }: {
   route: WorkspaceRouteController
   runtime: CodexRuntimeController['model']
   controller: WorkspaceSidebarController
   actions: WorkspaceNavigationActions
   isRemote: boolean
+  variant?: 'responsive' | 'desktop' | 'mobile'
 }) {
   const navigate = useNavigate()
   const [sidebarWidth, setSidebarWidth] = React.useState(readWorkspaceSidebarWidth)
@@ -154,7 +161,10 @@ export function WorkspaceNavigation({
     <WorkspaceSidebar {...sidebarProps} />
   )
 
-  return (
-    <MobileWorkspaceNavigation sidebarWidth={sidebarWidth}>{content}</MobileWorkspaceNavigation>
-  )
+  if (variant === 'desktop')
+    return (
+      <DesktopWorkspaceNavigation sidebarWidth={sidebarWidth}>{content}</DesktopWorkspaceNavigation>
+    )
+  if (variant === 'mobile') return <MobileWorkspaceNavigation>{content}</MobileWorkspaceNavigation>
+  return <MobileWorkspaceNavigation>{content}</MobileWorkspaceNavigation>
 }

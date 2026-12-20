@@ -1,15 +1,15 @@
 import * as React from 'react'
 import { presentAppError } from '@/lib/errors/presentation'
-import { WorkspaceLayout } from './workspace-layout'
+import { DesktopWorkspaceView } from './desktop-workspace-view'
+import { MobileWorkspaceView } from './mobile-workspace-view'
+import type { WorkspaceViewProps } from './workspace-view-props'
 
 import { useThreadPageController } from '@/app/chat/session/controllers/use-thread-page-controller'
 import { ThreadSessionRegistryProvider } from '@/app/chat/session/state/thread-session-store'
-import { WorkspaceNavigation } from '@/app/composition/navigation/workspace-navigation'
 import {
   useWorkspaceProjectRouteValidation,
   useWorkspaceRouteController,
 } from '@/app/composition/routes/use-workspace-route-controller'
-import { WorkspacePageContent } from '@/app/composition/workspace-page-content'
 import type { CodexRuntimeController } from '@/app/workspace/runtime/use-codex-runtime-controller'
 import {
   useWorkspaceSidebarController,
@@ -48,6 +48,22 @@ export function WorkspaceShell({
   )
 }
 
+const DESKTOP_QUERY = '(min-width: 1280px)'
+
+function subscribeToDesktopLayout(callback: () => void) {
+  const query = window.matchMedia(DESKTOP_QUERY)
+  query.addEventListener('change', callback)
+  return () => query.removeEventListener('change', callback)
+}
+
+function desktopLayoutSnapshot() {
+  return window.matchMedia(DESKTOP_QUERY).matches
+}
+
+function serverDesktopLayoutSnapshot() {
+  return true
+}
+
 function WorkspaceShellContents({
   userId,
   runtime,
@@ -64,6 +80,13 @@ function WorkspaceShellContents({
   const [capabilities, setCapabilities] = React.useState<ComposerCapabilities>()
   const [capabilitiesError, setCapabilitiesError] = React.useState<string | null>(null)
   const [capabilitiesRetry, setCapabilitiesRetry] = React.useState(0)
+  const desktop = React.useSyncExternalStore(
+    subscribeToDesktopLayout,
+    desktopLayoutSnapshot,
+    serverDesktopLayoutSnapshot,
+  )
+  const [panelOpen, setPanelOpen] = React.useState(false)
+  const [terminalSelected, setTerminalSelected] = React.useState(false)
   React.useEffect(() => {
     if (!connectionReady || runtime.model.status !== 'started') return undefined
     const abort = new AbortController()
@@ -130,6 +153,21 @@ function WorkspaceShellContents({
       ? controller.model.projects.map((project) => project.id)
       : null
   const selectedNewChatProjectId = useWorkspaceProjectRouteValidation(route, projectIds)
+  const viewProps: WorkspaceViewProps = {
+    route,
+    runtime,
+    page,
+    controller,
+    orchestration,
+    selectedNewChatProjectId,
+    capabilities,
+    connectionReady,
+    isRemote,
+    panelOpen,
+    onPanelOpenChange: setPanelOpen,
+    terminalSelected,
+    onTerminalSelect: () => setTerminalSelected(true),
+  }
 
   return (
     <>
@@ -148,30 +186,7 @@ function WorkspaceShellContents({
           </button>
         </div>
       ) : null}
-      <WorkspaceLayout
-        sidebar={
-          <div className="contents" inert={!connectionReady}>
-            <WorkspaceNavigation
-              route={route}
-              runtime={runtime.model}
-              controller={controller}
-              actions={{ ...orchestration, startCodex: runtime.start }}
-              isRemote={isRemote}
-            />
-          </div>
-        }
-      >
-        <WorkspacePageContent
-          route={route}
-          runtime={runtime}
-          page={page}
-          controller={controller}
-          orchestration={orchestration}
-          selectedNewChatProjectId={selectedNewChatProjectId}
-          capabilities={capabilities}
-          connectionReady={connectionReady}
-        />
-      </WorkspaceLayout>
+      {desktop ? <DesktopWorkspaceView {...viewProps} /> : <MobileWorkspaceView {...viewProps} />}
     </>
   )
 }

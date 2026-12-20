@@ -57,6 +57,11 @@ export function WorkspacePageContent({
   selectedNewChatProjectId,
   capabilities,
   connectionReady = true,
+  panelOpen: controlledPanelOpen,
+  onPanelOpenChange,
+  variant = 'responsive',
+  terminalSelected,
+  onTerminalSelect,
 }: {
   route?: WorkspaceRouteController
   runtime?: CodexRuntimeController
@@ -66,8 +71,18 @@ export function WorkspacePageContent({
   selectedNewChatProjectId?: string | null
   capabilities?: ComposerCapabilities
   connectionReady?: boolean
+  panelOpen?: boolean
+  onPanelOpenChange?: (open: boolean) => void
+  variant?: 'responsive' | 'desktop' | 'mobile'
+  terminalSelected: boolean
+  onTerminalSelect: () => void
 }) {
-  const [panelOpen, setPanelOpen] = React.useState(false)
+  const [localPanelOpen, setLocalPanelOpen] = React.useState(false)
+  const panelOpen = controlledPanelOpen ?? localPanelOpen
+  const setPanelOpen = (open: boolean) => {
+    onPanelOpenChange?.(open)
+    if (controlledPanelOpen === undefined) setLocalPanelOpen(open)
+  }
   if (!runtime || !route || !page || !controller || !orchestration) return null
   const projects = controller.model.status === 'ready' ? controller.model.projects : []
   const ready = runtime.model.status === 'started'
@@ -84,7 +99,7 @@ export function WorkspacePageContent({
           <ThreadHeader
             title={surfacePage.model.thread.title}
             panelOpen={panelOpen}
-            onTogglePanel={() => setPanelOpen((value) => !value)}
+            onTogglePanel={() => setPanelOpen(!panelOpen)}
           />
         ) : null}
         <div className="min-h-0 flex-1 scrollbar-gutter-stable overflow-auto overscroll-none">
@@ -151,6 +166,9 @@ export function WorkspacePageContent({
         open={panelOpen && !route.settingsActive}
         onClose={() => setPanelOpen(false)}
         connectionReady={connectionReady}
+        variant={variant}
+        selected={terminalSelected}
+        onSelect={onTerminalSelect}
       />
     </div>
   )

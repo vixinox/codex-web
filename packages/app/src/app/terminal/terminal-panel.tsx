@@ -12,16 +12,25 @@ export function TerminalPanel({
   open,
   onClose,
   connectionReady = true,
+  variant = 'responsive',
+  selected: selectedProp,
+  onSelect,
 }: {
   threadId: string | null
   projectId: string | null
   open: boolean
   onClose: () => void
   connectionReady?: boolean
+  variant?: 'responsive' | 'desktop' | 'mobile'
+  selected?: boolean
+  onSelect?: () => void
 }) {
-  const [selected, setSelected] = React.useState(false)
+  const [localSelected, setLocalSelected] = React.useState(false)
+  const selected = selectedProp ?? localSelected
   const [desktop, setDesktop] = React.useState(
-    () => window.matchMedia('(min-width: 1280px)').matches,
+    () =>
+      variant === 'desktop' ||
+      (variant === 'responsive' && window.matchMedia('(min-width: 1280px)').matches),
   )
   const [width, setWidth] = React.useState(() => {
     try {
@@ -33,6 +42,19 @@ export function TerminalPanel({
   })
   const [available, setAvailable] = React.useState(window.innerWidth)
   const panelRef = React.useRef<HTMLElement>(null)
+  React.useEffect(() => {
+    if (variant !== 'responsive') {
+      setDesktop(variant === 'desktop')
+      return undefined
+    }
+    const query = window.matchMedia('(min-width: 1280px)')
+    const update = () => {
+      setDesktop(query.matches)
+      setAvailable(window.innerWidth)
+    }
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [variant])
   React.useLayoutEffect(() => {
     const parent = panelRef.current?.parentElement
     if (!parent) return undefined
@@ -41,19 +63,6 @@ export function TerminalPanel({
     setAvailable(parent.clientWidth)
     return () => observer.disconnect()
   }, [desktop, open])
-  React.useEffect(() => {
-    const query = window.matchMedia('(min-width: 1280px)')
-    const update = () => {
-      setDesktop(query.matches)
-      setAvailable(window.innerWidth)
-    }
-    query.addEventListener('change', update)
-    window.addEventListener('resize', update)
-    return () => {
-      query.removeEventListener('change', update)
-      window.removeEventListener('resize', update)
-    }
-  }, [])
   const updateWidth = (next: number) => {
     setWidth(next)
     try {
@@ -70,7 +79,10 @@ export function TerminalPanel({
         <Button
           variant="outline"
           disabled={!threadId || !connectionReady}
-          onClick={() => setSelected(true)}
+          onClick={() => {
+            onSelect?.()
+            if (selectedProp === undefined) setLocalSelected(true)
+          }}
         >
           <TerminalIcon data-icon="inline-start" />
           Terminal
