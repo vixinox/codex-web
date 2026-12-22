@@ -33,7 +33,7 @@ describe('Owner authentication notifications', () => {
         request: unused,
         openStream: unused,
         waitForConnection: unused,
-        subscribeNotification: unused,
+        subscribeNotification: () => () => {},
         isAuthenticationRejection: () => false,
         close: vi.fn(),
         subscribe(listener) {

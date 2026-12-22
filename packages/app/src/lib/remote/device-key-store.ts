@@ -255,25 +255,23 @@ export async function clearConnectionProfileSession(id: string) {
   await putConnectionProfile({ ...profile, sessionKey: null, encryptedSession: null })
 }
 
-/** Persist Passkey session and rotated Relay token in one profile write. */
-export async function saveRecoveredConnection(
+/** Persist a renewed session and Relay token together before reconnecting is required. */
+export async function saveRenewedConnection(
   id: string,
   input: {
-    token: string
     expiresAt: string
-    clientToken: string
+    clientToken?: string
   },
 ) {
   const profile = await requirePairedProfile(id)
-  if (!input.clientToken) throw new Error('Relay returned an invalid paired token')
-  if (
-    !input.token ||
-    !Number.isFinite(Date.parse(input.expiresAt)) ||
-    Date.parse(input.expiresAt) <= Date.now()
-  )
+  if (!Number.isFinite(Date.parse(input.expiresAt)) || Date.parse(input.expiresAt) <= Date.now())
     throw new Error('Session is expired or invalid')
+  const existing = await loadConnectionProfileSession(id)
+  if (!existing || existing.ownerId !== profile.ownerId)
+    throw new Error('Saved remote session is unavailable')
+  const clientToken = input.clientToken ?? profile.pairedClientToken
   const sessionKey = await createProfileSessionKey(profile.sessionKey)
-  const encryptedSession = await encryptConnectionProfileSession(sessionKey, input.token, {
+  const encryptedSession = await encryptConnectionProfileSession(sessionKey, existing.token, {
     relayUrl: profile.relayUrl,
     nodeId: profile.nodeId,
     ownerId: profile.ownerId,
@@ -285,34 +283,10 @@ export async function saveRecoveredConnection(
   })
   await putConnectionProfile({
     ...profile,
-    pairedClientToken: input.clientToken,
+    pairedClientToken: clientToken,
     sessionKey,
     encryptedSession,
   })
-}
-
-/** Client-side routing hint only; Relay verifies the token signature and expiry authoritatively. */
-export function isPairedClientTokenExpired(token: string, now = Date.now()) {
-  try {
-    const encoded = token.split('.')[0]
-    if (!encoded) return false
-    const normalized = encoded.replaceAll('-', '+').replaceAll('_', '/')
-    const bytes = atob(
-      normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '='),
-    )
-    const claims = JSON.parse(bytes) as unknown
-    if (
-      !Array.isArray(claims) ||
-      claims[0] !== 'codex-web-relay' ||
-      claims[1] !== 2 ||
-      claims[2] !== 'paired-client'
-    )
-      return false
-    const expiresAt = claims[6]
-    return typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && now >= expiresAt
-  } catch {
-    return false
-  }
 }
 
 export async function updateConnectionProfileLastConnected(id: string) {

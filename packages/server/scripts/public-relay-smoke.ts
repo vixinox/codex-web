@@ -26,8 +26,7 @@ async function createFixture(name: string) {
       host: '127.0.0.1',
       port: 3000,
       trustedOrigins: [],
-      credentialEncryptionKey: 'synthetic',
-      dataRoot: join(temporaryRoot, name),
+      webDataRoot: join(temporaryRoot, name),
       remoteRelayUrl: relayUrl,
     },
     trust,
@@ -53,6 +52,9 @@ async function createFixture(name: string) {
       devices.delete(id)
       for (const [token, session] of sessions) if (session.deviceId === id) sessions.delete(token)
     },
+    authorizeDevice: async (id: string) => {
+      devices.add(id)
+    },
     revokeAllDevices: async () => {
       devices.clear()
       sessions.clear()
@@ -71,7 +73,7 @@ async function createFixture(name: string) {
       'owner.enrollment.issue',
       {
         access: 'authenticated',
-        handle: (_params, ctx) => management.issue('paired-device', ctx.transport.pairedDeviceId),
+        handle: () => management.issue('cli'),
       },
     ],
     [
@@ -88,7 +90,6 @@ async function createFixture(name: string) {
       {
         access: 'authenticated',
         handle: async (_params, ctx) => ({
-          passkeyAvailable: false,
           appOrigin,
           devices: await management.listDevices(),
           currentDeviceId: ctx.transport.pairedDeviceId,
@@ -114,11 +115,10 @@ async function createFixture(name: string) {
       'codex.status',
       {
         access: 'authenticated',
-        handle: () => ({ status: 'stopped', currentCredentialId: null, activeCredentialId: null }),
+        handle: () => ({ status: 'stopped' }),
       },
     ],
     ['projects.list', { access: 'authenticated', handle: () => [] }],
-    ['credentials.list', { access: 'authenticated', handle: () => [] }],
   ])
   connector.configureRemoteSessions(
     registry,

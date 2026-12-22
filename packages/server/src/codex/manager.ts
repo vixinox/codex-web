@@ -1,25 +1,19 @@
-import type { ServerConfig } from '../config.js'
-import type { WorkspaceService } from '../workspace.js'
-import type { CodexRpcClient, RpcTransport } from './rpc-client.js'
+import type { CodexPaths } from './paths.js'
+import type { CodexRpcClient } from './rpc-client.js'
 import { EventHub } from './event-hub.js'
-import { CodexStdioTransport, type CodexCommand } from './stdio-transport.js'
+import { CodexStdioTransport } from './stdio-transport.js'
 import type { RequestId } from './request-id.js'
-import { CodexRuntimeManager } from './runtime-manager.js'
 import { TurnScheduler } from './turn-scheduler.js'
 import { ThreadLoading } from './thread-loading.js'
 import { projectModelCatalog, type RuntimeModel } from './model-catalog.js'
 import { ProcessEvents } from './process/events.js'
-import { startCodexProcess, startWithRuntimeFallback } from './process/startup.js'
+import { startCodexProcess, type CodexTransportFactory } from './process/startup.js'
 import type { CodexOwnerClient, CodexOwnerPort } from './owner-port.js'
 
-type Instance = { client: CodexRpcClient; credentialId: string }
 export type CodexLifecycleStatus = 'stopped' | 'starting' | 'ready' | 'restarting' | 'failed'
 export type CodexStatus = {
   status: CodexLifecycleStatus
   projectId: string | null
-  activeCredentialId: string | null
-  pendingCredentialId: string | null
-  restartRequired: boolean
   activeTurns?: number
   error: string | null
 }
@@ -33,16 +27,8 @@ export class CodexLifecycleError extends Error {
 
 export class CodexManager implements CodexOwnerPort {
   readonly events = new EventHub()
-  private readonly instances = new Map<string, Promise<Instance>>()
+  private readonly instances = new Map<string, Promise<CodexRpcClient>>()
   private readonly activeClients = new Map<string, CodexRpcClient>()
-  private readonly config: ServerConfig
-  private readonly workspace: WorkspaceService
-  private readonly transportFactory: (
-    command: CodexCommand,
-    options: { cwd?: string; env?: NodeJS.ProcessEnv },
-  ) => RpcTransport
-  private readonly injectedTransport: boolean
-  private readonly runtime: CodexRuntimeManager
   private readonly turnScheduler = new TurnScheduler()
   private readonly processEvents = new ProcessEvents(this.events)
   private readonly lifecycle = new Map<string, CodexStatus>()
@@ -50,102 +36,55 @@ export class CodexManager implements CodexOwnerPort {
   private readonly stopping = new Set<CodexRpcClient>()
   private readonly stopTasks = new Map<string, Promise<void>>()
 
+  private readonly paths: CodexPaths
+  private readonly transportFactory: CodexTransportFactory
+
   constructor(
-    config: ServerConfig,
-    workspace: WorkspaceService,
-    transportFactory: (
-      command: CodexCommand,
-      options: { cwd?: string; env?: NodeJS.ProcessEnv },
-    ) => RpcTransport = CodexManager.defaultTransportFactory,
-    runtime = new CodexRuntimeManager(config),
+    paths: CodexPaths,
+    transportFactory: CodexTransportFactory = (command, options) =>
+      new CodexStdioTransport(command, options),
   ) {
-    this.config = config
-    this.workspace = workspace
-    this.injectedTransport = transportFactory !== CodexManager.defaultTransportFactory
+    this.paths = paths
     this.transportFactory = transportFactory
-    this.runtime = runtime
   }
 
-  private static readonly defaultTransportFactory = (
-    command: CodexCommand,
-    options: { cwd?: string; env?: NodeJS.ProcessEnv },
-  ) => new CodexStdioTransport(command, options)
-
-  get(userId: string, projectId: string, credentialId: string): Promise<CodexRpcClient> {
+  get(userId: string): Promise<CodexRpcClient> {
     const stopping = this.stopTasks.get(userId)
-    if (stopping) return stopping.then(() => this.get(userId, projectId, credentialId))
+    if (stopping) return stopping.then(() => this.get(userId))
     const existing = this.instances.get(userId)
-    const current = this.lifecycle.get(userId)
-    if (existing && current?.activeCredentialId === credentialId && current.status === 'ready')
-      return this.clientFrom(userId, existing)
-    if (existing && current?.activeCredentialId && current.activeCredentialId !== credentialId) {
-      this.lifecycle.set(userId, {
-        ...current,
-        pendingCredentialId: credentialId,
-        restartRequired: true,
-      })
-      return this.clientFrom(userId, existing)
-    }
-    this.lifecycle.set(userId, {
-      status: this.instances.has(userId) ? 'restarting' : 'starting',
-      projectId,
-      activeCredentialId: credentialId,
-      pendingCredentialId: null,
-      restartRequired: false,
+    if (existing) return existing
+    const status: CodexStatus = {
+      status: 'starting',
+      projectId: null,
       error: null,
-    })
-    if (!existing) {
-      const starting = this.startWithRuntimeFallback(userId, projectId, credentialId)
-      this.instances.set(userId, starting)
-      return this.clientFrom(userId, starting).then(
-        async (client) => {
+    }
+    this.lifecycle.set(userId, status)
+    const starting = this.startProcess(userId).then(
+      (client) => {
+        if (this.instances.get(userId) === starting)
+          this.lifecycle.set(userId, { ...status, status: 'ready' })
+        return client
+      },
+      (error: unknown) => {
+        if (this.instances.get(userId) === starting) {
+          this.instances.delete(userId)
           this.lifecycle.set(userId, {
-            status: 'ready',
-            projectId,
-            activeCredentialId: credentialId,
-            pendingCredentialId: null,
-            restartRequired: false,
-            error: null,
-          })
-          await this.runtime.markRestarted()
-          return client
-        },
-        (error: unknown) => {
-          this.lifecycle.set(userId, {
+            ...status,
             status: 'failed',
-            projectId,
-            activeCredentialId: credentialId,
-            pendingCredentialId: null,
-            restartRequired: false,
             error: error instanceof Error ? error.message : 'Codex failed to start',
           })
-          throw error
-        },
-      )
-    }
-    const switching = existing.then((instance) => instance)
-    this.instances.set(userId, switching)
-    if (this.lifecycle.get(userId)?.activeCredentialId !== credentialId)
-      this.lifecycle.set(userId, {
-        ...(this.lifecycle.get(userId) ?? {
-          status: 'ready',
-          projectId,
-          activeCredentialId: credentialId,
-          error: null,
-        }),
-        pendingCredentialId: credentialId,
-        restartRequired: true,
-      })
-    return this.clientFrom(userId, switching)
+        }
+        throw error
+      },
+    )
+    this.instances.set(userId, starting)
+    return starting
   }
 
   getStatus(userId: string): CodexStatus {
     const current = this.lifecycle.get(userId) ?? {
       status: 'stopped' as const,
       projectId: null,
-      activeCredentialId: null,
-      pendingCredentialId: null,
-      restartRequired: false,
       error: null,
     }
     return {
@@ -160,18 +99,25 @@ export class CodexManager implements CodexOwnerPort {
   async getReady(userId: string): Promise<CodexRpcClient> {
     const status = this.lifecycle.get(userId)
     const instance = this.instances.get(userId)
-    if (!instance || !status || status.status === 'stopped')
+    if (!status || status.status === 'stopped')
       throw new CodexLifecycleError('CODEX_START_REQUIRED', 'Start Codex before using threads')
-    if (status.status !== 'ready')
+    if (!instance || status.status !== 'ready')
       throw new CodexLifecycleError(
         'CODEX_UNAVAILABLE',
         status.error ?? 'Codex App Server unavailable',
       )
     try {
-      return (await instance).client
+      return await instance
     } catch {
       throw new CodexLifecycleError('CODEX_UNAVAILABLE', 'Codex App Server unavailable')
     }
+  }
+
+  async ensureStarted(userId: string): Promise<CodexRpcClient> {
+    const client = await this.get(userId)
+    if (this.activeClients.get(userId) !== client)
+      throw new CodexLifecycleError('CODEX_UNAVAILABLE', 'Codex App Server unavailable')
+    return client
   }
 
   async modelCatalog(userId: string, signal?: AbortSignal): Promise<RuntimeModel[]> {
@@ -181,58 +127,13 @@ export class CodexManager implements CodexOwnerPort {
     )
   }
 
-  markCredentialPending(userId: string, credentialId: string) {
-    const current = this.lifecycle.get(userId)
-    if (!current?.activeCredentialId || current.activeCredentialId === credentialId) return
-    this.lifecycle.set(userId, {
-      ...current,
-      pendingCredentialId: credentialId,
-      restartRequired: true,
-    })
+  async start(userId: string) {
+    return this.get(userId)
   }
 
-  async start(userId: string, projectId: string, credentialId: string) {
-    return this.get(userId, projectId, credentialId)
-  }
-
-  async restart(userId: string, projectId: string, credentialId: string) {
-    this.processEvents.cancelActiveTurns(userId)
-    this.lifecycle.set(userId, {
-      status: 'restarting',
-      projectId,
-      activeCredentialId: credentialId,
-      pendingCredentialId: null,
-      restartRequired: false,
-      error: null,
-    })
-    this.turnScheduler.rejectUser(userId, new Error('Codex restart requested'))
+  async restart(userId: string) {
     await this.stop(userId)
-    const starting = this.startWithRuntimeFallback(userId, projectId, credentialId)
-    this.instances.set(userId, starting)
-    try {
-      const instance = await starting
-      this.activeClients.set(userId, instance.client)
-      this.lifecycle.set(userId, {
-        status: 'ready',
-        projectId,
-        activeCredentialId: credentialId,
-        pendingCredentialId: null,
-        restartRequired: false,
-        error: null,
-      })
-      await this.runtime.markRestarted()
-      return instance.client
-    } catch (error) {
-      this.lifecycle.set(userId, {
-        status: 'failed',
-        projectId,
-        activeCredentialId: credentialId,
-        pendingCredentialId: null,
-        restartRequired: false,
-        error: error instanceof Error ? error.message : 'Codex failed to start',
-      })
-      throw error
-    }
+    return this.get(userId)
   }
 
   stop(userId: string): Promise<void> {
@@ -264,9 +165,6 @@ export class CodexManager implements CodexOwnerPort {
     this.lifecycle.set(userId, {
       status: 'stopped',
       projectId: current?.projectId ?? null,
-      activeCredentialId: current?.activeCredentialId ?? null,
-      pendingCredentialId: current?.pendingCredentialId ?? null,
-      restartRequired: current?.restartRequired ?? false,
       error: null,
     })
     this.turnScheduler.rejectUser(userId, new Error('Codex App Server stopped'))
@@ -274,18 +172,18 @@ export class CodexManager implements CodexOwnerPort {
     if (activeClient) this.processEvents.expireServerRequests(userId, activeClient)
     this.processEvents.cancelActiveTurns(userId)
     if (activeClient) this.loadedThreads.clear(activeClient)
-    let instance: Instance | undefined
+    let client: CodexRpcClient
     try {
-      instance = await existing
+      client = await existing
     } catch {
       // A failed start has no client to stop; restart can continue with a clean slot.
       this.activeClients.delete(userId)
       return
     }
-    if (this.activeClients.get(userId) === instance.client) this.activeClients.delete(userId)
-    this.processEvents.detach(userId, instance.client)
-    this.stopping.add(instance.client)
-    await instance.client.stop()
+    if (this.activeClients.get(userId) === client) this.activeClients.delete(userId)
+    this.processEvents.detach(userId, client)
+    this.stopping.add(client)
+    await client.stop()
   }
 
   markThreadLoaded(userId: string, threadId: string, expectedClient: CodexOwnerClient) {
@@ -305,15 +203,6 @@ export class CodexManager implements CodexOwnerPort {
     if (expectedClient && client !== expectedClient) throw new Error('Codex client changed')
     await this.loadedThreads.ensure(client, threadId, signal)
     if (this.activeClients.get(userId) !== client) throw new Error('Codex client changed')
-  }
-
-  private async clientFrom(userId: string, instancePromise: Promise<Instance>) {
-    try {
-      return (await instancePromise).client
-    } catch (error) {
-      if (this.instances.get(userId) === instancePromise) this.instances.delete(userId)
-      throw error
-    }
   }
 
   async shutdown() {
@@ -373,72 +262,47 @@ export class CodexManager implements CodexOwnerPort {
     return this.turnScheduler.cancel(userId, taskId)
   }
 
-  private async startProcess(
-    userId: string,
-    _projectId: string,
-    credentialId: string,
-  ): Promise<Instance> {
-    const instance = await startCodexProcess(
-      {
-        config: this.config,
-        workspace: this.workspace,
-        runtime: this.runtime,
-        injectedTransport: this.injectedTransport,
-        transportFactory: this.transportFactory,
-        attach: (client, endpointHost) => {
-          this.activeClients.set(userId, client)
-          client.onEvent((message) => {
-            if (this.activeClients.get(userId) !== client) return
-            const params = isRecord(message.params) ? message.params : undefined
-            if (
-              message.method === 'thread/closed' ||
-              message.method === 'thread/archived' ||
-              message.method === 'thread/deleted' ||
-              (message.method === 'thread/status/changed' &&
-                isRecord(params?.status) &&
-                params.status.type === 'notLoaded')
-            ) {
-              if (typeof params?.threadId === 'string')
-                this.loadedThreads.invalidate(client, params.threadId)
-            }
+  private startProcess(userId: string) {
+    return startCodexProcess({
+      paths: this.paths,
+      transportFactory: this.transportFactory,
+      attach: (client) => {
+        this.activeClients.set(userId, client)
+        client.onEvent((message) => {
+          if (this.activeClients.get(userId) !== client) return
+          const params = isRecord(message.params) ? message.params : undefined
+          if (
+            message.method === 'thread/closed' ||
+            message.method === 'thread/archived' ||
+            message.method === 'thread/deleted' ||
+            (message.method === 'thread/status/changed' &&
+              isRecord(params?.status) &&
+              params.status.type === 'notLoaded')
+          ) {
+            if (typeof params?.threadId === 'string')
+              this.loadedThreads.invalidate(client, params.threadId)
+          }
+        })
+        client.onClose((error) => {
+          if (this.stopping.delete(client) || this.activeClients.get(userId) !== client) return
+          this.processEvents.failActiveTurns(userId, client)
+          this.processEvents.detach(userId, client)
+          this.loadedThreads.clear(client)
+          this.activeClients.delete(userId)
+          if (this.getStatus(userId).status === 'starting') return
+          this.instances.delete(userId)
+          this.turnScheduler.rejectUser(userId, error)
+          this.lifecycle.set(userId, {
+            ...this.getStatus(userId),
+            status: 'failed',
+            error: 'Codex App Server exited',
           })
-          client.onClose(() => {
-            if (this.stopping.delete(client)) {
-              return
-            }
-            if (this.activeClients.get(userId) !== client) return
-            this.processEvents.failActiveTurns(userId, client)
-            this.loadedThreads.clear(client)
-            if (this.activeClients.get(userId) === client) {
-              this.activeClients.delete(userId)
-              this.instances.delete(userId)
-            }
-            this.turnScheduler.rejectUser(userId, new Error('Codex App Server exited'))
-            const current = this.lifecycle.get(userId)
-            this.lifecycle.set(userId, {
-              status: 'failed',
-              projectId: current?.projectId ?? null,
-              activeCredentialId: current?.activeCredentialId ?? null,
-              pendingCredentialId: current?.pendingCredentialId ?? null,
-              restartRequired: current?.restartRequired ?? false,
-              error: 'Codex App Server exited',
-            })
-          })
-          this.processEvents.attach(userId, client, endpointHost)
-        },
+          // oxlint-disable-next-line promise/no-promise-in-callback -- Process exit is a callback, while cleanup is owned by CodexManager.
+          void client.stop().catch(() => undefined)
+        })
+        this.processEvents.attach(userId, client)
       },
-      userId,
-      credentialId,
-    )
-    const { client } = instance
-    this.activeClients.set(userId, client)
-    return { client, credentialId }
-  }
-
-  private startWithRuntimeFallback(userId: string, projectId: string, credentialId: string) {
-    return startWithRuntimeFallback(this.runtime, () =>
-      this.startProcess(userId, projectId, credentialId),
-    )
+    })
   }
 }
 

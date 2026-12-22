@@ -34,7 +34,7 @@
 - [登录页源码](../../packages/app/src/app/composition/screens/login-screen.tsx)：远程连接与登录链接；本机直接进入工作台。
 - [路由源码](../../packages/app/src/app/entry/route-components.tsx)：入口跳转与链接兑换。
 - [会话失效处理](../../packages/app/src/app/entry/auth-expiry-handler.tsx)：清理受影响的 session 并返回登录页。
-- [连接设置源码](../../packages/app/src/app/settings/connection/connection-screen.tsx)：Passkey、登录链接与设备管理入口。
+- [连接设置源码](../../packages/app/src/app/settings/connection/connection-screen.tsx)：登录链接与设备管理入口。
 
 源码用于核对当前 UI，不代替架构契约。后续实施前应重新核对相关源码，尤其是并行开发中的连接设置。
 
@@ -42,10 +42,10 @@
 
 | 场景 | 当前实现 |
 | --- | --- |
-| 本地入口 | `localhost` 与 `127.0.0.1` 直接连接本机 Owner；不显示登录或本地 Passkey |
+| 本地入口 | `localhost` 与 `127.0.0.1` 直接连接本机 Owner；不显示远程登录操作 |
 | 远程入口 | 从浏览器读取 connection profiles，展示连接名称、上次连接时间及操作 |
-| 连接已有 profile | 优先使用已保存 session；未认证时在身份绑定的已知连接上尝试远程 Passkey |
-| 测试连接 | 检查连接链路与当前授权/session 状态，不触发 Passkey 或设备登记 |
+| 连接已有 profile | 优先恢复有效的已保存 session；session 过期或设备撤销后需新的本机登录链接 |
+| 测试连接 | 检查连接链路与当前授权/session 状态，不登记设备 |
 | 新浏览器 | 通过 Owner 签发的一次性登录链接接入；链接可以表现为 URL 或 QR，已登录浏览器复用设备身份 |
 | 链接处理 | `/app/enroll?ref=…` 自动兑换链接；首次登记设备，重复登录复用设备身份，保存连接和 session，然后进入工作台 |
 | 登录页带链接参数 | 远程登录页的 `ref` 分支提供“继续”操作，跳转到链接处理页 |
@@ -53,14 +53,13 @@
 | 移除连接 | 尝试通过现有 session 撤销设备；即使无法联系工作台，也会清理此浏览器的连接资料与 secrets |
 | 会话失效返回 | 失效处理清理受影响的 session 并回到 `/login`，没有向登录页传递可直接用于标题的具体失效原因 |
 
-当前登录页主要使用英文，辅助操作并列显示。链接处理页使用独立卡片样式。连接列表缺少独立的读取中展示；无 session 时现有说明统一指向新登录链接，与连接流程可能继续使用远程 Passkey 的能力不完全一致。这些是目标设计需要解决的差异。
+当前登录页主要使用英文，辅助操作并列显示。链接处理页使用独立卡片样式。连接列表缺少独立的读取中展示；无 session 时现有说明统一指向新登录链接。这些是目标设计需要解决的差异。
 
 ### 2.3 不改变的产品约束
 
 - 产品是单 Owner 工作台。浏览器可以保存多个连接记录，不把列表扩展为多 Owner 节点管理产品。
-- 新浏览器需要一次性登录链接建立设备信任。跨设备同步的 Passkey 不替代首次设备加入。
+- 新浏览器与失效 session 重新登录均需由 Owner 本机或管理 CLI 签发一次性登录链接。
 - 本机来源检测只选择直连 UI；服务端仍独立校验 loopback peer、Host 与 Origin。
-- 远程 Passkey 只用于已登记设备重新认证；首次加入仍需要一次性登录链接。
 - 登录入口可通过摄像头扫描、选择二维码图片或粘贴完整的一次性 enrollment 链接接入；图片仅在本地识别，不上传。
 - Owner code、fingerprint、恢复码、手工 token 输入和普通登录 QR 不进入入口 UI。
 - 不根据页面可达、上次连接时间或本地 session 存在与否推断工作台实时在线。
@@ -99,7 +98,7 @@
 
 更多菜单按“测试连接、退出此连接的会话、从此浏览器移除连接”排列，最后一项使用现有 destructive 表达。按钮的可访问名称包含对应连接名称。退出仅作用于所选连接；移除不能承诺远程撤销一定成功。
 
-沿用现有操作资格与串行处理约束：未配对记录不能连接，无 session 时退出不可用，操作进行中避免重复提交。无 session 本身不意味着设备信任失效，也不能成为禁止尝试远程 Passkey 的理由。菜单仅调整操作组织，不新增确认流程或改变清理语义。
+沿用现有操作资格与串行处理约束：未配对记录不能连接，无 session 时退出不可用，操作进行中避免重复提交。过期或撤销的 session 需要新的 Owner 本机邀请。菜单仅调整操作组织，不新增确认流程或改变清理语义。
 
 ### 3.4 动效与无障碍
 
@@ -107,7 +106,7 @@
 
 不使用磁吸按钮、缩放悬停、错误震动、背景失焦或长时间编排。认证成功后立即执行现有导航，不增加最短播放时长、成功页停留或再次确认。
 
-启用 `prefers-reduced-motion` 时取消装饰性入场、位移及旋转，用即时状态和文字表达进度。保留语义化按钮、可见 focus、菜单键盘操作和帮助展开语义；不设置全局 Enter/Space 登录监听，不自动触发 Passkey，不抢占系统认证弹窗焦点。
+启用 `prefers-reduced-motion` 时取消装饰性入场、位移及旋转，用即时状态和文字表达进度。保留语义化按钮、可见 focus、菜单键盘操作和帮助展开语义；不设置全局 Enter/Space 登录监听。
 
 加载与操作反馈使用 `role="status"` / 合适的 live region；错误使用 `role="alert"`，不只通过颜色传达。图标与文字重复含义时作为装饰隐藏。
 
@@ -117,12 +116,11 @@
 
 | 情境 | 页面标题 | 说明与内容 | 主操作及反馈 |
 | --- | --- | --- | --- |
-| 本机入口 | 直接打开工作台 | 本机 Owner 服务连接状态由工作台呈现 | 不显示登录或本地 Passkey 操作 |
+| 本机入口 | 直接打开工作台 | 本机 Owner 服务连接状态由工作台呈现 | 不显示远程登录操作 |
 | 远程连接读取中 | 打开你的工作台 | “正在读取已保存的连接…” | 暂不显示空列表或首次接入指引 |
 | 远程读取失败 | 打开你的工作台 | 显示读取失败与重试操作；不当作没有连接 | 重试读取 |
 | 远程已有连接 | 打开你的工作台 | 说明选择已保存的连接，展示连接列表 | 每项“连接”，更多菜单承载辅助操作 |
 | 远程连接中 | 保持原标题 | 对应连接项显示“正在连接…” | 连接按钮显示忙碌状态，保留其余内容 |
-| 远程需要 Passkey | 保持原标题 | 对应连接项显示“请完成身份验证” | 仅在连接流程确定需要认证时调用 Passkey |
 | 远程没有连接 | 将此浏览器连接到工作台 | 默认展示下述两步指引 | 无虚假的“立即连接”按钮；提供详细帮助展开项 |
 | 登录页携带链接 | 登录此浏览器 | 说明链接将登录此浏览器并保存连接 | 继续；沿用现有跳转进入链接处理页 |
 | 链接处理中 | 正在登录 | “完成后会自动打开工作台。” | 真实处理状态，不显示虚构的分段握手进度 |
@@ -135,7 +133,7 @@
 
 默认直接展示两步，不要求用户先发现隐藏操作：
 
-1. 在已登录设备的“设置 → Connection → Sign-in link”中创建登录链接；没有可用的已登录设备时，在运行 Codex Web 的电脑上使用 CLI 获取登录链接。
+1. 在运行 Codex Web 的电脑上通过本机 Settings → Connection、启动控制台或 CLI 创建登录链接。
 2. 在此浏览器打开登录链接，或使用设备系统扫描登录二维码后在目标浏览器打开。
 
 接着说明：“登录链接仅可使用一次，五分钟内有效。请只打开你自己生成或确认来源的链接。”
@@ -150,12 +148,10 @@
 
 | 已确认的情形 | 恢复方式与表达约束 |
 | --- | --- |
-| 已保存连接没有 session | 允许现有连接流程按需尝试远程 Passkey；提示“连接时可能需要再次验证身份”，不直接要求新登录链接 |
-| 可确认的 session 过期或失效 | 提示重新验证后继续；不宣称工作区、聊天内容或设备绑定已删除 |
-| 明确取消的认证 | 保留当前页面和连接，提示“验证未完成，你可以再试一次”；不做破坏性清理 |
+| 已保存连接没有 session | 保留连接资料并引导从 Owner 本机或 CLI 获取新的登录链接 |
+| 可确认的 session 过期或失效 | 引导通过 Owner 本机或 CLI 获取新的登录链接；不宣称工作区、聊天内容或设备绑定已删除 |
 | 浏览器返回 NotAllowedError | 可能是取消、超时或环境限制；使用中性提示，不无条件吞掉错误或认定用户主动取消 |
-| 网络中断或超时 | 提供重试；未确认前不宣称运行 Codex Web 的电脑离线，不自动要求重新登录 |
-| 缺少远程 Passkey | 按现有认证错误说明，从已登录设备配置远程 Passkey，或通过新登录链接再次登录；不伪造未认证注册入口 |
+| 网络中断或超时 | 提供重试；未确认前不宣称运行 Codex Web 的电脑离线 |
 | 已确认设备撤销、信任绑定失效或记录不可用 | 说明需要新的登录链接；不允许忽略身份不匹配继续连接 |
 | 链接已确认无效、过期、已使用或被取消 | 引导获取新的登录链接；不把重复尝试同一失效链接作为主操作 |
 | 链接错误原因不明确 | 保留现有已知错误信息，提供手动重试与返回入口；不推断设备已成功加入 |
@@ -215,10 +211,10 @@
 | 返回 | 返回入口 | Back to sign-in |
 | 展开帮助 | 查看详细步骤 | View detailed steps |
 | 收起帮助 | 收起详细步骤 | Hide detailed steps |
-| 首次接入步骤一 | 在已登录设备的“设置 → Connection → Sign-in link”中创建登录链接；也可在运行 Codex Web 的电脑上使用 CLI 获取登录链接。 | Create a sign-in link on a signed-in device under Settings → Connection → Sign-in link, or use the CLI on the computer running Codex Web. |
+| 首次接入步骤一 | 在运行 Codex Web 的电脑上通过 Settings → Connection、启动控制台或 CLI 创建登录链接。 | Create a sign-in link from Settings → Connection, the startup console, or the CLI on the computer running Codex Web. |
 | 首次接入步骤二 | 在此浏览器打开登录链接，或使用设备系统扫描登录二维码后在目标浏览器打开。 | Open the sign-in link in this browser, or scan its QR code with your device and open it in the browser you want to sign in. |
 | 链接说明 | 登录链接仅可使用一次，五分钟内有效。请只打开你自己生成或确认来源的链接。 | Sign-in links work once and expire after five minutes. Only open links you created or whose source you have verified. |
-| 展开帮助正文 | 在连接设置中点击“Create sign-in link”，使用“Copy link”将链接发送到目标设备，并在希望登录的浏览器中打开。如果没有可用的已登录设备，请回到运行 Codex Web 的电脑，使用 CLI 获取登录链接。 | In Connection settings, select “Create sign-in link”, then use “Copy link” to send the link to your target device. Open it in the browser you want to sign in. If no signed-in device is available, use the CLI on the computer running Codex Web to obtain a sign-in link. |
+| 展开帮助正文 | 在连接设置中点击“Create sign-in link”，使用“Copy link”将链接发送到目标设备，并在希望登录的浏览器中打开。也可在启动控制台或 CLI 中创建链接。 | In Connection settings, select “Create sign-in link”, then use “Copy link” to send it to the target device and open it in the browser you want to sign in. The startup console and CLI can also create a sign-in link. |
 
 错误原因与恢复建议遵循第 4.3 节；已存在的具体错误映射优先于通用失败句。不要用通用文案覆盖身份不匹配、设备撤销等已有的明确错误。
 
@@ -230,7 +226,7 @@
 
 - [ ] 本机入口直接进入工作台；远程已有连接、远程无连接、登录页带链接及链接处理页均遵循状态表。
 - [ ] 列表读取中不闪现首次接入指引；读取失败有重试，不误报没有连接。
-- [ ] 远程优先恢复 session，仅在需要时进行 Passkey 认证；无 session 不统一导向新登录链接。
+- [ ] 远程先恢复有效 session；session 过期或设备撤销时统一引导使用 Owner 本机或 CLI 签发的新登录链接。
 - [ ] 连接是显式主操作；测试、退出和移除位于可用键盘操作的更多菜单，作用范围清楚。
 - [ ] 新浏览器默认看到简短步骤，展开帮助引用当前真实设置入口；扫码、选择二维码图片和输入完整登录链接都只接受当前站点的有效 enrollment 链接。
 - [ ] 独立 PWA 可以扫码、选图或输入登录链接完成接入，无需修改浏览器地址栏；扫描取消、切到后台及识别失败不会泄漏或遗留摄像头资源。

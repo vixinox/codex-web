@@ -51,14 +51,11 @@ void test('v2 identities, attach proofs, and paired tokens bind to the intended 
   const token = await signPairedClientToken(owner.privateKey, claims)
   assert.deepEqual(
     await verifyPairedClientToken(token, serialized.publicKey, claims, { now: 999 }),
-    { ...claims, expired: false },
+    claims,
   )
-  assert.deepEqual(
-    await verifyPairedClientToken(token, serialized.publicKey, claims, {
-      now: 1_000,
-      allowExpired: true,
-    }),
-    { ...claims, expired: true },
+  assert.equal(
+    await verifyPairedClientToken(token, serialized.publicKey, claims, { now: 1_000 }),
+    null,
   )
   assert.equal(
     await verifyPairedClientToken(

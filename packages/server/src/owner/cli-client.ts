@@ -2,8 +2,8 @@ import type { ServerConfig } from '../config.js'
 import { ownerIpcEndpoint, sendOwnerIpcRequest } from './ipc.js'
 
 /** The CLI never owns an Owner runtime; all management state belongs to the running server. */
-export async function connectOwnerCli(config: Pick<ServerConfig, 'dataRoot'>) {
-  const endpoint = ownerIpcEndpoint(config.dataRoot)
+export async function connectOwnerCli(config: Pick<ServerConfig, 'webDataRoot'>) {
+  const endpoint = ownerIpcEndpoint(config.webDataRoot)
   try {
     const deadline = Date.now() + 5_000
     while (true) {

@@ -18,7 +18,7 @@
 
 ### Persistence and lifecycle
 
-用于 SQLite schema、event store、cursor/replay/reset、restart、runtime manager、WebSocket、Relay connection、timeout 和 cleanup。此类测试可以慢，但必须使用最小 fixture；不能让每个普通行为测试重复执行 schema 初始化或启动外部进程。
+用于原子 JSON state、cursor/reset、restart、Codex process、WebSocket、Relay connection、timeout 和 cleanup。此类测试可以慢，但必须使用最小 fixture；不能让每个普通行为测试重复启动外部进程。
 
 ### Manual acceptance
 
@@ -66,7 +66,7 @@ Fixture 使用真实接口检查和完整默认实现；未使用的服务方法
 ## Fixture 与速度
 
 - Fast unit 和 contract 测试默认不访问网络、不启动进程、不执行 `drizzle-kit`。
-- SQLite 测试复用轻量临时数据库 fixture；真实 schema 初始化只在专门的 database/startup 测试中验证。
+- Owner file-state 测试使用隔离临时目录并验证失败时 fail closed；Codex-owned state 不作为 Web 测试 fixture 打开或修改。
 - 进程、socket、timer、临时目录和数据库必须在测试结束时关闭或删除；失败也必须 cleanup。
 - 使用 fake timers 必须在 `finally`/测试 cleanup 中恢复真实时钟，避免失败污染其他案例；只模拟当前边界需要控制的 timer。
 - 需要异步等待时优先使用可控 promise/事件，不使用无上限轮询或不必要的真实 sleep。

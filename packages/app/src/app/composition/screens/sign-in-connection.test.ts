@@ -1,12 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createOwnerRuntime, type OwnerRuntime } from '@/lib/owner-ws/owner-runtime'
-import { authenticateWithPasskey } from '@/lib/remote/admission'
 import {
   loadConnectionProfile,
   loadConnectionProfileSession,
-  isPairedClientTokenExpired,
-  saveConnectionProfileSession,
-  saveRecoveredConnection,
   updateConnectionProfileLastConnected,
 } from '@/lib/remote/device-key-store'
 import { createRelayOwnerSocket } from '@/lib/remote/relay-owner-socket'
@@ -14,17 +10,13 @@ import { connectSavedProfile } from './sign-in-connection'
 
 vi.mock('@/lib/owner-ws/owner-runtime', () => ({ createOwnerRuntime: vi.fn() }))
 vi.mock('@/lib/remote/relay-owner-socket', () => ({ createRelayOwnerSocket: vi.fn() }))
-vi.mock('@/lib/remote/admission', () => ({ authenticateWithPasskey: vi.fn() }))
 vi.mock('@/lib/remote/device-key-store', () => ({
   loadConnectionProfile: vi.fn(),
   loadConnectionProfileSession: vi.fn(),
-  saveConnectionProfileSession: vi.fn(),
-  saveRecoveredConnection: vi.fn(),
-  isPairedClientTokenExpired: vi.fn(() => false),
   updateConnectionProfileLastConnected: vi.fn(),
 }))
 
-describe('saved connection sign-in choices', () => {
+describe('saved connection admission', () => {
   const runtime: Omit<OwnerRuntime, 'authenticated'> & {
     authenticated: boolean
     connect: ReturnType<typeof vi.fn>
@@ -46,7 +38,7 @@ describe('saved connection sign-in choices', () => {
     subscribeNotification: vi.fn(),
     subscribe: vi.fn(),
   } satisfies OwnerRuntime
-  const onVerifying = vi.fn()
+
   beforeEach(async () => {
     vi.resetAllMocks()
     runtime.authenticated = false
@@ -78,138 +70,53 @@ describe('saved connection sign-in choices', () => {
       expiresAt: '2099-01-01T00:00:00Z',
       ownerId: 'owner',
     })
-    vi.mocked(authenticateWithPasskey).mockResolvedValue({
-      token: 'test-new-session',
-      expiresAt: '2099-01-01T00:00:00Z',
-      ownerId: 'owner',
-    })
   })
 
-  it('explicit Passkey sign-in cannot be bypassed by a cached session or an authenticated runtime', async () => {
+  it('resumes an authenticated saved session', async () => {
     runtime.authenticated = true
-    const result = await connectSavedProfile('saved', 'passkey', 'en', onVerifying)
-    expect(result).toEqual({ kind: 'authenticated', ownerId: 'owner' })
-    expect(loadConnectionProfileSession).not.toHaveBeenCalled()
-    expect(runtime.connect.mock.calls[0][0]).not.toHaveProperty('sessionToken')
-    expect(authenticateWithPasskey).toHaveBeenCalledWith(runtime)
-    expect(onVerifying).toHaveBeenCalledOnce()
-    expect(saveConnectionProfileSession).toHaveBeenCalledWith('saved', {
-      token: 'test-new-session',
-      expiresAt: '2099-01-01T00:00:00Z',
-    })
-    expect(runtime.close).toHaveBeenCalledOnce()
-  })
-
-  it('restores an accepted session without opening a Passkey prompt', async () => {
-    runtime.authenticated = true
-    expect(await connectSavedProfile('saved', 'resume', 'en', onVerifying)).toEqual({
+    expect(await connectSavedProfile('saved', 'resume', 'en')).toEqual({
       kind: 'authenticated',
       ownerId: 'owner',
     })
     expect(runtime.connect.mock.calls[0][0]).toHaveProperty('sessionToken', 'test-session')
-    expect(authenticateWithPasskey).not.toHaveBeenCalled()
-  })
-
-  it('leaves rejected session recovery to an explicit Passkey click', async () => {
-    expect(await connectSavedProfile('saved', 'resume', 'en', onVerifying)).toEqual({
-      kind: 'verification-required',
-    })
-    expect(authenticateWithPasskey).not.toHaveBeenCalled()
-    expect(saveConnectionProfileSession).not.toHaveBeenCalled()
-    expect(updateConnectionProfileLastConnected).not.toHaveBeenCalled()
+    expect(updateConnectionProfileLastConnected).toHaveBeenCalledWith('saved')
     expect(runtime.close).toHaveBeenCalledOnce()
   })
 
-  it('handles a session expiring between render and click without connecting or prompting', async () => {
+  it('requires a fresh local sign-in link when the saved session is unavailable', async () => {
     vi.mocked(loadConnectionProfileSession).mockResolvedValue(null)
-    expect(await connectSavedProfile('saved', 'resume', 'en', onVerifying)).toEqual({
+    expect(await connectSavedProfile('saved', 'resume', 'en')).toEqual({
       kind: 'verification-required',
     })
     expect(createOwnerRuntime).not.toHaveBeenCalled()
-    expect(authenticateWithPasskey).not.toHaveBeenCalled()
+    expect(updateConnectionProfileLastConnected).not.toHaveBeenCalled()
   })
 
-  it('tests reachability without authenticating or changing last-connected history', async () => {
-    expect(await connectSavedProfile('saved', 'test', 'en', onVerifying)).toEqual({
+  it('tests reachability without saving a session or changing last-connected history', async () => {
+    expect(await connectSavedProfile('saved', 'test', 'en')).toEqual({
       kind: 'tested',
       authenticated: false,
     })
-    expect(authenticateWithPasskey).not.toHaveBeenCalled()
-    expect(saveConnectionProfileSession).not.toHaveBeenCalled()
     expect(updateConnectionProfileLastConnected).not.toHaveBeenCalled()
   })
 
-  it('rejects an owner mismatch before saving the new session', async () => {
-    vi.mocked(authenticateWithPasskey).mockResolvedValue({
-      token: 'test-new-session',
-      expiresAt: '2099-01-01T00:00:00Z',
-      ownerId: 'different-owner',
-    })
-    await expect(connectSavedProfile('saved', 'passkey', 'en', onVerifying)).rejects.toThrow()
-    expect(saveConnectionProfileSession).not.toHaveBeenCalled()
-    expect(runtime.close).toHaveBeenCalledOnce()
-  })
-
-  it('preserves an existing session when verification is incomplete and closes the transport', async () => {
-    vi.mocked(authenticateWithPasskey).mockRejectedValue(
-      new DOMException('Timed out.', 'NotAllowedError'),
-    )
-    await expect(connectSavedProfile('saved', 'passkey', 'en', onVerifying)).rejects.toMatchObject({
-      name: 'NotAllowedError',
-    })
-    expect(saveConnectionProfileSession).not.toHaveBeenCalled()
-    expect(updateConnectionProfileLastConnected).not.toHaveBeenCalled()
-    expect(runtime.close).toHaveBeenCalledOnce()
-  })
-
-  it('never offers a Passkey path to an unregistered profile', async () => {
+  it('does not connect when the browser has no paired profile', async () => {
     vi.mocked(loadConnectionProfile).mockResolvedValue(null)
-    await expect(connectSavedProfile('saved', 'passkey', 'en', onVerifying)).rejects.toThrow()
+    await expect(connectSavedProfile('saved', 'resume', 'en')).rejects.toThrow()
     expect(createOwnerRuntime).not.toHaveBeenCalled()
-    expect(authenticateWithPasskey).not.toHaveBeenCalled()
   })
-  it('recovers an expired paired token through reauth and saves both replacement credentials', async () => {
-    vi.mocked(isPairedClientTokenExpired).mockReturnValue(true)
+
+  it('does not offer Relay reauthentication for expired credentials', async () => {
+    runtime.authenticated = true
     vi.mocked(createOwnerRuntime).mockImplementation((factory) => {
-      if (!factory) throw new Error('Missing relay factory')
+      if (!factory) throw new Error('Missing runtime socket factory')
       factory('wss://relay.example/ws')
       return runtime
     })
-    vi.mocked(authenticateWithPasskey).mockResolvedValue({
-      ownerId: 'owner',
-      token: 'new-session',
-      expiresAt: '2099-01-01T00:00:00Z',
-      clientToken: 'new-pairing',
-    })
-    await connectSavedProfile('saved', 'passkey', 'en', onVerifying)
+    await connectSavedProfile('saved', 'test', 'en')
     expect(createRelayOwnerSocket).toHaveBeenCalledWith(
       'wss://relay.example/ws',
-      expect.objectContaining({ reauth: true, clientToken: 'test-pairing' }),
+      expect.not.objectContaining({ reauth: expect.anything() }),
     )
-    expect(saveRecoveredConnection).toHaveBeenCalledExactlyOnceWith('saved', {
-      token: 'new-session',
-      expiresAt: '2099-01-01T00:00:00Z',
-      clientToken: 'new-pairing',
-    })
-    expect(saveConnectionProfileSession).not.toHaveBeenCalled()
-  })
-  it('rejects expired-token recovery without a new paired token and preserves credentials', async () => {
-    vi.mocked(isPairedClientTokenExpired).mockReturnValue(true)
-    await expect(connectSavedProfile('saved', 'passkey', 'en', onVerifying)).rejects.toThrow()
-    expect(saveRecoveredConnection).not.toHaveBeenCalled()
-    expect(saveConnectionProfileSession).not.toHaveBeenCalled()
-    expect(updateConnectionProfileLastConnected).not.toHaveBeenCalled()
-    expect(runtime.close).toHaveBeenCalledOnce()
-  })
-
-  it('preserves credentials when expired-token Passkey verification fails', async () => {
-    vi.mocked(isPairedClientTokenExpired).mockReturnValue(true)
-    const failure = new Error('synthetic verification failure')
-    vi.mocked(authenticateWithPasskey).mockRejectedValue(failure)
-    await expect(connectSavedProfile('saved', 'passkey', 'en', onVerifying)).rejects.toBe(failure)
-    expect(saveRecoveredConnection).not.toHaveBeenCalled()
-    expect(saveConnectionProfileSession).not.toHaveBeenCalled()
-    expect(updateConnectionProfileLastConnected).not.toHaveBeenCalled()
-    expect(runtime.close).toHaveBeenCalledOnce()
   })
 })

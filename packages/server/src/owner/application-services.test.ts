@@ -1,9 +1,8 @@
 import { eventFixture } from '../test/quality-fixtures.js'
-import { workspaceFixture, codexFixture, methodContext } from '../test/quality-fixtures.js'
+import { codexFixture, methodContext } from '../test/quality-fixtures.js'
 import { toSourceId, toSourceEventId } from '@codex-web/conversation'
 import { CodexRpcRequestError } from '../codex/rpc-client.js'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -13,23 +12,11 @@ import { EventHub } from '../codex/event-hub.js'
 import type { EventIdentity } from '@codex-web/conversation'
 import { toConversationId, toTurnId, toInteractionId } from '@codex-web/conversation'
 import { applyChange, createConversationState } from '@codex-web/conversation'
-import { createDatabase, prepareOwnerDatabase } from '../database.js'
-import type { ServerConfig } from '../config.js'
-import { owner } from '../db/schema.js'
 import { isConversationChange, parseOwnerStreamEvent } from '@codex-web/protocol/owner'
 import { createOwnerApplicationServices } from './application-services.js'
 import { createOwnerMethodRegistry } from './methods.js'
-import { OwnerMethodError, type OwnerTransport } from './session-runtime.js'
-
-function testConfig(dataRoot: string): ServerConfig {
-  return {
-    host: '127.0.0.1',
-    port: 3000,
-    trustedOrigins: ['http://localhost:5173'],
-    dataRoot,
-    credentialEncryptionKey: 'test-key',
-  }
-}
+import { OwnerMethodError } from './errors.js'
+import type { OwnerTransport } from './session-runtime.js'
 
 void test('streams a domain event envelope through Owner WS events.subscribe', async () => {
   const event = {
@@ -38,7 +25,7 @@ void test('streams a domain event envelope through Owner WS events.subscribe', a
   }
   const services = createOwnerApplicationServices(
     {
-      workspace: workspaceFixture({ getOnlyOwnerId: async () => 'owner-a' }),
+      ownerId: 'owner-a',
       codex: codexFixture({
         events: eventFixture({
           latestEventId: () => 0,
@@ -171,12 +158,7 @@ void test('reconciles materialized messages, buffered deltas, and interactions a
   }
   const services = createOwnerApplicationServices(
     {
-      workspace: workspaceFixture({
-        getOnlyOwnerId: async () => ownerId,
-        getUserRoot: () => userRoot,
-        getProject: async () => ({ id: projectId, path: cwd, name: 'Synthetic project' }),
-        listProjectLocations: async () => [{ id: projectId, path: cwd }],
-      }),
+      ownerId,
       codex: codexFixture({
         events,
         getReady: async () => ({
@@ -218,6 +200,7 @@ void test('reconciles materialized messages, buffered deltas, and interactions a
               thread: {
                 id: threadId,
                 cwd,
+                projectId,
                 turns: [
                   {
                     id: turnId,
@@ -289,12 +272,7 @@ void test('typed Conversation commands require Owner and thread authorization be
   const mutations: unknown[] = []
   const services = createOwnerApplicationServices(
     {
-      workspace: workspaceFixture({
-        getOnlyOwnerId: async () => 'owner-commands',
-        getUserRoot: () => root,
-        listProjectLocations: async () => [],
-        getProject: async () => undefined,
-      }),
+      ownerId: 'owner-commands',
       codex: codexFixture({
         modelCatalog: async () => [
           {
@@ -309,8 +287,10 @@ void test('typed Conversation commands require Owner and thread authorization be
         ensureThread: async () => undefined,
         getReady: async () => ({
           request: async (method: string, params: Record<string, unknown>) => {
-            if (method === 'thread/read') return { thread: { id: params.threadId, cwd: root } }
-            if (method === 'thread/list') return { data: [{ id: 'owned', cwd: root }] }
+            if (method === 'thread/read')
+              return { thread: { id: params.threadId, cwd: root, projectId: 'project-1' } }
+            if (method === 'thread/list')
+              return { data: [{ id: 'owned', cwd: root, projectId: 'project-1' }] }
             mutations.push([method, params])
             if (method === 'turn/steer') {
               if (params.expectedTurnId === 'rejected')
@@ -336,7 +316,7 @@ void test('typed Conversation commands require Owner and thread authorization be
           subscribeFrom: async () => () => undefined,
           threadHistory: async () => [],
           isHealthy: () => true,
-          captureThreadSnapshot: async () => ({ history: [], sequence: 0 }),
+          captureThreadSnapshot: async () => ({ history: [], sequence: 0, gapThrough: 0 }),
           subscribe: () => () => true,
         }),
       }),
@@ -353,7 +333,7 @@ void test('typed Conversation commands require Owner and thread authorization be
     type: 'turn.start',
     conversationId: 'owned',
     input: [{ type: 'text', id: 'part-1', text: '  Synthetic prompt  ' }],
-    projectId: null,
+    projectId: 'project-1',
     model: 'test-model',
     reasoningEffort: 'medium',
     collaborationMode: 'default',
@@ -363,7 +343,7 @@ void test('typed Conversation commands require Owner and thread authorization be
     code: 'owner.auth.unauthorized',
   })
   await assert.rejects(send({ ...start, projectId: 'missing' }), {
-    code: new OwnerMethodError('PROJECT_NOT_FOUND').code,
+    code: new OwnerMethodError('THREAD_NOT_FOUND').code,
   })
   const forbidden = { conversationId: 'outside' }
   const notFound = { code: new OwnerMethodError('THREAD_NOT_FOUND').code }
@@ -450,11 +430,7 @@ void test('lists root threads when the caller sends an explicit null project sco
   const userRoot = path.join(tmpdir(), 'codex-owner-root-threads')
   const services = createOwnerApplicationServices(
     {
-      workspace: workspaceFixture({
-        getOnlyOwnerId: async () => 'owner-root-threads',
-        getUserRoot: () => userRoot,
-        listProjectLocations: async () => [],
-      }),
+      ownerId: 'owner-root-threads',
       codex: codexFixture({
         getReady: async () => ({
           request: async () => ({
@@ -462,6 +438,7 @@ void test('lists root threads when the caller sends an explicit null project sco
               {
                 id: 'thread-root',
                 cwd: userRoot,
+                projectId: null,
                 preview: 'Root chat',
                 createdAt: 1,
                 updatedAt: 2,
@@ -490,56 +467,6 @@ void test('lists root threads when the caller sends an explicit null project sco
   })
 })
 
-void test('reports PASSKEY_REQUIRED when no remote credential is registered', async () => {
-  const dataRoot = mkdtempSync(path.join(tmpdir(), 'codex-owner-passkey-options-'))
-  let database: ReturnType<typeof createDatabase> | undefined
-  try {
-    prepareOwnerDatabase(testConfig(dataRoot))
-    database = createDatabase(testConfig(dataRoot))
-    database.db.insert(owner).values({ id: 'owner-passkey-options' }).run()
-    const services = createOwnerApplicationServices(
-      {
-        workspace: workspaceFixture({ getOnlyOwnerId: async () => 'owner-passkey-options' }),
-        codex: codexFixture({}),
-        ownerId: 'owner-passkey-options',
-        database: database.db,
-      },
-      {
-        trustedOrigins: ['http://localhost:5173'],
-        appOrigin: 'https://app.example.test',
-        rpId: 'app.example.test',
-      },
-    )
-    const transport: OwnerTransport = {
-      kind: 'relay',
-      e2eeVerified: true,
-      pairedDeviceId: 'known-device',
-      send: () => undefined,
-      close: () => undefined,
-      onMessage: () => () => undefined,
-      onClose: () => () => undefined,
-    }
-    const context = methodContext({
-      owner: null,
-      connectionId: 'connection-passkey-options',
-      transport,
-      signal: new AbortController().signal,
-      requestId: 'request-passkey-options',
-      authenticate: () => undefined,
-      unauthenticate: () => undefined,
-    })
-
-    await assert.rejects(
-      services.passkeyAuthenticationOptions(context),
-      (error: unknown) =>
-        error instanceof OwnerMethodError && error.code === 'owner.auth.passkey-required',
-    )
-  } finally {
-    database?.driver.close()
-    rmSync(dataRoot, { recursive: true, force: true })
-  }
-})
-
 void test('lists stable skill paths for a root selection without handle state', async () => {
   const root = path.resolve('synthetic-owner-skills')
   const skill = {
@@ -551,10 +478,12 @@ void test('lists stable skill paths for a root selection without handle state', 
   }
   const services = createOwnerApplicationServices(
     {
-      workspace: workspaceFixture({ getOnlyOwnerId: async () => 'owner', getUserRoot: () => root }),
+      ownerId: 'owner',
       codex: codexFixture({
         getReady: async () => ({
           request: async (method: string, params: unknown) => {
+            if (method === 'project/read')
+              return { project: { id: 'project-1', name: 'Project', roots: [{ path: root }] } }
             assert.equal(method, 'skills/list')
             assert.deepEqual(params, { cwds: [root] })
             return { data: [{ cwd: root, skills: [skill] }] }
@@ -574,6 +503,6 @@ void test('lists stable skill paths for a root selection without handle state', 
       description: 'token=synthetic',
     },
   ]
-  assert.deepEqual(await services.skillsList(context, { projectId: null }), expected)
-  assert.deepEqual(await services.skillsList(context, {}), expected)
+  assert.deepEqual(await services.skillsList(context, { projectId: 'project-1' }), expected)
+  await assert.rejects(services.skillsList(context, {}), { code: 'owner.project.not-found' })
 })

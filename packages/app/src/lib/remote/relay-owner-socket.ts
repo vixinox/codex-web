@@ -4,6 +4,7 @@ import {
   isEncryptedFrame,
   isOwnerIdentity,
   isRelayChallengeFrame,
+  isRelayPairedClientTokenFrame,
   hasRelayVersionMismatch,
   parseFrame,
   RELAY_PROTOCOL_VERSION,
@@ -27,7 +28,7 @@ export type RelayTarget = {
   enrollmentReference?: string
   expectedOwnerPublicKey?: string
   expectedSigningPublicKey?: string
-  reauth?: boolean
+  onPairedToken?: (clientToken: string, sessionExpiresAt: string) => Promise<void>
 }
 
 export function createRelayOwnerSocket(url: string, target: RelayTarget) {
@@ -47,6 +48,7 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
   let transportClosed = false
   let sendChain = Promise.resolve()
   let queuedBytes = 0
+  let clientTokenRefresh = Promise.resolve()
   const attachConnectionId = crypto.randomUUID()
   const queued: string[] = []
   const originalSend = socket.send.bind(socket)
@@ -142,7 +144,6 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
         clientToken: target.clientToken,
         trustEpoch: target.trustEpoch,
         deviceId: target.deviceId,
-        ...(target.reauth ? { admission: 'reauth' as const } : {}),
       }
     }
     originalSend(encodeFrame(frame))
@@ -184,6 +185,25 @@ export function createRelayOwnerSocket(url: string, target: RelayTarget) {
           return undefined
         })
         .catch(() => closeRelaySocket(socket, 'owner_identity_invalid'))
+      return
+    }
+    if (isRelayPairedClientTokenFrame(frame)) {
+      if (
+        frame.connectionId !== connectionId ||
+        frame.deviceId !== target.deviceId ||
+        !isRelayPairedClientTokenFrame(frame)
+      ) {
+        closeRelaySocket(socket, 'invalid_paired_token_refresh')
+        return
+      }
+      clientTokenRefresh = clientTokenRefresh
+        .then(async () => {
+          await target.onPairedToken?.(frame.clientToken, frame.sessionExpiresAt)
+          return undefined
+        })
+        .catch(() => {
+          closeRelaySocket(socket, 'paired_token_persistence_failed')
+        })
       return
     }
     if (frame.type !== 'relay.forward' || frame.connectionId !== connectionId) return

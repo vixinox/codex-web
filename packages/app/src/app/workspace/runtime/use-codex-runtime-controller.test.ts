@@ -8,8 +8,7 @@ vi.mock('@/lib/bridge/owner-runtime', () => ({ getOwnerBridge: () => bridge }))
 it('keeps the last confirmed Codex state when reconnect and refresh reads fail', async () => {
   bridge.request.mockReset().mockResolvedValue({
     status: 'ready',
-    currentCredentialId: 'credential',
-    activeCredentialId: 'credential',
+    error: null,
   })
   const hook = renderHook(({ ready }) => useCodexRuntimeController(ready), {
     initialProps: { ready: true },
@@ -26,8 +25,7 @@ it('keeps the last confirmed Codex state when reconnect and refresh reads fail',
     expect(hook.result.current.model).toEqual(confirmed)
     bridge.request.mockResolvedValue({
       status: 'stopped',
-      currentCredentialId: 'credential',
-      activeCredentialId: null,
+      error: null,
     })
     await act(async () => hook.result.current.refresh())
     expect(hook.result.current.model.status).toBe('stopped')

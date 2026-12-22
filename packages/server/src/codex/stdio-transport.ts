@@ -10,6 +10,7 @@ export type CodexProcessOptions = {
   cwd?: string
   env?: NodeJS.ProcessEnv
   inheritEnv?: boolean
+  windowsVerbatimArguments?: boolean
   lineLimitBytes?: number
   graceMs?: number
   forceMs?: number
@@ -55,6 +56,7 @@ export class CodexStdioTransport {
       stdio: 'pipe',
       detached: process.platform !== 'win32',
       windowsHide: true,
+      windowsVerbatimArguments: options.windowsVerbatimArguments,
     })
     log.info('codex.process.starting', { commandKind: typeof command })
     const stdout = new JsonlDecoder(

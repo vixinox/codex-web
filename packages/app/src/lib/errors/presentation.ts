@@ -43,18 +43,6 @@ export const OWNER_ERROR_COPY: Record<OwnerErrorCode, LocalizedCopy> = {
     en: 'Owner authentication is temporarily unavailable. Try again.',
     zh: 'Owner 身份验证暂时不可用，请重试。',
   },
-  [TelemetryErrorCode.ownerAuthPasskeyInvalid]: {
-    en: 'The Passkey could not be verified. Try again.',
-    zh: '无法验证此 Passkey，请重试。',
-  },
-  [TelemetryErrorCode.ownerAuthPasskeyRequired]: {
-    en: 'A Passkey is required to continue.',
-    zh: '需要 Passkey 才能继续。',
-  },
-  [TelemetryErrorCode.ownerAuthChallengeExpired]: {
-    en: 'The sign-in request expired. Start again.',
-    zh: '登录请求已过期，请重新开始。',
-  },
   [TelemetryErrorCode.ownerAuthSessionRevoked]: {
     en: 'This session is no longer active. Sign in again.',
     zh: '此会话已失效，请重新登录。',
@@ -62,10 +50,6 @@ export const OWNER_ERROR_COPY: Record<OwnerErrorCode, LocalizedCopy> = {
   [TelemetryErrorCode.ownerAuthSessionExpired]: {
     en: 'Your session expired. Sign in again.',
     zh: '会话已过期，请重新登录。',
-  },
-  [TelemetryErrorCode.ownerAuthStepUpRequired]: {
-    en: 'Sign in again to confirm this action.',
-    zh: '请重新登录以确认此操作。',
   },
   [TelemetryErrorCode.ownerEnrollmentTicketInvalid]: {
     en: 'This enrollment ticket is invalid or has expired.',
@@ -118,14 +102,6 @@ export const OWNER_ERROR_COPY: Record<OwnerErrorCode, LocalizedCopy> = {
   [TelemetryErrorCode.ownerSetupAlreadyInitialized]: {
     en: 'Owner setup has already been completed.',
     zh: 'Owner 初始化已完成。',
-  },
-  [TelemetryErrorCode.ownerCredentialInvalid]: {
-    en: 'The credential is invalid. Check it and try again.',
-    zh: '凭据无效，请检查后重试。',
-  },
-  [TelemetryErrorCode.ownerCredentialNotFound]: {
-    en: 'The credential could not be found.',
-    zh: '找不到此凭据。',
   },
   [TelemetryErrorCode.ownerProjectNotFound]: {
     en: 'The project could not be found. Refresh the workspace and try again.',
@@ -198,10 +174,6 @@ const APP_ERROR_COPY: Record<AppLocalErrorCode, LocalizedCopy> = {
     en: 'Owner sent an invalid message. Reconnect and try again.',
     zh: 'Owner 发送了无效消息。请重新连接后重试。',
   },
-  'app.owner.auth.passkey-required': {
-    en: 'A Passkey is required to continue.',
-    zh: '需要 Passkey 才能继续。',
-  },
 }
 
 const GENERIC_ERROR_COPY: LocalizedCopy = {
@@ -247,7 +219,6 @@ export function presentAppError(
   const publicError = getPublicError(error)
   if (publicError) return presentPublicError(publicError, locale)
   if (error instanceof AppLocalError) {
-    if (error.code === 'app.owner.auth.passkey-required') return error.message
     return localized(APP_ERROR_COPY[error.code], locale)
   }
   return fallback ?? localized(GENERIC_ERROR_COPY, locale)

@@ -19,25 +19,24 @@ Relay URL 对标准部署来自受信任的应用 profile。自定义 Relay 只�
 
 `VITE_ENABLE_STARTUP_PAGE=true` 仅启用独立的 `/startup` 介绍与安装页，不改变根路径的本机工作台或远程连接/登录分流。页面的“进入 Codex Web”按钮回到根路径，复用现有入口选择；登录与 enrollment deep link 不经过介绍页。
 
-启动指引以克隆安装、启动后端、打开终端邀请和界面添加 API Key 为主线，不要求复制 `.env` 或手动初始化数据库。“后续步骤”位于快速开始步骤下方，左对齐保留本机访问与自定义部署的文档链接，不展示额外描述。工作区预览使用示例数据，只保留对话详情阅读交互；侧栏静态展示，Composer 禁用，不初始化 Owner 连接。启动页不展示添加到主屏幕卡片。
+启动指引以克隆安装并启动 Owner 为主线。登录 Codex account 与 provider 设置由安装的 Codex 管理。工作区预览使用示例数据，只保留对话详情阅读交互；侧栏静态展示，Composer 禁用，不初始化 Owner 连接。启动页不展示添加到主屏幕卡片。
 
 ## Connection profile
 
 浏览器成功加入 Owner 后保存一个本地 connection profile，并将它呈现为类似连接管理器的列表。列表只展示用户可理解的信息：连接名称、最近连接时间、在线/离线状态、session 状态和操作入口。
 
-登录入口沿用 startup 的左对齐、分节指引布局，复用 shadcn 组件。已登记连接始终显示独立的“使用 Passkey 登录”按钮；本地会话记录尚未到期时，同时提供“进入工作台”，其可见性不代表服务端已确认会话有效。
+登录入口沿用 startup 的左对齐、分节指引布局，复用 shadcn 组件。已登记连接提供“进入工作台”；会话有效性由服务端连接确认。
 
-“进入工作台”使用已登记设备密钥和加密 session 尝试恢复；需要重新认证时保留连接，提示用户点击 Passkey，不自动弹出验证。“使用 Passkey 登录”不携带旧 session，明确发起远程 Passkey 验证，身份匹配后保存新 session。30 天 paired token 过期时，客户端用本地设备私钥发起受限 `reauth` attach；Owner 验证设备 E2EE 持有证明后只允许 Passkey options/verify。成功后同一 profile 保存新 token 和 session；失败保留已有 profile。被撤销设备不能通过 Passkey 恢复。没有可用设备私钥时，使用已登录设备、Owner 本机或 CLI 签发的新登录链接，复用原设备身份。连接失败保留可读错误和 `Test connection`，不显示内部 Owner code 或 fingerprint。
+“进入工作台”使用已登记设备密钥和加密 session 尝试恢复。session 过期或设备撤销后，用户需从 Owner 本机或 CLI 获取新 enrollment 链接。邀请消费复用相同 Owner profile；连接失败保留可读错误和 `Test connection`，不显示内部 Owner code 或 fingerprint。
 
-登录页直接展示获取及打开一次性登录链接的编号指引、终端命令和链接有效期说明，并说明首次登记后才能使用 Passkey 重新登录；已有连接时，指引显示在连接列表下方，不再折叠。
+登录页直接展示获取及打开一次性登录链接的指引、终端命令和链接有效期说明；已有连接时，指引显示在连接列表下方，不再折叠。
 
-`Test connection` 只执行 Relay 可达、Owner 在线、E2EE handshake、设备授权和 session 状态检查，不登记设备、不替代 Passkey、不批准新设备。
+`Test connection` 只执行 Relay 可达、Owner 在线、E2EE handshake、设备授权和 session 状态检查，不登记设备、不批准新设备。
 
-Passkey 参数由浏览器原生 `PublicKeyCredential.parseRequestOptionsFromJSON` / `parseCreationOptionsFromJSON` 解码，使用该功能的浏览器须支持这两个 API。
 
 ## 一次性登录链接
 
-一次性登录链接可由 Owner 本机、CLI 或已认证设备生成，原 /app/enroll 地址直接渲染既有 LoginScreen，不提供独立 enrollment 页面；加载、失败和重试都在登录页展示。链接只在远程 App origin 消费；localhost 收到旧链接时进入本机工作台，不兑换远程 grant。浏览器按邀请中的 `(relayUrl, nodeId)` 选择已配对 profile；保留匹配节点的设备密钥与 Owner identity pin，无匹配记录才生成独立密钥。Owner 根据 E2EE 公钥登记或复用设备，返回配对凭据和新 session。既有重复 profile 不自动删除。
+一次性登录链接可由 Owner 本机设置、启动控制台或管理 CLI 生成，原 /app/enroll 地址直接渲染既有 LoginScreen，不提供独立 enrollment 页面；加载、失败和重试都在登录页展示。链接只在远程 App origin 消费；localhost 收到旧链接时进入本机工作台，不兑换远程 grant。浏览器按邀请中的 `(relayUrl, nodeId)` 选择已配对 profile；保留匹配节点的设备密钥与 Owner identity pin，无匹配记录才生成独立密钥。Owner 根据 E2EE 公钥登记或复用设备，返回配对凭据和新 session。有效 session 可在设备验证后恢复，过期或撤销后需新的 Owner 本机邀请。既有重复 profile 不自动删除。
 
 新浏览器登录指引提供当前 App origin 的扫码、二维码图片选择和登录链接输入入口，覆盖独立 PWA 中无法编辑地址栏的场景。摄像头扫描与图片解码在浏览器本地完成；三种方式只接受 `parseEnrollmentUrl` 校验通过的完整同站点 v2 enrollment URL，再经站内路由复用 `/app/enroll` 兑换。扫码不增加其他认证载体，不上传或保存图片；关闭、后台隐藏和卸载均停止摄像头与未完成识别。
 
@@ -47,13 +46,13 @@ Relay adapter 串行解密已收到的加密帧。原生 socket close 到达时�
 
 Relay 转发的明文 `connection.close` 只用于结束路由，前端不将其作为可信关闭原因或非法加密记录；只有 E2EE 关闭消息可传递认证原因，原生 socket 关闭仍须等待已收到的加密响应处理完成。
 
-已登记设备可以从管理面生成登录链接。生成链接需要当前有效的已配对 session；如果 remote Passkey 已配置，还需要一次 step-up。首次消费登记设备，重复登录不增加设备条目。
+登录链接只可由 Owner 本机或 CLI 生成。首次消费登记设备，重复登录不增加设备条目。
 
 ## Connection 设置页面
 
-Settings → Connection 提供远程目标配置、远程 Passkey、登录链接和设备管理。App origin / Relay URL 由 Owner 持久化；本机默认锁定，Edit 后可修改，逐项 Test 并弹窗确认保存或禁用；首次进入自动测试，失败红色提示。远程设备只读当前生效值。保存与生效值分开，变更提示重启 Owner；页面不重建前端 bundle、不自动重启或迁移 Passkey。前端和 Owner 使用共享默认部署地址；本机自定义地址须与目标前端声明的 Relay 匹配。
+Settings → Connection 提供远程目标配置、登录链接和设备管理。App origin / Relay URL 由 Owner 持久化；本机默认锁定，Edit 后可修改，逐项 Test 并弹窗确认保存或禁用；首次进入自动测试，失败红色提示。远程设备只读当前生效值。保存与生效值分开，变更提示重启 Owner；页面不重建前端 bundle 或自动重启。前端和 Owner 使用共享默认部署地址；本机自定义地址须与目标前端声明的 Relay 匹配。
 
-本机用户可通过生成登录链接打开远程设置完成 Passkey 配置。其余管理能力为生成登录链接、设备列表/当前设备标记、移除设备和危险区的移除所有远程设备。前端功能位于 app/settings/connection，页面/client/model 采用 connection-* 命名；路由仍为 /app/settings/connection。不提供独立的批量 session 撤销或 trust reset。对话事件以类型化 Conversation change 进入前端状态，未知 runtime 事件由 adapter 给出诊断，不建立任意 raw extension 外发通道。页面不展示私钥、session token、Owner public key 原文、Owner code 或 fingerprint 字符串。
+管理能力包括生成登录链接、设备列表/当前设备标记、移除设备和危险区的移除所有远程设备。前端功能位于 app/settings/connection，页面/client/model 采用 connection-* 命名；路由仍为 /app/settings/connection。不提供独立的批量 session 撤销或 trust reset。对话事件以类型化 Conversation change 进入前端状态，未知 runtime 事件由 adapter 给出诊断，不建立任意 raw extension 外发通道。页面不展示私钥、session token、Owner public key 原文、Owner code 或 fingerprint 字符串。
 
 Owner event envelope 由 `@codex-web/protocol/owner` 共享 parser 校验，应用协议不维护版本号。线程详情由 `threads.read` 的 Conversation snapshot 初始化，从同一响应的 watermark 订阅类型化 `conversation.change`，用共享 reducer 更新后再投影给 renderer。无需重建 Codex 通知；游标失效时重新读取，不能在已物化内容上重复追加历史增量。
 

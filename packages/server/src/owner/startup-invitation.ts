@@ -5,7 +5,7 @@ import { runOwnerCliCommand, type OwnerCliIO } from './cli.js'
 
 /** Show enrollment only in an interactive terminal; never send it to structured logs. */
 export async function showStartupInvitation(
-  config: Pick<ServerConfig, 'dataRoot' | 'remoteRelayUrl'>,
+  config: Pick<ServerConfig, 'webDataRoot' | 'remoteRelayUrl'>,
   connector: Pick<OwnerConnector, 'waitUntilConnected'>,
   io: OwnerCliIO = process,
   connect = connectOwnerCli,

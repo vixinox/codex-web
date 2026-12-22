@@ -65,6 +65,54 @@ void test('validates nested Conversation snapshot members and their map identiti
   )
 })
 
+void test('accepts typed Turn failures in snapshots and lifecycle changes', () => {
+  const failure = {
+    message: 'Request failed.',
+    details: '{"status":401}',
+  }
+  const turn = { id: 'turn-1', status: 'failed', messageIds: [], activityIds: [], failure }
+  const snapshot = {
+    id: 'thread-1',
+    status: 'idle',
+    watermark: 8,
+    turns: { 'turn-1': turn },
+    messages: {},
+    activities: {},
+    interactions: {},
+    agentLinks: {},
+    diagnostics: [],
+  }
+  assert.equal(isConversationSnapshot(snapshot), true)
+  assert.equal(
+    isConversationSnapshot({
+      ...snapshot,
+      turns: { 'turn-1': { ...turn, failure: { message: 10 } } },
+    }),
+    false,
+  )
+
+  const event = {
+    ...validEvent,
+    eventId: 8,
+    type: 'conversation.change',
+    payload: {
+      change: {
+        type: 'turn.statusChanged',
+        turnId: 'turn-1',
+        status: 'failed',
+        failure,
+        identity: {
+          sourceId: 'adapter',
+          sourceEventId: 'event-8',
+          applicationSequence: 8,
+          receivedAt: validEvent.createdAt,
+        },
+      },
+    },
+  }
+  assert.equal(parseDomainEventEnvelope(event).ok, true)
+})
+
 void test('round trips hello without a version and request frames', () => {
   const hello = {
     type: 'hello' as const,

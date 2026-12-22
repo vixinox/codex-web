@@ -11,7 +11,7 @@
 
 ## Current scope
 
-The product scope is one Owner identity with local-first access and remote control through Relay. Local browser access is authorized only by the server-verified loopback peer, exact local Host, and exact local Origin boundary; it uses a connection-scoped in-memory Owner admission, not a bearer or persisted session. Remote access still requires an Owner-issued one-time enrollment link, a registered device, and a valid device-bound session; a Passkey may reauthenticate a known remote device. Guest runtime, API, lease/quota persistence, and compatibility flows have been removed. Do not reintroduce them.
+The product scope is one Owner identity with local-first access and remote control through Relay. Local browser access is authorized only by the server-verified loopback peer, exact local Host, and exact local Origin boundary; it uses a connection-scoped in-memory Owner admission, not a bearer or persisted session. Remote access requires an Owner-issued one-time enrollment link, a registered device, and a valid device-bound session. Expired or revoked sessions require a new locally issued enrollment link. Guest runtime, API, lease/quota persistence, and compatibility flows have been removed. Do not reintroduce them.
 
 Do not expand work into unrelated features, architecture, dependencies, or documentation.
 

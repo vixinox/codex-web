@@ -68,7 +68,6 @@ export type OwnerStreamEventParseResult =
 
 export const OWNER_CAPABILITIES = [
   'owner',
-  'credentials',
   'projects',
   'codex',
   'configuration',

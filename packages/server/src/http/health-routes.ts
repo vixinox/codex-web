@@ -21,7 +21,7 @@ export async function registerHealthRoutes(app: FastifyInstance, { dependencies 
     return {
       status: ready ? 'ready' : 'not_ready',
       eventStoreHealthy,
-      codexRuntimeManaged: true,
+      codexRuntimeManaged: false,
       deployment: 'single-user-single-instance',
     }
   })

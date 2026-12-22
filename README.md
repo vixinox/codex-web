@@ -1,12 +1,12 @@
 # Codex Web
 
-Codex Web is a local-first, single-Owner workspace for using Codex from a browser. The Owner server runs on your machine and owns authentication, workspaces, credentials, conversation state and the Codex runtime. Use it locally without remote credentials, or connect a remote browser through a separately configured Relay.
+Codex Web is a local-first, single-Owner browser interface for your installed Codex. Codex owns its account, Projects, Threads and saved history. Owner provides local access and optional remote control through Relay.
 
 ![Codex Web workspace](packages/app/src/assets/codex-web-workspace.png)
 
 ## Run locally
 
-Requirements: Node.js 20.19+ or 22.12+, pnpm and a supported platform for the local SQLite dependency.
+Requirements: Node.js 20.19+ or 22.12+, pnpm, and an installed Codex CLI available on `PATH`.
 
 ```bash
 pnpm install
@@ -14,9 +14,9 @@ pnpm dev
 pnpm server
 ```
 
-Open <http://localhost:5173>. Local access requires the browser and Owner to run on the same machine. The first Owner start initializes its data under `.data/codex`; set `CODEX_DATA_ROOT` to use a different location.
+Open <http://localhost:5173>. Local access requires the browser and Owner to run on the same machine. Owner starts the installed Codex App Server with the effective Codex Home. Its own remote trust and session state lives in a sibling `.codex-web` directory.
 
-The Codex runtime starts with `approvalPolicy: never` and `sandbox: danger-full-access`. Run the Owner only in an environment and workspace you trust. See [Local development](docs/development.md) for the full workflow and [Remote access](docs/remote-access.md) before enabling Relay.
+Owner uses your installed Codex configuration and account. See [Local development](docs/development.md) for the full workflow and [Remote access](docs/remote-access.md) before enabling Relay.
 
 ## Documentation
 

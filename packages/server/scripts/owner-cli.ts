@@ -10,7 +10,8 @@ import {
   selectOwnerCliMenuAction,
   selectOwnerCliDevice,
 } from '../src/owner/cli.js'
-import { loadServerConfig } from '../src/config.js'
+import { homedir } from 'node:os'
+import { resolveCodexHome, resolveWebDataRoot } from '../src/codex/paths.js'
 
 async function main() {
   let invocation
@@ -25,7 +26,8 @@ async function main() {
     return
   }
 
-  const connectClient = () => connectOwnerCli(loadServerConfig())
+  const connectClient = () =>
+    connectOwnerCli({ webDataRoot: resolveWebDataRoot(resolveCodexHome(process.env, homedir())) })
 
   if (invocation.mode === 'menu') {
     await runOwnerCliMenu({

@@ -3,8 +3,6 @@ export type OwnerTransport = {
   origin?: string
   pairedDeviceId?: string
   e2eeVerified?: boolean
-  recoveryOnly?: boolean
-  completeRecovery?: () => void
   enrollmentCandidate?: boolean
   enrollmentReference?: string
   clientPublicKey?: string
@@ -31,6 +29,8 @@ export type OwnerAdmission = {
   sessionId: string
   sessionToken?: string
   stepUpAt?: number
+  deviceId?: string
+  connectionId?: string
 }
 
 export type OwnerStream = {
@@ -70,4 +70,8 @@ export type OwnerSessionRuntimeOptions = {
   maxQueuedBytes?: number
   defaultRequestTimeoutMs?: number
   resumeSession?: (token: string, transport: OwnerTransport) => Promise<OwnerAdmission | null>
+  refreshSession?: (
+    admission: OwnerAdmission,
+    transport: OwnerTransport,
+  ) => Promise<{ expiresAt: string; clientToken?: string; deviceId?: string }>
 }

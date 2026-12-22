@@ -43,7 +43,7 @@ export type RelaySession = {
   trustEpoch: number
   role: ConnectionRole
   socket: RelaySocket
-  admission?: 'paired' | 'reauth' | 'enrollment'
+  admission?: 'paired' | 'enrollment'
   deviceId?: string
   reference?: string
   identity?: OwnerIdentity
@@ -135,7 +135,11 @@ export class RelayRouter {
     }
     if (challenge.expiresAt <= Date.now())
       return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, attachment)
-    if (attachment.admission === 'enrollment') return this.attachLoginCandidate(attachment, socket)
+    if ('admission' in attachment) {
+      if (attachment.admission === 'enrollment')
+        return this.attachLoginCandidate(attachment, socket)
+      return this.rejectAttach(TelemetryErrorCode.relayAttachInvalidFrame, attachment)
+    }
     const trustEpoch = attachment.trustEpoch
     if (
       !attachment.nodeId ||
@@ -160,13 +164,11 @@ export class RelayRouter {
       attachment.clientToken,
       existingNode.identity.signingPublicKey,
       { nodeId: attachment.nodeId, deviceId: attachment.deviceId, trustEpoch: epoch },
-      { allowExpired: attachment.admission === 'reauth' },
     )
     if (!isLive()) return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, attachment)
     if (challenge.expiresAt <= Date.now())
       return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, attachment)
-    if (!claims || claims.expired !== (attachment.admission === 'reauth'))
-      return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, attachment)
+    if (!claims) return this.rejectAttach(TelemetryErrorCode.relayAttachUnauthorized, attachment)
     if (
       !nodeCapacityAvailable(
         this.nodes,
@@ -192,7 +194,7 @@ export class RelayRouter {
       trustEpoch: epoch,
       role: 'client',
       socket,
-      admission: claims.expired ? 'reauth' : 'paired',
+      admission: 'paired',
       deviceId: attachment.deviceId,
       identity: node.identity,
     }
@@ -344,6 +346,31 @@ export class RelayRouter {
     }
     this.forwardedBytes += frameBytes
     return { ok: true }
+  }
+
+  sendPairedClientToken(
+    sessionId: string,
+    deviceId: string,
+    clientToken: string,
+    sessionExpiresAt: string,
+  ) {
+    const session = this.sessions.get(sessionId)
+    if (!session || session.role !== 'owner' || typeof clientToken !== 'string' || !clientToken)
+      return this.rejectMissingSession()
+    const peer = [...(this.nodes.get(session.nodeId)?.clients.values() ?? [])].find(
+      (candidate) => candidate.deviceId === deviceId && candidate.admission === 'paired',
+    )
+    if (!peer) return { ok: true as const }
+    return this.sendControl(peer, {
+      type: 'relay.client.token',
+      version: 2,
+      connectionId: peer.connectionId,
+      deviceId,
+      clientToken,
+      sessionExpiresAt,
+    })
+      ? { ok: true as const }
+      : { ok: false as const, code: TelemetryErrorCode.relayConnectionSlowConsumer }
   }
 
   connectionCount() {
@@ -597,7 +624,6 @@ export class RelayRouter {
           }
         : {
             deviceId: client.deviceId!,
-            ...(client.admission === 'reauth' ? { admission: 'reauth' as const } : {}),
           }),
     }
     this.sendControl(owner, frame)

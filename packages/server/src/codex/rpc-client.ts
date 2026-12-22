@@ -4,7 +4,14 @@ import { log } from '../logger.js'
 import { formatRpcMessageId, summarizeRpcShape } from './rpc-message-summary.js'
 
 /** A definitive JSON-RPC rejection, distinct from transport failure. */
-export class CodexRpcRequestError extends Error {}
+export class CodexRpcRequestError extends Error {
+  readonly code: number | undefined
+
+  constructor(message: string, code?: number) {
+    super(message)
+    this.code = code
+  }
+}
 
 export type RpcTransport = {
   send(message: JsonRpcMessage): void
@@ -27,6 +34,7 @@ export class CodexRpcClient {
   private readonly closeListeners = new Set<(error: Error) => void>()
   private closed = false
   private stopping?: Promise<void>
+  private readonly detachTransport: (() => boolean)[]
   private readonly transport: RpcTransport
 
   constructor(transport: RpcTransport) {
@@ -40,18 +48,24 @@ export class CodexRpcClient {
       )
       return true
     })
-    transport.onMessage((message) => this.receive(message))
-    transport.onError((error) => this.fail(error))
-    transport.onExit((code, signal) =>
-      this.fail(new Error(`Codex process exited (${code ?? signal ?? 'unknown'})`)),
-    )
+    this.detachTransport = [
+      transport.onMessage((message) => this.receive(message)),
+      transport.onError((error) => this.fail(error)),
+      transport.onExit((code, signal) =>
+        this.fail(new Error(`Codex process exited (${code ?? signal ?? 'unknown'})`)),
+      ),
+    ]
   }
 
-  async initialize() {
-    await this.request('initialize', {
-      clientInfo: { name: 'codex_web', title: 'Codex Web', version: '0.0.1' },
-      capabilities: { experimentalApi: true },
-    })
+  async initialize(signal?: AbortSignal) {
+    await this.request(
+      'initialize',
+      {
+        clientInfo: { name: 'codex_web', title: 'Codex Web', version: '0.0.1' },
+        capabilities: { experimentalApi: true },
+      },
+      signal,
+    )
     this.notify('initialized', {})
   }
 
@@ -134,8 +148,8 @@ export class CodexRpcClient {
 
   stop(): Promise<void> {
     if (!this.stopping) {
-      this.fail(new Error('Codex RPC client stopped'))
       this.stopping = Promise.resolve().then(() => this.transport.stop())
+      this.fail(new Error('Codex RPC client stopped'))
     }
     return this.stopping
   }
@@ -182,6 +196,7 @@ export class CodexRpcClient {
         const value = record(message.error) ? message.error : undefined
         const error = new CodexRpcRequestError(
           typeof value?.message === 'string' ? value.message : 'Codex RPC request failed',
+          typeof value?.code === 'number' ? value.code : undefined,
         )
         const data = record(value?.data) ? value.data : undefined
         const details = [
@@ -203,6 +218,7 @@ export class CodexRpcClient {
   private fail(error: Error) {
     if (this.closed) return
     this.closed = true
+    for (const detach of this.detachTransport) detach()
     for (const pending of this.pending.values()) pending.reject(error)
     this.pending.clear()
     for (const listener of this.closeListeners) listener(error)

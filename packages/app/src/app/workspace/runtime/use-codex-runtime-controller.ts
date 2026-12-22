@@ -5,27 +5,15 @@ import { presentAppError } from '@/lib/errors/presentation'
 
 type CodexStatus = {
   status: 'ready' | 'starting' | 'restarting' | 'stopped' | 'failed'
-  currentCredentialId: string | null
-  activeCredentialId: string | null
-  error?: string
+  activeTurns?: number
+  error: string | null
 }
-
-const fetchCodexStatus = (signal?: AbortSignal) =>
-  getOwnerBridge().request<CodexStatus>('codex.status', undefined, { signal })
-const startCodex = (credentialId?: string, wait = false) =>
-  getOwnerBridge().request<CodexStatus>('codex.start', { credentialId, wait }, { mutation: true })
-const restartCodex = (credentialId: string, wait = false) =>
-  getOwnerBridge().request<CodexStatus>('codex.restart', { credentialId, wait }, { mutation: true })
 
 export type WorkspaceRuntimeModel =
   | { status: 'started'; codex: CodexStatus }
-  | {
-      status: 'starting'
-      activeCredentialId: string | null
-      currentCredentialId: string | null
-    }
-  | { status: 'stopped'; currentCredentialId: string | null }
-  | { status: 'error'; message: string; currentCredentialId: string | null }
+  | { status: 'starting' }
+  | { status: 'stopped' }
+  | { status: 'error'; message: string }
 
 export type CodexRuntimeErrorEvent = { id: number; message: string }
 
@@ -34,19 +22,22 @@ export type CodexRuntimeController = {
   bootstrapping: boolean
   errorEvent: CodexRuntimeErrorEvent | null
   start: () => Promise<boolean>
-  restart: (credentialId: string) => Promise<boolean>
+  restart: () => Promise<boolean>
   refresh: () => Promise<void>
   reportUnavailable: () => void
 }
 
 const STATUS_POLL_MS = 1000
 
+const fetchCodexStatus = (signal?: AbortSignal) =>
+  getOwnerBridge().request<CodexStatus>('codex.status', undefined, { signal })
+const startCodex = () =>
+  getOwnerBridge().request<CodexStatus>('codex.start', undefined, { mutation: true })
+const restartCodex = () =>
+  getOwnerBridge().request<CodexStatus>('codex.restart', undefined, { mutation: true })
+
 export function useCodexRuntimeController(ownerReady = true): CodexRuntimeController {
-  const [model, setModel] = React.useState<WorkspaceRuntimeModel>({
-    status: 'starting',
-    activeCredentialId: null,
-    currentCredentialId: null,
-  })
+  const [model, setModel] = React.useState<WorkspaceRuntimeModel>({ status: 'starting' })
   const [bootstrapping, setBootstrapping] = React.useState(true)
   const [errorEvent, setErrorEvent] = React.useState<CodexRuntimeErrorEvent | null>(null)
   const modelRef = React.useRef(model)
@@ -64,60 +55,45 @@ export function useCodexRuntimeController(ownerReady = true): CodexRuntimeContro
     setErrorEvent({ id: errorIdRef.current, message })
   }, [])
 
-  const waitForTerminalStatus = React.useCallback(async (signal?: AbortSignal) => {
-    let status = await fetchCodexStatus(signal)
-    while (status.status === 'starting' || status.status === 'restarting') {
-      // oxlint-disable-next-line no-await-in-loop -- Poll only after the previous status and delay; overlapping polls can publish stale state.
-      await waitForPoll(signal)
-      // oxlint-disable-next-line no-await-in-loop -- Poll only after the previous status and delay; overlapping polls can publish stale state.
-      status = await fetchCodexStatus(signal)
-    }
-    return status
-  }, [])
-
-  const applyTerminalStatus = React.useCallback(
-    (status: CodexStatus, failureMode: 'stopped' | 'error') => {
+  const applyStatus = React.useCallback(
+    (status: CodexStatus) => {
       if (status.status === 'ready') {
         updateModel({ status: 'started', codex: status })
         return true
       }
-      if (status.status === 'failed') {
-        const message = status.error ?? 'Codex could not start.'
-        emitError(message)
-        updateModel(
-          failureMode === 'stopped'
-            ? { status: 'stopped', currentCredentialId: status.currentCredentialId }
-            : { status: 'error', message, currentCredentialId: status.currentCredentialId },
-        )
+      if (status.status === 'starting' || status.status === 'restarting') {
+        updateModel({ status: 'starting' })
         return false
       }
-      updateModel({ status: 'stopped', currentCredentialId: status.currentCredentialId })
+      const message = status.error ?? 'Installed Codex App Server is unavailable.'
+      emitError(message)
+      updateModel(
+        status.status === 'stopped' ? { status: 'stopped' } : { status: 'error', message },
+      )
       return false
     },
     [emitError, updateModel],
   )
 
+  const waitForTerminalStatus = React.useCallback(async (signal?: AbortSignal) => {
+    let status = await fetchCodexStatus(signal)
+    while (status.status === 'starting' || status.status === 'restarting') {
+      // oxlint-disable-next-line no-await-in-loop -- Wait for one authoritative status before polling again.
+      await waitForPoll(signal)
+      // oxlint-disable-next-line no-await-in-loop -- The previous status determines whether polling continues.
+      status = await fetchCodexStatus(signal)
+    }
+    return status
+  }, [])
+
   const runLifecycle = React.useCallback(
-    async (
-      request: () => Promise<CodexStatus>,
-      failureMode: 'stopped' | 'error',
-      credentialId: string | null,
-    ) => {
+    async (request: () => Promise<CodexStatus>) => {
       if (lifecycleRequestRef.current)
         return lifecycleRequestRef.current.then(
           (status) => status.status === 'ready',
           () => false,
         )
-      const currentCredentialId =
-        credentialId ??
-        (modelRef.current.status === 'started'
-          ? modelRef.current.codex.currentCredentialId
-          : modelRef.current.currentCredentialId)
-      updateModel({
-        status: 'starting',
-        activeCredentialId: credentialId,
-        currentCredentialId,
-      })
+      updateModel({ status: 'starting' })
       const lifecycleRequest = request()
       lifecycleRequestRef.current = lifecycleRequest
       void lifecycleRequest.then(
@@ -131,129 +107,62 @@ export function useCodexRuntimeController(ownerReady = true): CodexRuntimeContro
         },
       )
       try {
-        const status = await lifecycleRequest
-        return applyTerminalStatus(status, failureMode)
+        return applyStatus(await lifecycleRequest)
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') return false
-        const message = 'Could not connect to the server. Try again.'
+        const message = presentAppError(error, 'Could not connect to the server. Try again.')
         emitError(message)
-        updateModel(
-          failureMode === 'stopped'
-            ? { status: 'stopped', currentCredentialId }
-            : { status: 'error', message, currentCredentialId },
-        )
+        updateModel({ status: 'error', message })
         return false
       }
     },
-    [applyTerminalStatus, emitError, updateModel],
+    [applyStatus, emitError, updateModel],
   )
 
-  const start = React.useCallback(async () => {
-    return runLifecycle(() => startCodex(undefined, true), 'error', null)
-  }, [runLifecycle])
-
-  const restart = React.useCallback(
-    async (credentialId: string) => {
-      return runLifecycle(() => restartCodex(credentialId, true), 'error', credentialId)
-    },
-    [runLifecycle],
-  )
+  const start = React.useCallback(() => runLifecycle(startCodex), [runLifecycle])
+  const restart = React.useCallback(() => runLifecycle(restartCodex), [runLifecycle])
 
   const refresh = React.useCallback(async () => {
     try {
-      const initial = await fetchCodexStatus()
-      if (initial.status === 'starting' || initial.status === 'restarting') {
-        updateModel({
-          status: 'starting',
-          activeCredentialId: initial.activeCredentialId,
-          currentCredentialId: initial.currentCredentialId,
-        })
-        applyTerminalStatus(await waitForTerminalStatus(), 'error')
-        return
-      }
-      applyTerminalStatus(initial, 'error')
+      applyStatus(await waitForTerminalStatus())
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return
       const message = presentAppError(error, 'Codex status is unavailable.')
-      const currentCredentialId =
-        modelRef.current.status === 'started'
-          ? modelRef.current.codex.currentCredentialId
-          : modelRef.current.currentCredentialId
       emitError(message)
-      if (modelRef.current.status !== 'started')
-        updateModel({ status: 'error', message, currentCredentialId })
+      if (modelRef.current.status !== 'started') updateModel({ status: 'error', message })
     }
-  }, [applyTerminalStatus, emitError, updateModel, waitForTerminalStatus])
+  }, [applyStatus, emitError, updateModel, waitForTerminalStatus])
 
   React.useEffect(() => {
-    if (!ownerReady) return undefined
-    if (bootstrapStartedRef.current) return undefined
+    if (!ownerReady || bootstrapStartedRef.current) return undefined
     bootstrapStartedRef.current = true
     const controller = new AbortController()
     let disposed = false
-
-    const bootstrap = async () => {
-      try {
-        let status = await fetchCodexStatus(controller.signal)
-        if (disposed) return
-        if (status.status === 'ready') {
-          updateModel({ status: 'started', codex: status })
-          return
-        }
-        if (status.status === 'starting' || status.status === 'restarting') {
-          updateModel({
-            status: 'starting',
-            activeCredentialId: status.activeCredentialId,
-            currentCredentialId: status.currentCredentialId,
-          })
+    void fetchCodexStatus(controller.signal)
+      .then(async (status) => {
+        if (status.status === 'starting' || status.status === 'restarting')
           status = await waitForTerminalStatus(controller.signal)
-          if (disposed) return
-          if (status.status === 'ready') {
-            updateModel({ status: 'started', codex: status })
-            return
-          }
-          if (status.status === 'failed') {
-            applyTerminalStatus(status, 'stopped')
-            return
-          }
-        }
-        if (!status.currentCredentialId) {
-          updateModel({ status: 'stopped', currentCredentialId: null })
-          return
-        }
-        updateModel({ status: 'stopped', currentCredentialId: status.currentCredentialId })
-      } catch (error) {
+        if (!disposed) applyStatus(status)
+        return undefined
+      })
+      .catch((error: unknown) => {
         if (disposed || (error instanceof DOMException && error.name === 'AbortError')) return
-        const message = presentAppError(error, 'Codex could not start.')
+        const message = presentAppError(error, 'Installed Codex App Server is unavailable.')
         emitError(message)
-        // A transport failure does not report a Codex lifecycle transition.
-        // Keep a previously observed runtime until the Owner answers again.
-        if (modelRef.current.status !== 'started')
-          updateModel({ status: 'error', message, currentCredentialId: null })
-      } finally {
+        if (modelRef.current.status !== 'started') updateModel({ status: 'error', message })
+      })
+      .finally(() => {
         if (!disposed) setBootstrapping(false)
-      }
-    }
-
-    void bootstrap()
+      })
     return () => {
       disposed = true
       bootstrapStartedRef.current = false
       controller.abort()
     }
-  }, [applyTerminalStatus, emitError, ownerReady, runLifecycle, updateModel, waitForTerminalStatus])
+  }, [applyStatus, emitError, ownerReady, updateModel, waitForTerminalStatus])
 
   const reportUnavailable = React.useCallback(() => void refresh(), [refresh])
 
-  return {
-    model,
-    bootstrapping,
-    errorEvent,
-    start,
-    restart,
-    refresh,
-    reportUnavailable,
-  }
+  return { model, bootstrapping, errorEvent, start, restart, refresh, reportUnavailable }
 }
 
 function waitForPoll(signal?: AbortSignal) {

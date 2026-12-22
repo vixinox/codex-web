@@ -20,7 +20,7 @@ export function ArchivedChats() {
     setLoadState('loading')
     try {
       const [threads, projects] = await Promise.all([
-        ownerWorkspace.threads.list(null, undefined, true),
+        ownerWorkspace.threads.list(undefined, undefined, true),
         ownerWorkspace.projects.list(),
       ])
       setItems(threads)
@@ -177,10 +177,21 @@ export function ArchivedChats() {
               <Button
                 variant="destructive"
                 onClick={() =>
-                  void run(ownerWorkspace.threads.deleteAllArchived).then((completed) => {
-                    if (completed) setDeleteAllOpen(false)
-                    return undefined
-                  })
+                  void ownerWorkspace.threads
+                    .deleteAllArchived()
+                    .then(async (result) => {
+                      await load()
+                      if (result.deleted) setDeleteAllOpen(false)
+                      else
+                        setError(
+                          `Deleted ${result.deletedCount} archived chats. ${result.failedThreadIds.length} could not be deleted.`,
+                        )
+                      return undefined
+                    })
+                    .catch((nextError: unknown) => {
+                      setError(presentAppError(nextError, 'Could not update archived chats.'))
+                      return undefined
+                    })
                 }
               >
                 Delete all

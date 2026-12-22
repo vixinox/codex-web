@@ -26,18 +26,18 @@ export function createConversationReader(dependencies: Dependencies) {
         throw new OwnerMethodError('INVALID_THREAD_QUERY')
       const threadId = input.threadId
       const events = dependencies.codex.events
-      let historyError: unknown
-      const readHistory = () =>
-        events.captureThreadSnapshot(owner.ownerId, threadId).catch((error: unknown) => {
-          historyError = error
-          return null
-        })
+      const readHistory = () => events.captureThreadSnapshot(owner.ownerId, threadId)
       let historyAtResponse: ReturnType<typeof readHistory> | undefined
       let metadataAtResponse: ReturnType<typeof readHistory> | undefined
       const access = await threadDomain.access({
         userId: owner.ownerId,
         threadId,
-        projectId: typeof input.projectId === 'string' ? input.projectId : undefined,
+        projectId:
+          input.projectId === null
+            ? null
+            : typeof input.projectId === 'string'
+              ? input.projectId
+              : undefined,
         includeTurns: false,
         mode: 'read',
         signal: context.signal,
@@ -129,12 +129,24 @@ export function createConversationReader(dependencies: Dependencies) {
           loadedTurnIds: turns.map((turn) => (isRecord(turn) ? String(turn.id) : '')),
         }
       }
-      const cut = await (historyAtResponse ?? readHistory())
-      if (!cut) throw new OwnerMethodError('CODEX_UNAVAILABLE', true, { cause: historyError })
-      const { history, sequence } = cut
-      const metadataSequence = (await metadataAtResponse)?.sequence ?? sequence
+      const { history, sequence, gapThrough } = await (historyAtResponse ?? readHistory())
+      const { sequence: metadataSequence } = await metadataAtResponse
       const base = adaptCodexSnapshot(rawThread, sequence)
       if (!base || base.id !== threadId) throw new OwnerMethodError('CODEX_PROTOCOL_ERROR', true)
+      const snapshotActiveTurns = new Set(
+        Object.values(base.turns)
+          .filter((turn) => turn.status === 'inProgress')
+          .map((turn) => turn.id),
+      )
+      // Saved history cannot establish missing live deltas or pending Interactions.
+      // A gap between the two responses can also hide a change to Thread metadata.
+      if (
+        gapThrough > 0 &&
+        (gapThrough > metadataSequence || base.status === 'active' || snapshotActiveTurns.size > 0)
+      )
+        throw new OwnerMethodError('CODEX_UNAVAILABLE', true, {
+          cause: new Error('Conversation changed across an event delivery gap. Read it again.'),
+        })
       const snapshotMessages = new Set(
         Object.values(base.messages)
           .filter(
@@ -144,11 +156,6 @@ export function createConversationReader(dependencies: Dependencies) {
           )
           .map((message) => message.id),
       )
-      const snapshotActiveTurns = new Set(
-        Object.values(base.turns)
-          .filter((turn) => turn.status === 'inProgress')
-          .map((turn) => turn.id),
-      )
       let state = createConversationState(base)
       for (const { id: eventSequence, message } of history) {
         if (message.type !== 'conversation.change') continue
@@ -157,7 +164,7 @@ export function createConversationReader(dependencies: Dependencies) {
         switch (change.type) {
           case 'conversation.updated':
             // The native read owns facts at its response cut; later events advance them.
-            // Usage only arrives through notifications and must survive a reopened Thread.
+            // Retained usage notifications can fill in data omitted by the native read.
             state = applyChange(
               state,
               eventSequence > metadataSequence

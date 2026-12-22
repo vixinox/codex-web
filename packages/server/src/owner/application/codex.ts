@@ -1,20 +1,12 @@
 import type { CodexOwnerPort } from '../../codex/owner-port.js'
-import type { WorkspaceService } from '../../workspace.js'
 import type { OwnerMethodContext } from '../session-runtime.js'
 import { requireOwner } from '../owner-context.js'
 import { OwnerMethodError } from '../errors.js'
 import { isRecord, safeId } from './validation.js'
 import { skillsForCwd, summarizeSkill } from '../../skills.js'
+import { readCodexProject } from './project-catalog.js'
 
 type Dependencies = {
-  workspace: Pick<
-    WorkspaceService,
-    | 'getCurrentCredentialId'
-    | 'setCurrentCredentialId'
-    | 'getCredential'
-    | 'getProject'
-    | 'getUserRoot'
-  >
   codex: Pick<CodexOwnerPort, 'getStatus' | 'modelCatalog' | 'getReady' | 'start' | 'restart'>
 }
 
@@ -26,7 +18,6 @@ export function createCodexOperations(dependencies: Dependencies) {
       return {
         ...status,
         activeTurns: status.activeTurns ?? 0,
-        currentCredentialId: await dependencies.workspace.getCurrentCredentialId(owner.ownerId),
       }
     },
 
@@ -84,32 +75,12 @@ export function createCodexOperations(dependencies: Dependencies) {
       }
     },
 
-    async codexLifecycle(
-      context: OwnerMethodContext,
-      input: {
-        operation?: unknown
-        credentialId?: unknown
-      },
-    ) {
+    async codexLifecycle(context: OwnerMethodContext, input: { operation?: unknown }) {
       const owner = requireOwner(context)
-      const operation = input.operation === 'restart' ? 'restart' : 'start'
-      if (
-        input.operation !== undefined &&
-        input.operation !== 'start' &&
-        input.operation !== 'restart'
-      )
+      if (input.operation !== 'start' && input.operation !== 'restart')
         throw new OwnerMethodError('INVALID_PARAMS')
-      if (input.credentialId !== undefined && !safeId(input.credentialId))
-        throw new OwnerMethodError('INVALID_CREDENTIAL')
-      const credentialId =
-        input.credentialId ?? (await dependencies.workspace.getCurrentCredentialId(owner.ownerId))
-      if (!credentialId) throw new OwnerMethodError('CREDENTIAL_NOT_FOUND')
-      if (!(await dependencies.workspace.getCredential(owner.ownerId, credentialId)))
-        throw new OwnerMethodError('CREDENTIAL_NOT_FOUND')
-      const method = operation === 'restart' ? dependencies.codex.restart : dependencies.codex.start
       try {
-        await method.call(dependencies.codex, owner.ownerId, '', credentialId)
-        await dependencies.workspace.setCurrentCredentialId(owner.ownerId, credentialId)
+        await dependencies.codex[input.operation](owner.ownerId)
         return this.codexStatus(context)
       } catch (error) {
         throw new OwnerMethodError('CODEX_UNAVAILABLE', true, { cause: error })
@@ -120,13 +91,12 @@ export function createCodexOperations(dependencies: Dependencies) {
       const owner = requireOwner(context)
       if (input.projectId != null && !safeId(input.projectId))
         throw new OwnerMethodError('PROJECT_NOT_FOUND')
-      const project = input.projectId
-        ? await dependencies.workspace.getProject(owner.ownerId, input.projectId)
-        : null
-      if (input.projectId && !project) throw new OwnerMethodError('PROJECT_NOT_FOUND')
-      const cwd = project?.path ?? dependencies.workspace.getUserRoot(owner.ownerId)
+      if (typeof input.projectId !== 'string') throw new OwnerMethodError('PROJECT_NOT_FOUND')
       const client = await readyClient(owner.ownerId)
       try {
+        const project = await readCodexProject(client, input.projectId, context.signal)
+        const cwd = project.roots[0]
+        if (!cwd) throw new OwnerMethodError('PROJECT_NOT_FOUND')
         const result = await client.request('skills/list', { cwds: [cwd] })
         return skillsForCwd(result, cwd).map(summarizeSkill)
       } catch (error) {

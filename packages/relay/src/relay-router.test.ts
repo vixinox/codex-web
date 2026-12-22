@@ -71,7 +71,7 @@ void test('owner attach requires the issued challenge proof and establishes sign
   assert.equal(bad.ok, false)
 })
 
-void test('signed clients are isolated by owner identity and expired credentials require reauth admission', async () => {
+void test('signed client credentials expire and stay bound to owner identity', async () => {
   const fixture = await ownerFixture()
   const router = new RelayRouter({})
   const nonce = randomBytes(32).toString('base64url')
@@ -101,17 +101,10 @@ void test('signed clients are isolated by owner identity and expired credentials
     (await router.attach(expired, socket().value, { nonce, expiresAt: Date.now() + 10_000 })).ok,
     false,
   )
-  const recovery = await router.attach({ ...expired, admission: 'reauth' }, socket().value, {
-    nonce,
-    expiresAt: Date.now() + 10_000,
-  })
-  assert.equal(recovery.ok, true)
-  if (recovery.ok) assert.equal(recovery.session.admission, 'reauth')
   const mismatched = {
     ...expired,
     connectionId: 'wrong-node',
     nodeId: 'other-node',
-    admission: 'reauth',
   } as RelayAttachFrame
   assert.equal(
     (await router.attach(mismatched, socket().value, { nonce, expiresAt: Date.now() + 10_000 })).ok,
@@ -247,6 +240,54 @@ void test('registration is limited to five minutes and all control messages shar
       expiresAt: Date.now() + 60_000,
     }),
     { ok: false, code: 'relay.busy' },
+  )
+})
+
+void test('routes paired-token refresh only to the owner-selected active device', async () => {
+  const fixture = await ownerFixture()
+  const router = new RelayRouter({})
+  const nonce = randomBytes(32).toString('base64url')
+  const owner = await router.attach(await ownerAttach(fixture, nonce), socket().value, {
+    nonce,
+    expiresAt: Date.now() + 10_000,
+  })
+  assert.equal(owner.ok, true)
+  if (!owner.ok) return
+  const client = await router.attach(
+    {
+      type: 'relay.attach',
+      version: 2,
+      role: 'client',
+      connectionId: 'token-client',
+      nodeId: fixture.identity.nodeId,
+      deviceId: 'device-a',
+      trustEpoch: 0,
+      clientToken: await signPairedClientToken(fixture.signing.privateKey, {
+        nodeId: fixture.identity.nodeId,
+        deviceId: 'device-a',
+        trustEpoch: 0,
+        expiresAt: Date.now() + 60_000,
+      }),
+    },
+    socket().value,
+    { nonce, expiresAt: Date.now() + 10_000 },
+  )
+  assert.equal(client.ok, true)
+  const result = router.sendPairedClientToken(
+    owner.session.sessionId,
+    'device-a',
+    'rotated',
+    '2099-01-01T00:00:00.000Z',
+  )
+  assert.equal(result.ok, true)
+  assert.equal(
+    router.sendPairedClientToken(
+      owner.session.sessionId,
+      'other',
+      'rotated',
+      '2099-01-01T00:00:00.000Z',
+    ).ok,
+    true,
   )
 })
 

@@ -32,10 +32,10 @@ async function eventually(predicate: () => boolean) {
   }
 }
 
-async function ownerFixture(dataRoot: string, ownerId: string) {
-  const trust = new RemoteTrustStore(dataRoot)
+async function ownerFixture(webDataRoot: string, ownerId: string) {
+  const trust = new RemoteTrustStore(webDataRoot)
   await trust.load()
-  const signer = new OwnerConnector(serverConfig({ dataRoot }), trust)
+  const signer = new OwnerConnector(serverConfig({ webDataRoot }), trust)
   const outbound: RelayFrame[] = []
   const sessions = new RemoteClientSessions(trust, (frame) => outbound.push(frame))
   const devices = new Set<string>()
@@ -58,6 +58,9 @@ async function ownerFixture(dataRoot: string, ownerId: string) {
     },
     markDeviceRevoked: async (id: string) => {
       devices.delete(id)
+    },
+    authorizeDevice: async (id: string) => {
+      devices.add(id)
     },
     revokeAllDevices: async () => {
       devices.clear()

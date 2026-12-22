@@ -72,7 +72,7 @@ export function WorkspaceSidebar({
   onArchiveThread: (projectId: string | null, threadId: string) => Promise<void>
   onDeleteThread?: (projectId: string | null, threadId: string) => Promise<void>
   onOpenProjectChat: (projectId: string) => void
-  onCreateProject: (name: string) => Promise<void>
+  onCreateProject: (name: string, path: string) => Promise<void>
   onRenameProject: (projectId: string, name: string) => Promise<void>
   onDeleteProject: (projectId: string) => Promise<void>
   archiveAvailable?: boolean
@@ -227,7 +227,7 @@ export function WorkspaceSidebar({
                 open={createOpen}
                 onOpenChange={setCreateOpen}
                 mode="create"
-                onSubmit={onCreateProject}
+                onSubmit={(name, path) => onCreateProject(name, path ?? '')}
               />
               <SidebarSection>
                 <Collapsible open={threadsOpen} onOpenChange={setThreadsOpen}>

@@ -50,10 +50,12 @@ export class RemoteClientSessions {
   private readonly connections = new Map<string, ConnectionState>()
   private readonly connectedClientIds = new Map<string, string>()
   private readonly connectedEnrollmentReferences = new Map<string, string>()
-  private readonly recoveryConnections = new Set<string>()
   private revocationRevision = 0
   private runtimeRegistry?: OwnerMethodRegistry
   private authorizeDevice?: (deviceId: string) => Promise<boolean>
+  private refreshSession?: NonNullable<
+    ConstructorParameters<typeof OwnerSessionRuntime>[2]['refreshSession']
+  >
   private resumeSession?: NonNullable<
     ConstructorParameters<typeof OwnerSessionRuntime>[2]['resumeSession']
   >
@@ -66,16 +68,14 @@ export class RemoteClientSessions {
     this.trust = trust
     this.sendFrame = sendFrame
   }
-  attach(connectionId: string, deviceId: string, reference?: string, recoveryOnly = false) {
+  attach(connectionId: string, deviceId: string, reference?: string) {
     this.connectedClientIds.set(connectionId, deviceId)
-    if (recoveryOnly) this.recoveryConnections.add(connectionId)
     if (reference !== undefined) this.connectedEnrollmentReferences.set(connectionId, reference)
     this.connections.set(connectionId, { phase: 'awaiting_handshake' })
   }
   detach(connectionId: string) {
     this.connectedClientIds.delete(connectionId)
     this.connectedEnrollmentReferences.delete(connectionId)
-    this.recoveryConnections.delete(connectionId)
     this.teardownConnection(connectionId, 'peer_disconnected')
   }
   invalidateHandshakes() {
@@ -87,8 +87,12 @@ export class RemoteClientSessions {
       ConstructorParameters<typeof OwnerSessionRuntime>[2]['resumeSession']
     >,
     authorizeDevice?: (deviceId: string) => Promise<boolean>,
+    refreshSession?: NonNullable<
+      ConstructorParameters<typeof OwnerSessionRuntime>[2]['refreshSession']
+    >,
   ) {
     this.authorizeDevice = authorizeDevice
+    this.refreshSession = refreshSession
     this.runtimeRegistry = registry
     this.resumeSession = resumeSession
   }
@@ -183,12 +187,10 @@ export class RemoteClientSessions {
       return
     }
     if (this.connections.get(connectionId)?.phase !== 'handshaking') return
-    const recoveryOnly = this.recoveryConnections.has(connectionId)
     const transport = new VirtualOwnerTransport(
       deviceId ?? 'enrollment',
       (ownerFrame) => void this.sendEncrypted(connectionId, ownerFrame),
       (code, reason) => this.requestConnectionClose(connectionId, code, reason),
-      recoveryOnly,
     )
     transport.clientPublicKey = frame.clientPublicKey
     if (enrollmentCandidate) {
@@ -203,6 +205,7 @@ export class RemoteClientSessions {
     const runtime = new OwnerSessionRuntime(transport, this.runtimeRegistry, {
       connectionId,
       resumeSession: this.resumeSession,
+      refreshSession: this.refreshSession,
     })
     const session: ClientSession = {
       key,
@@ -316,7 +319,6 @@ export class RemoteClientSessions {
     this.connections.delete(connectionId)
     this.connectedClientIds.delete(connectionId)
     this.connectedEnrollmentReferences.delete(connectionId)
-    this.recoveryConnections.delete(connectionId)
     if (state.phase === 'open') {
       // The peer can only observe the teardown while its session key is still live, so tell the
       // relay to drop the routing slot before releasing the encrypted channel below.

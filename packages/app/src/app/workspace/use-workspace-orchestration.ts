@@ -8,7 +8,7 @@ type StartedThread = { projectId: string | null; threadId: string; turnId: strin
 export type WorkspaceOrchestration = {
   onNavigateToThread: (started: StartedThread) => void
   onTurnAccepted: (turn: StartedThread) => void
-  createProject: (name: string) => Promise<void>
+  createProject: (name: string, path: string) => Promise<void>
   renameProject: (projectId: string, name: string) => Promise<void>
   deleteProject: (projectId: string) => Promise<void>
   selectThread: (projectId: string, threadId: string) => void
@@ -35,8 +35,8 @@ export function useWorkspaceOrchestration(
     [controllerRef],
   )
   const createProject = React.useCallback(
-    async (name: string) => {
-      const created = await requireController(controllerRef).createProject(name)
+    async (name: string, path: string) => {
+      const created = await requireController(controllerRef).createProject(name, path)
       route.openNewChat(created.id)
     },
     [controllerRef, route],

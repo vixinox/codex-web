@@ -1,35 +1,27 @@
-import { serverConfig, workspaceFixture } from '../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
 
 import { CodexManager } from './manager.js'
-import { CodexRuntimeManager } from './runtime-manager.js'
+import { startupResponse } from './test-startup-response.js'
 import type { RpcTransport } from './rpc-client.js'
 import type { JsonRpcMessage } from './stdio-transport.js'
-import { log } from '../logger.js'
 import { isConversationChange } from '@codex-web/protocol/owner'
 
 class AutoTransport implements RpcTransport {
   sent: JsonRpcMessage[] = []
+  stops = 0
   private message?: (message: JsonRpcMessage) => void
   private exit?: (code: number | null, signal: NodeJS.Signals | null) => void
   send(message: JsonRpcMessage) {
     this.sent.push(message)
-    if (message.method === 'initialize' || message.method === 'account/login/start')
-      queueMicrotask(() => this.message?.({ id: message.id, result: {} }))
-    if (message.method === 'account/read')
-      queueMicrotask(() =>
-        this.message?.({
-          id: message.id,
-          result: { account: { type: 'apiKey' }, requiresOpenaiAuth: true },
-        }),
-      )
+    const response = startupResponse(message)
+    if (response) queueMicrotask(() => this.message?.(response))
   }
   stop() {
+    this.stops += 1
     this.exit?.(null, 'SIGTERM')
   }
   onMessage(listener: (message: JsonRpcMessage) => void) {
@@ -53,172 +45,92 @@ class AutoTransport implements RpcTransport {
 
 const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-suite-'))
 after(() => rm(dataRoot, { recursive: true, force: true }))
-const config = serverConfig({ dataRoot })
-
-const workspace = workspaceFixture({
-  getProject: async () => ({ id: 'project', name: 'project', path: 'C:/workspace/project' }),
-  getCredential: async () => ({
-    id: 'credential',
-    provider: 'openai',
-    baseUrl: 'https://api.openai.com',
-    encryptedApiKey: 'encrypted',
-    apiKey: 'secret',
-  }),
-})
-
-void test('startup completion waits for runtime manifest bookkeeping', async () => {
-  let release!: () => void
-  let entered!: () => void
-  const bookkeeping = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  const started = new Promise<void>((resolve) => {
-    entered = resolve
-  })
-  const runtime = new CodexRuntimeManager(config)
-  runtime.markRestarted = async () => {
-    entered()
-    await bookkeeping
-  }
-  const manager = new CodexManager(config, workspace, () => new AutoTransport(), runtime)
-  let settled = false
-  const startup = manager.get('bookkeeping-user', 'project', 'credential').then((client) => {
-    settled = true
-    return client
-  })
-  try {
-    await started
-    assert.equal(settled, false)
-  } finally {
-    release()
-    await startup
-    await manager.shutdown()
-  }
-})
+const paths = {
+  codexHome: path.join(dataRoot, 'installed home'),
+  codexExecutable: path.join(dataRoot, 'installed cli', 'codex'),
+  webDataRoot: path.join(dataRoot, '.codex-web'),
+}
 
 void test('shares one process per user and restarts after exit', async () => {
   const transports: AutoTransport[] = []
-  const manager = new CodexManager(config, workspace, () => {
+  const manager = new CodexManager(paths, () => {
     const transport = new AutoTransport()
     transports.push(transport)
     return transport
   })
-  const [first, same] = await Promise.all([
-    manager.get('user-a', 'project', 'credential'),
-    manager.get('user-a', 'project', 'credential'),
-  ])
+  const [first, same] = await Promise.all([manager.get('user-a'), manager.get('user-a')])
   assert.equal(first, same)
   assert.equal(transports.length, 1)
   transports[0].crash()
-  const restarted = await manager.get('user-a', 'project', 'credential')
+  const restarted = await manager.get('user-a')
   assert.notEqual(restarted, first)
   assert.equal(transports.length, 2)
   await manager.shutdown()
 })
 
-void test('creates CODEX_HOME before starting the user process', async () => {
-  const caseDataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
-  const manager = new CodexManager(
-    { ...config, dataRoot: caseDataRoot },
-    workspace,
-    (_command, options) => {
-      assert.equal(options.env?.CODEX_HOME, path.join(caseDataRoot, 'users', 'user-a', '.codex'))
-      assert.equal(existsSync(options.env.CODEX_HOME), true)
-      return new AutoTransport()
+void test('fails startup and closes the process when a required Project capability is absent', async () => {
+  const transport = new AutoTransport()
+  const manager = new CodexManager(paths, () => ({
+    send(message) {
+      if (message.method === 'project/list')
+        queueMicrotask(() =>
+          transport.receive({
+            id: message.id,
+            error: { code: -32601, message: 'Method not found' },
+          }),
+        )
+      else transport.send(message)
     },
-  )
+    stop: () => transport.stop(),
+    onMessage: (listener) => transport.onMessage(listener),
+    onError: () => () => true,
+    onExit: (listener) => transport.onExit(listener),
+  }))
 
   try {
-    await manager.get('user-a', 'project', 'credential')
-    await manager.shutdown()
+    await assert.rejects(manager.start('unsupported'), /does not support project\/list/u)
+    assert.equal(transport.stops, 1)
+    assert.equal(manager.getStatus('unsupported').status, 'failed')
   } finally {
-    await rm(caseDataRoot, { recursive: true, force: true })
+    await manager.shutdown()
   }
 })
 
-void test('uses the credential provider as the configured custom provider id', async () => {
+void test('starts installed Codex with its existing home and leaves its configuration intact', async (context) => {
   const caseDataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
-  const provider = 'example.proxy'
-  const namedWorkspace = workspaceFixture({
-    ...workspace,
-    getCredential: async () => ({
-      id: 'credential',
-      provider,
-      baseUrl: 'https://api.example.com',
-      encryptedApiKey: 'encrypted',
-      apiKey: 'secret',
-    }),
+  const installed = { ...paths, codexHome: caseDataRoot }
+  const configPath = path.join(caseDataRoot, 'config.toml')
+  const config = 'model = "existing-model"\n'
+  await writeFile(configPath, config)
+  const transport = new AutoTransport()
+  const manager = new CodexManager(installed, (command, options) => {
+    assert.deepEqual(command, { executable: paths.codexExecutable, args: ['app-server'] })
+    assert.deepEqual(options.env, { CODEX_HOME: installed.codexHome })
+    return transport
   })
-  const manager = new CodexManager(
-    { ...config, dataRoot: caseDataRoot },
-    namedWorkspace,
-    () => new AutoTransport(),
-  )
-
-  try {
-    await manager.get('user-a', 'project', 'credential')
-    const configText = await readFile(
-      path.join(caseDataRoot, 'users', 'user-a', '.codex', 'config.toml'),
-      'utf8',
-    )
-    assert.equal(
-      configText,
-      [
-        'model_provider = "example.proxy"',
-        '',
-        '[model_providers."example.proxy"]',
-        'name = "example.proxy"',
-        'base_url = "https://api.example.com"',
-        'wire_api = "responses"',
-        'requires_openai_auth = true',
-        '',
-        'web_search = "live"',
-        '',
-        '[tools.web_search]',
-        '',
-      ].join('\n'),
-    )
+  context.after(async () => {
     await manager.shutdown()
-  } finally {
     await rm(caseDataRoot, { recursive: true, force: true })
-  }
-})
-
-void test('provider endpoint logging excludes URL credentials, paths, and query values', async (context) => {
-  const fieldsCaptured: Record<string, unknown>[] = []
-  context.mock.method(log, 'info', (event: string, fields: Record<string, unknown>) => {
-    if (event === 'codex.provider.configured') fieldsCaptured.push(fields)
   })
-  const privateEndpointWorkspace = workspaceFixture({
-    ...workspace,
-    getCredential: async () => ({
-      id: 'credential',
-      provider: 'private-provider',
-      baseUrl: 'https://user:password@api.example.com/private/path?token=query-secret',
-      encryptedApiKey: 'encrypted',
-      apiKey: 'secret',
-    }),
-  })
-  const manager = new CodexManager(config, privateEndpointWorkspace, () => new AutoTransport())
-  await manager.get('user-a', 'project', 'credential')
-  assert.equal(fieldsCaptured[0]?.endpointHost, 'api.example.com')
-  assert.doesNotMatch(JSON.stringify(fieldsCaptured), /password|private\/path|query-secret/u)
-  await manager.shutdown()
+  await manager.start('owner')
+  assert.equal(await readFile(configPath, 'utf8'), config)
+  assert.ok(transport.sent.some(({ method }) => method === 'project/list'))
+  assert.ok(
+    transport.sent.every(
+      ({ method }) => typeof method === 'string' && !method.startsWith('account/'),
+    ),
+  )
 })
 
 void test('routes server requests by user and thread and responds with the original JSON-RPC id', async (context) => {
   const transport = new AutoTransport()
   const caseDataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
-  const manager = new CodexManager(
-    { ...config, dataRoot: caseDataRoot },
-    workspace,
-    () => transport,
-  )
+  const manager = new CodexManager({ ...paths, codexHome: caseDataRoot }, () => transport)
   context.after(async () => {
     await manager.shutdown()
     await rm(caseDataRoot, { recursive: true, force: true })
   })
-  await manager.get('user-a', 'project', 'credential')
+  await manager.get('user-a')
   const changes = observeInteractionChanges(manager, 'thread-a')
   const approval = {
     id: 42,
@@ -302,16 +214,12 @@ void test('routes server requests by user and thread and responds with the origi
 void test('terminates pending interactions on turn interruption and runtime disconnect without reusing public ids', async (context) => {
   const caseDataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
   let transport = new AutoTransport()
-  const manager = new CodexManager(
-    { ...config, dataRoot: caseDataRoot },
-    workspace,
-    () => transport,
-  )
+  const manager = new CodexManager({ ...paths, codexHome: caseDataRoot }, () => transport)
   context.after(async () => {
     await manager.shutdown()
     await rm(caseDataRoot, { recursive: true, force: true })
   })
-  await manager.get('user-a', 'project', 'credential')
+  await manager.get('user-a')
   const changes = observeInteractionChanges(manager, 'thread-a')
   const request = (id: string | number, turnId: string) => ({
     id,
@@ -339,7 +247,7 @@ void test('terminates pending interactions on turn interruption and runtime disc
   assert.equal(runtimeTerminal.interactionId, disconnected.interaction.id)
   assert.equal(runtimeTerminal.status, 'expired')
   transport = new AutoTransport()
-  await manager.get('user-a', 'project', 'credential')
+  await manager.get('user-a')
   transport.receive(request('44', 'new-turn'))
   const reopened = changes[4]
   assert.ok(reopened?.type === 'interaction.opened')
@@ -367,16 +275,12 @@ void test('terminates pending interactions on turn interruption and runtime disc
 void test('routes plain file approvals and rejects unsupported Codex 0.167.0 requests', async (context) => {
   const caseDataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
   const transport = new AutoTransport()
-  const manager = new CodexManager(
-    { ...config, dataRoot: caseDataRoot },
-    workspace,
-    () => transport,
-  )
+  const manager = new CodexManager({ ...paths, codexHome: caseDataRoot }, () => transport)
   context.after(async () => {
     await manager.shutdown()
     await rm(caseDataRoot, { recursive: true, force: true })
   })
-  await manager.get('user-a', 'project', 'credential')
+  await manager.get('user-a')
   const changes = observeInteractionChanges(manager, 'thread-a')
   const params = {
     threadId: 'thread-a',
@@ -469,9 +373,9 @@ function observeInteractionChanges(manager: CodexManager, threadId: string) {
 
 void test('rejects unsupported server requests without a thread id', async () => {
   const transport = new AutoTransport()
-  const manager = new CodexManager(config, workspace, () => transport)
+  const manager = new CodexManager(paths, () => transport)
   try {
-    await manager.get('user-a', 'project', 'credential')
+    await manager.get('user-a')
     transport.receive({
       id: 45,
       method: 'future/request',
@@ -488,7 +392,7 @@ void test('rejects unsupported server requests without a thread id', async () =>
 })
 
 void test('shutdown rejects queued turns and clears their timers', async () => {
-  const manager = new CodexManager(config, workspace)
+  const manager = new CodexManager(paths)
   const running = manager.enqueueTurn(
     'user-a',
     (signal) =>
@@ -505,7 +409,7 @@ void test('shutdown rejects queued turns and clears their timers', async () => {
 })
 
 void test('cancels the requested queued task instead of the queue head', async () => {
-  const manager = new CodexManager(config, workspace)
+  const manager = new CodexManager(paths)
   let release!: () => void
   const first = manager.enqueueTurn(
     'user-a',
@@ -528,7 +432,7 @@ void test('cancels the requested queued task instead of the queue head', async (
 })
 
 void test('runs all distinct thread scopes concurrently without an app-level task cap', async () => {
-  const manager = new CodexManager(config, workspace)
+  const manager = new CodexManager(paths)
   let running = 0
   let peak = 0
   const hold = (scope: string) =>
@@ -552,54 +456,11 @@ void test('runs all distinct thread scopes concurrently without an app-level tas
 
 void test('does not share processes across users', async () => {
   let starts = 0
-  const manager = new CodexManager(config, workspace, () => {
+  const manager = new CodexManager(paths, () => {
     starts += 1
     return new AutoTransport()
   })
-  await Promise.all([
-    manager.get('user-a', 'project', 'credential'),
-    manager.get('user-b', 'project', 'credential'),
-  ])
+  await Promise.all([manager.get('user-a'), manager.get('user-b')])
   assert.equal(starts, 2)
-  await manager.shutdown()
-})
-
-void test('keeps the active process when resources change and restarts explicitly', async () => {
-  const transports: AutoTransport[] = []
-  const starts: Array<{ cwd?: string; envKey?: string }> = []
-  const switchingWorkspace = workspaceFixture({
-    getProject: async (_userId: string, projectId: string) => ({
-      id: projectId,
-      name: projectId,
-      path: `C:/workspace/${projectId}`,
-    }),
-    getCredential: async (_userId: string, credentialId: string) => ({
-      id: credentialId,
-      provider: 'openai',
-      baseUrl: 'https://api.openai.com',
-      encryptedApiKey: 'encrypted',
-      apiKey: `key-${credentialId}`,
-    }),
-  })
-  const manager = new CodexManager(config, switchingWorkspace, (_command, options) => {
-    starts.push({ cwd: options.cwd, envKey: options.env?.OPENAI_API_KEY })
-    const transport = new AutoTransport()
-    transports.push(transport)
-    return transport
-  })
-
-  const first = await manager.get('user-a', 'project-a', 'credential-a')
-  const second = await manager.get('user-a', 'project-b', 'credential-a')
-  const third = await manager.get('user-a', 'project-b', 'credential-b')
-
-  assert.equal(first, second)
-  assert.equal(second, third)
-  assert.equal(manager.getStatus('user-a').restartRequired, true)
-  await manager.restart('user-a', 'project-b', 'credential-b')
-  assert.equal(transports.length, 2)
-  assert.equal(manager.getStatus('user-a').activeCredentialId, 'credential-b')
-  assert.equal(starts.length, 2)
-  assert.equal(starts[0]?.envKey, undefined)
-  assert.equal(starts[1]?.envKey, undefined)
   await manager.shutdown()
 })

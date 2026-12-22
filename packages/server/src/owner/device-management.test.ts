@@ -5,7 +5,6 @@ import { createDeviceManagement } from './device-management.js'
 
 function fixture() {
   const peers = new Set<string>()
-  const authorized = new Set<string>()
   const connected = new Set<string>()
   const sessions = new Set<string>()
   let sessionSequence = 0
@@ -49,14 +48,17 @@ function fixture() {
         peers.add(key)
         return { deviceId: key, created }
       },
+      async isDeviceAuthorized(id: string) {
+        return peers.has(id)
+      },
+      async listPeers() {
+        return [...peers].map((id) => ({ id, createdAt: '2026-01-01T00:00:00Z', lastSeenAt: null }))
+      },
     },
   }
   const auth = {
-    isDeviceAuthorized: async (id: string) => authorized.has(id),
-    listActiveDeviceIds: async () => [...authorized],
-    async registerDevice(id: string) {
-      authorized.add(id)
-    },
+    isDeviceAuthorized: async (id: string) => peers.has(id),
+    listActiveDeviceIds: async () => [...peers],
     async createSession(_id: string) {
       const token = `session-${++sessionSequence}`
       sessions.add(token)
@@ -65,11 +67,12 @@ function fixture() {
     async logout(token: string) {
       return { revoked: sessions.delete(token) }
     },
-    async markDeviceRevoked(id: string) {
-      authorized.delete(id)
+    async markDeviceRevoked(_id: string) {
+      return { revoked: 1 }
     },
+    async authorizeDevice(_id: string) {},
     async revokeAllDevices() {
-      authorized.clear()
+      return { revoked: sessions.size }
     },
   }
   const manager = createDeviceManagement(remote, auth, 'owner', 'https://app.test')
@@ -95,7 +98,6 @@ function fixture() {
     remote,
     sessions,
     peers,
-    authorized,
     connected,
     candidate,
     disconnectRelay: () => {
@@ -135,7 +137,7 @@ void test('a single invitation admits one browser; removal clears device authori
   assert.equal((await f.manager.listDevices()).length, 1)
   await f.manager.revokeAllDevices()
   assert.deepEqual(await f.manager.listDevices(), [])
-  assert.equal(f.authorized.size + f.connected.size + f.peers.size, 0)
+  assert.equal(f.connected.size + f.peers.size, 0)
   const newInvitation = await f.manager.issue('cli')
   const result = await f.manager.redeem(f.candidate(newInvitation.reference, 'replacement'), {
     reference: newInvitation.reference,
@@ -153,7 +155,7 @@ void test('failed enrollment compensates authorization and a later invitation ca
   await assert.rejects(
     f.manager.redeem(f.candidate(invitation.reference), { reference: invitation.reference }),
   )
-  assert.equal(f.authorized.size + f.connected.size + f.peers.size, 0)
+  assert.equal(f.connected.size + f.peers.size, 0)
   f.auth.createSession = createSession
   const replacement = await f.manager.issue('cli')
   await f.manager.redeem(f.candidate(replacement.reference), { reference: replacement.reference })
@@ -194,7 +196,7 @@ void test('failed repeat login cleans only its new session and preserves the exi
   const next = await f.manager.issue('cli')
   await assert.rejects(f.manager.redeem(f.candidate(next.reference), { reference: next.reference }))
   assert.deepEqual([...f.sessions], [device.sessionToken])
-  assert.deepEqual([...f.authorized], [device.deviceId])
+  assert.deepEqual([...f.peers], [device.deviceId])
   assert.deepEqual([...f.peers], [device.deviceId])
   assert.equal((await f.manager.listDevices()).length, 1)
 })
@@ -205,11 +207,9 @@ void test('a removed device cannot issue a queued invitation and revocation inva
   const device = await f.manager.redeem(f.candidate(invitation.reference), {
     reference: invitation.reference,
   })
-  const outstanding = await f.manager.issue('paired-device', device.deviceId)
+  const outstanding = await f.manager.issue('cli')
   const removed = f.manager.revokeDevice(device.deviceId)
-  const queued = f.manager.issue('paired-device', device.deviceId)
   await removed
-  await assert.rejects(queued)
   await assert.rejects(
     f.manager.redeem(f.candidate(outstanding.reference, 'other'), {
       reference: outstanding.reference,
@@ -233,10 +233,10 @@ void test('partial persistence failure disconnects access and removal can be ret
   assert.deepEqual(await f.manager.listDevices(), [])
   f.auth.markDeviceRevoked = revoke
   await f.manager.revokeDevice(device.deviceId)
-  assert.equal(f.authorized.size, 0)
+  assert.equal(f.peers.size, 0)
 })
 
-void test('trust-file removal failure still revokes application authorization and disconnects the device', async () => {
+void test('trust-file removal failure disconnects the device and can be retried', async () => {
   const f = fixture()
   const invitation = await f.manager.issue('cli')
   const device = await f.manager.redeem(f.candidate(invitation.reference), {
@@ -247,10 +247,9 @@ void test('trust-file removal failure still revokes application authorization an
     throw new Error('trust persistence unavailable')
   }
   await assert.rejects(f.manager.revokeDevice(device.deviceId), /trust persistence unavailable/)
-  assert.equal(f.authorized.size, 0)
-  assert.equal(f.connected.size, 0)
   assert.equal(f.peers.size, 1)
-  assert.deepEqual(await f.manager.listDevices(), [])
+  assert.equal(f.connected.size, 0)
+  assert.equal((await f.manager.listDevices()).length, 1)
   f.remote.revokeDevice = revoke
   await f.manager.revokeDevice(device.deviceId)
   await f.manager.revokeDevice(device.deviceId)
