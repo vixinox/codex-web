@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { projectIdForThread } from './thread-contract.js'
 import { threadMatchesIdentity, type ThreadClient } from './thread-ownership.js'
+import { listCodexProjects, projectIdForThreadPath } from './project-catalog.js'
 
 export type ThreadAccessRequest = {
   userId: string
@@ -76,8 +77,12 @@ export function createThreadAccess(dependencies: ThreadAccessDependencies) {
         const actualProjectId = projectIdForThread(rawThread)
         const cwd = threadCwd(rawThread)
         if (!cwd || !path.isAbsolute(cwd)) return { kind: 'invalid_projection' }
+        const displayProjectId =
+          actualProjectId === null && request.projectId !== undefined
+            ? projectIdForThreadPath(cwd, await listCodexProjects(client, request.signal))
+            : actualProjectId
         const ownedByScope =
-          request.projectId === undefined || actualProjectId === request.projectId
+          request.projectId === undefined || displayProjectId === request.projectId
         if (!ownedByScope) return { kind: 'not_found' }
 
         if (request.mode === 'mutation') {
@@ -94,7 +99,7 @@ export function createThreadAccess(dependencies: ThreadAccessDependencies) {
           kind: 'owned',
           client,
           rawThread,
-          projectId: actualProjectId,
+          projectId: displayProjectId,
           cwd,
         }
       } catch (error) {

@@ -1,6 +1,6 @@
 import path from 'node:path'
-import type { CodexOwnerClient } from '../../codex/owner-port.js'
-import { OwnerMethodError } from '../errors.js'
+import type { CodexOwnerClient } from './codex/owner-port.js'
+import { OwnerMethodError } from './owner/errors.js'
 
 export type CodexProject = {
   id: string
@@ -79,6 +79,30 @@ export function parseCodexProject(value: unknown): CodexProject | null {
 export function normalizePath(value: string) {
   const resolved = path.resolve(value)
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
+export function projectIdForThreadPath(
+  cwd: string,
+  projects: readonly Pick<CodexProject, 'id' | 'roots'>[],
+) {
+  const normalizedCwd = normalizePath(cwd)
+  let matchedProject: (typeof projects)[number] | undefined
+  let matchedRootLength = -1
+
+  for (const project of projects) {
+    for (const root of project.roots) {
+      const normalizedRoot = normalizePath(root)
+      const relative = path.relative(normalizedRoot, normalizedCwd)
+      if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative))
+        continue
+      if (normalizedRoot.length > matchedRootLength) {
+        matchedProject = project
+        matchedRootLength = normalizedRoot.length
+      }
+    }
+  }
+
+  return matchedProject?.id ?? null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

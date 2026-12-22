@@ -10,7 +10,7 @@ import {
   normalizePath,
   parseCodexProject,
   readCodexProject,
-} from './project-catalog.js'
+} from '../../project-catalog.js'
 
 export function createWorkspaceOperations(dependencies: Pick<CodexOwnerPort, 'ensureStarted'>) {
   const idempotencyKeys = new Map<string, string>()

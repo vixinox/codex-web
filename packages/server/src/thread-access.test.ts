@@ -77,9 +77,10 @@ void test('accepts an unassigned historical Thread outside the former Web root',
   const access = createThreadAccess({
     codex: {
       getReady: async () => ({
-        request: async () => ({
-          thread: { id: 'old-thread', cwd: 'C:/legacy/codex-project', projectId: null },
-        }),
+        request: async (method) =>
+          method === 'thread/read'
+            ? { thread: { id: 'old-thread', cwd: 'C:/legacy/codex-project', projectId: null } }
+            : { data: [] },
       }),
     },
   })
@@ -90,6 +91,44 @@ void test('accepts an unassigned historical Thread outside the former Web root',
     mode: 'read',
   })
   assert.equal(result.kind, 'owned')
+})
+
+void test('authorizes an unassigned historical Thread through its matching Project root', async () => {
+  const access = createThreadAccess({
+    codex: {
+      getReady: async () => ({
+        request: async (method) => {
+          if (method === 'thread/read')
+            return { thread: { id: 'old-thread', cwd: 'C:/work/project/src', projectId: null } }
+          if (method === 'project/list')
+            return {
+              data: [
+                { id: 'parent-project', name: 'Parent', roots: [{ path: 'C:/work/project' }] },
+                { id: 'nested-project', name: 'Nested', roots: [{ path: 'C:/work/project/src' }] },
+              ],
+            }
+          throw new Error(`Unexpected App Server method ${method}`)
+        },
+      }),
+    },
+  })
+
+  const nested = await access.access({
+    userId: 'user-id',
+    threadId: 'old-thread',
+    projectId: 'nested-project',
+    mode: 'read',
+  })
+  assert.equal(nested.kind, 'owned')
+  if (nested.kind === 'owned') assert.equal(nested.projectId, 'nested-project')
+
+  const parent = await access.access({
+    userId: 'user-id',
+    threadId: 'old-thread',
+    projectId: 'parent-project',
+    mode: 'read',
+  })
+  assert.deepEqual(parent, { kind: 'not_found' })
 })
 
 void test('rejects mutation when the listed Thread identity or cwd differs from thread/read', async () => {
@@ -126,6 +165,7 @@ void test('validates an unassigned custom-provider Thread across all App Server 
           requests.push({ method, params })
           if (method === 'thread/read')
             return { thread: { id: 'exec-thread', cwd: 'C:/external', projectId: null } }
+          if (method === 'project/list') return { data: [] }
           return {
             data: [
               {
@@ -154,6 +194,7 @@ void test('validates an unassigned custom-provider Thread across all App Server 
       method: 'thread/read',
       params: { threadId: 'exec-thread', includeTurns: false },
     },
+    { method: 'project/list', params: { limit: 100 } },
     {
       method: 'thread/list',
       params: {

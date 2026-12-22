@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { listCodexProjects, readCodexProject } from './project-catalog.js'
+import { listCodexProjects, projectIdForThreadPath, readCodexProject } from './project-catalog.js'
 
 const project = { id: 'project-1', name: 'Demo', roots: [{ path: 'C:/work/demo' }] }
 const client = (
@@ -51,5 +51,21 @@ void test('reads a project by official ID and rejects mismatched identity', asyn
       project.id,
     ),
     { code: 'owner.runtime.invalid-response' },
+  )
+})
+
+void test('maps legacy Thread paths to the deepest containing Project root', () => {
+  assert.equal(
+    projectIdForThreadPath('C:/work/project/src/file.ts', [
+      { id: 'parent', roots: ['C:/work/project'] },
+      { id: 'nested', roots: ['C:/work/project/src'] },
+    ]),
+    'nested',
+  )
+  assert.equal(
+    projectIdForThreadPath('C:/work/project-other/file.ts', [
+      { id: 'project', roots: ['C:/work/project'] },
+    ]),
+    null,
   )
 })
