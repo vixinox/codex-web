@@ -433,18 +433,21 @@ void test('lists root threads when the caller sends an explicit null project sco
       ownerId: 'owner-root-threads',
       codex: codexFixture({
         getReady: async () => ({
-          request: async () => ({
-            data: [
-              {
-                id: 'thread-root',
-                cwd: userRoot,
-                projectId: null,
-                preview: 'Root chat',
-                createdAt: 1,
-                updatedAt: 2,
-              },
-            ],
-          }),
+          request: async (method) =>
+            method === 'project/list'
+              ? { data: [] }
+              : {
+                  data: [
+                    {
+                      id: 'thread-root',
+                      cwd: userRoot,
+                      projectId: null,
+                      preview: 'Root chat',
+                      createdAt: 1,
+                      updatedAt: 2,
+                    },
+                  ],
+                },
         }),
       }),
     },

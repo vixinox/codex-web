@@ -7,7 +7,7 @@ import { OwnerMethodError } from '../errors.js'
 import { isRecord, safeId, mapThreadAccessFailure } from './validation.js'
 import { parseSkills, resolveSelectedSkills } from '../skill-selection.js'
 import { turnInput } from '../../skills.js'
-import { readCodexProject } from './project-catalog.js'
+import { readCodexProject } from '../../project-catalog.js'
 import { allThreadSources } from '../../thread-contract.js'
 
 type Dependencies = {
@@ -41,6 +41,7 @@ export function createThreadOperations(dependencies: Dependencies) {
         ...(typeof input.cursor === 'string' ? { cursor: input.cursor } : {}),
         limit: Math.min(limitInput, 100),
         archived: input.archived === true,
+        signal: context.signal,
       })
       if (result.kind !== 'ok') throw mapThreadAccessFailure(result)
       return result

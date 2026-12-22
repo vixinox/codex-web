@@ -4,7 +4,7 @@ import { requireOwner } from '../owner-context.js'
 import { OwnerMethodError } from '../errors.js'
 import { isRecord, safeId } from './validation.js'
 import { skillsForCwd, summarizeSkill } from '../../skills.js'
-import { readCodexProject } from './project-catalog.js'
+import { readCodexProject } from '../../project-catalog.js'
 
 type Dependencies = {
   codex: Pick<CodexOwnerPort, 'getStatus' | 'modelCatalog' | 'getReady' | 'start' | 'restart'>
