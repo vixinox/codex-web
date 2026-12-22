@@ -1,10 +1,4 @@
-import {
-  createProjectPathIndex,
-  projectIdForThread,
-  toThreadSummary,
-  type ProjectLocation,
-  type ThreadSummary,
-} from '../thread-contract.js'
+import { projectIdForThread, toThreadSummary, type ThreadSummary } from '../thread-contract.js'
 import {
   createThreadAccess,
   type ThreadAccessDependencies,
@@ -17,10 +11,9 @@ import {
   type ThreadCollectionRequest,
   type ThreadCollectionResult,
 } from '../thread-collection.js'
-import { pathIsWithin, threadAppearsInCwd, type ThreadClient } from '../thread-ownership.js'
+import { threadMatchesIdentity, type ThreadClient } from '../thread-ownership.js'
 
 export type {
-  ProjectLocation,
   ThreadAccessRequest,
   ThreadAccessResult,
   ThreadClient,
@@ -34,16 +27,14 @@ export type ThreadDomainDependencies = ThreadAccessDependencies & ThreadCollecti
 export type ThreadDomain = {
   access(request: ThreadAccessRequest): Promise<ThreadAccessResult>
   list(request: ThreadCollectionRequest): Promise<ThreadCollectionResult>
-  createProjectPathIndex(projects: ProjectLocation[]): Map<string, string>
-  projectIdFor(value: unknown, projects: Map<string, string>): string | null
+  projectIdFor(value: unknown): string | null
   summarize(value: unknown, projectId: string | null): ThreadSummary | null
-  pathIsWithin(value: unknown, root: string): boolean
-  appearsInCwd(
+  matchesIdentity(
     client: ThreadClient,
     threadId: string,
-    cwd?: string,
+    expected: { projectId: string | null; cwd: string },
     archived?: boolean,
-    allowedRoot?: string,
+    signal?: AbortSignal,
   ): Promise<boolean>
 }
 
@@ -58,10 +49,8 @@ export function createThreadDomain(dependencies: ThreadDomainDependencies): Thre
   return {
     access: access.access,
     list: collection.list,
-    createProjectPathIndex,
     projectIdFor: projectIdForThread,
     summarize: toThreadSummary,
-    pathIsWithin,
-    appearsInCwd: threadAppearsInCwd,
+    matchesIdentity: threadMatchesIdentity,
   }
 }

@@ -14,9 +14,6 @@ export type CodexOwnerClient = {
 export type CodexOwnerStatus = {
   status: string
   projectId: string | null
-  activeCredentialId: string | null
-  pendingCredentialId: string | null
-  restartRequired: boolean
   activeTurns?: number
   error: string | null
 }
@@ -36,8 +33,9 @@ export type CodexOwnerEvents = Pick<
 /** Required capabilities consumed by Owner application modules. */
 export type CodexOwnerPort = {
   modelCatalog(userId: string, signal?: AbortSignal): Promise<RuntimeModel[]>
-  get(userId: string, projectId: string, credentialId: string): Promise<CodexOwnerClient>
+  get(userId: string): Promise<CodexOwnerClient>
   getReady(userId: string): Promise<CodexOwnerClient>
+  ensureStarted(userId: string): Promise<CodexOwnerClient>
   enqueueTurn(
     userId: string,
     run: (signal: AbortSignal) => Promise<unknown>,
@@ -67,9 +65,8 @@ export type CodexOwnerPort = {
     turnId: string,
     signal?: AbortSignal,
   ): Promise<unknown>
-  start(userId: string, projectId: string, credentialId: string): Promise<unknown>
-  restart(userId: string, projectId: string, credentialId: string): Promise<unknown>
-  markCredentialPending(userId: string, credentialId: string): void
+  start(userId: string): Promise<unknown>
+  restart(userId: string): Promise<unknown>
   stop(userId: string): Promise<void>
   events: CodexOwnerEvents
 }

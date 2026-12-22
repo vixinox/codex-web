@@ -1,5 +1,4 @@
 import { isOwnerErrorDto, TelemetryErrorCode } from '@codex-web/telemetry/errors'
-import { AppLocalError, AppLocalErrorCode } from '@/lib/errors/app-local-error'
 import { presentAppError } from '@/lib/errors/presentation'
 import type { ConnectionProfileSummary } from '@/lib/remote/device-key-store'
 
@@ -19,8 +18,8 @@ export function signInCopy(locale: string) {
     savedConnections: text('Saved connections', '已保存的连接'),
     firstConnection: text('Connect this browser', '首次连接'),
     firstConnectionHint: text(
-      'Start with a sign-in link. You can use a configured Passkey for later sign-ins.',
-      '首次使用登录链接连接，以后可通过已配置的 Passkey 再次登录。',
+      'Use a sign-in link issued by the computer running Codex Web.',
+      '使用运行 Codex Web 的电脑生成的登录链接。',
     ),
     getLink: text('Get a sign-in link', '获取登录链接'),
     openLink: text('Open it in this browser', '在此浏览器打开'),
@@ -58,14 +57,9 @@ export function signInCopy(locale: string) {
       'Could not read a QR code. Choose a clear QR image or enter a sign-in link.',
       '未能识别二维码，请选择清晰的二维码图片或输入登录链接。',
     ),
-    passkey: text('Sign in with Passkey', '使用 Passkey 登录'),
-    passkeyHint: text(
-      'Sign in with your Passkey, or open a new sign-in link.',
-      '使用已配置的 Passkey 登录，或打开新的登录链接。',
-    ),
     verificationRequired: text(
-      'Verify your identity with “Sign in with Passkey”, or use a new sign-in link.',
-      '请点击“使用 Passkey 登录”验证身份，或使用新的登录链接。',
+      'This session needs a new sign-in link from the computer running Codex Web.',
+      '此会话需要使用运行 Codex Web 的电脑生成的新登录链接。',
     ),
     description: text('Choose a connection to continue.', '选择一个连接，继续使用。'),
     loading: text('Loading saved connections…', '正在读取已保存的连接…'),
@@ -78,7 +72,6 @@ export function signInCopy(locale: string) {
     neverConnected: text('Not connected yet', '尚未连接'),
     connect: text('Open Codex Web', '打开 Codex Web'),
     connecting: text('Connecting…', '正在连接…'),
-    verifying: text('Complete identity verification to continue.', '请完成身份验证。'),
     more: (name: string) => text(`More actions for ${name}`, `${name} 的更多操作`),
     test: text('Test connection', '测试连接'),
     testing: text('Testing connection…', '正在测试连接…'),
@@ -126,14 +119,6 @@ export function signInCopy(locale: string) {
     sessionExpired: text(
       'The saved session expired. Verify your identity again or use a new sign-in link.',
       '已保存的会话已失效，请重新验证身份或使用新的登录链接。',
-    ),
-    verificationIncomplete: text(
-      'Verification was not completed. You can try again.',
-      '验证未完成，你可以再试一次。',
-    ),
-    passkeyUnavailable: text(
-      'No remote Passkey is configured. Set one up on a signed-in device, or use a new sign-in link.',
-      '尚未配置远程 Passkey。请在已登录设备上配置，或使用新的登录链接。',
     ),
     help: text('Get a link from the terminal', '从终端获取链接'),
     stepOne: text(
@@ -183,15 +168,6 @@ export function presentSignInError(
       retryable: !invalidLink,
     }
   }
-  if (cause instanceof AppLocalError) {
-    if (cause.code === AppLocalErrorCode.ownerAuthPasskeyRequired)
-      return { message: copy.passkeyUnavailable, error: true }
-    if (cause.code === AppLocalErrorCode.ownerRequestCancelled)
-      return { message: copy.verificationIncomplete, error: true }
-    return { message: presentAppError(cause, fallback, locale), error: true }
-  }
-  if (cause instanceof DOMException && cause.name === 'NotAllowedError')
-    return { message: copy.verificationIncomplete, error: true }
   return {
     message: cause instanceof Error && cause.message ? `${fallback}\n${cause.message}` : fallback,
     error: true,

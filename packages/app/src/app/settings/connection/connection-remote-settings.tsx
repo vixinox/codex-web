@@ -300,7 +300,7 @@ export function RemoteAccessSettings({
             <AlertDialogDescription>
               {confirmation === 'disable'
                 ? 'Remote browsers cannot connect after the Owner restarts. Local access and registered devices are preserved.'
-                : 'Changes take effect after restarting the Owner. Changing the App domain requires setting up Passkey again.'}
+                : 'Changes take effect after restarting the Owner.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {confirmation === 'save' ? (
@@ -409,7 +409,7 @@ function AddressField({
       ) : (
         <p id={`${id}-status`} className="text-xs text-muted-foreground">
           {id.endsWith('-app')
-            ? 'HTTPS website origin. Passkeys are bound to this domain.'
+            ? 'HTTPS website origin for remote access.'
             : 'WSS endpoint used by the remote website.'}
         </p>
       )}

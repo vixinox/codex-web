@@ -133,7 +133,7 @@ export class ProcessEvents {
       if (turn.client === client && turn.threadId === threadId) active?.delete(turnId)
     }
   }
-  attach(userId: string, client: CodexRpcClient, endpointHost: string) {
+  attach(userId: string, client: CodexRpcClient) {
     this.clients.set(userId, client)
     const publishConversation = (
       threadId: string,
@@ -177,7 +177,6 @@ export class ProcessEvents {
           typeof error?.message === 'string' ? error.message : 'Unknown runtime error'
         const details = typeof error?.additionalDetails === 'string' ? error.additionalDetails : ''
         log.error('codex.runtime.error-event', {
-          endpointHost: endpointHost,
           messageLength: messageText.length,
           detailsLength: details.length,
         })

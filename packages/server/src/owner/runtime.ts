@@ -7,6 +7,9 @@ import type { OwnerAdmission, OwnerMethodRegistry, OwnerTransport } from './sess
 export type OwnerApplicationRuntime = {
   registry: OwnerMethodRegistry
   resumeSession: (token: string, transport: OwnerTransport) => Promise<OwnerAdmission | null>
+  refreshSession: NonNullable<
+    import('./session-runtime.js').OwnerSessionRuntimeOptions['refreshSession']
+  >
   isDeviceAuthorized: (deviceId: string) => Promise<boolean>
   localManagement: OwnerApplicationServices['localManagement']
   shutdown(): Promise<void>
@@ -20,6 +23,7 @@ export function createOwnerApplicationRuntime(
   return {
     registry: createOwnerMethodRegistry(services),
     resumeSession: (token, transport) => services.resumeSession(token, transport),
+    refreshSession: (admission, transport) => services.refreshSession(admission, transport),
     isDeviceAuthorized: (deviceId) => services.isDeviceAuthorized(deviceId),
     localManagement: services.localManagement,
     shutdown: services.terminalShutdown,

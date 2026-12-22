@@ -1,5 +1,5 @@
+import path from 'node:path'
 import type { CodexOwnerPort } from '../../codex/owner-port.js'
-import type { WorkspaceService } from '../../workspace.js'
 import type { ThreadDomain } from '../../threads/index.js'
 import type { OwnerMethodContext } from '../session-runtime.js'
 import { requireOwner } from '../owner-context.js'
@@ -7,14 +7,15 @@ import { OwnerMethodError } from '../errors.js'
 import { isRecord, safeId, mapThreadAccessFailure } from './validation.js'
 import { parseSkills, resolveSelectedSkills } from '../skill-selection.js'
 import { turnInput } from '../../skills.js'
+import { readCodexProject } from './project-catalog.js'
+import { allThreadSources } from '../../thread-contract.js'
 
 type Dependencies = {
-  workspace: Pick<WorkspaceService, 'getProject' | 'getUserRoot'>
   codex: Pick<
     CodexOwnerPort,
     'getReady' | 'modelCatalog' | 'markThreadLoaded' | 'enqueueTurn' | 'ensureThread'
   >
-  threadDomain: Pick<ThreadDomain, 'access' | 'list' | 'pathIsWithin'>
+  threadDomain: Pick<ThreadDomain, 'access' | 'list'>
   closeThreadTerminals?: (threadId: string) => Promise<void>
 }
 
@@ -25,6 +26,9 @@ export function createThreadOperations(dependencies: Dependencies) {
     async threadsList(context: OwnerMethodContext, input: Record<string, unknown>) {
       const owner = requireOwner(context)
       const projectId = input.projectId
+      const allProjects = input.allProjects === true
+      if (allProjects && input.archived !== true) throw new OwnerMethodError('INVALID_THREAD_QUERY')
+      if (allProjects && projectId != null) throw new OwnerMethodError('INVALID_THREAD_QUERY')
       if (projectId !== undefined && projectId !== null && !safeId(projectId))
         throw new OwnerMethodError('PROJECT_NOT_FOUND')
       const limitInput = input.limit === undefined ? 30 : Number(input.limit)
@@ -32,6 +36,7 @@ export function createThreadOperations(dependencies: Dependencies) {
         throw new OwnerMethodError('INVALID_THREAD_QUERY')
       const result = await threadDomain.list({
         userId: owner.ownerId,
+        allProjects,
         ...(typeof projectId === 'string' ? { projectId } : {}),
         ...(typeof input.cursor === 'string' ? { cursor: input.cursor } : {}),
         limit: Math.min(limitInput, 100),
@@ -62,12 +67,14 @@ export function createThreadOperations(dependencies: Dependencies) {
         selection === null
       )
         throw new OwnerMethodError('INVALID_TURN_REQUEST')
-      const project =
-        typeof projectId === 'string'
-          ? await dependencies.workspace.getProject(owner.ownerId, projectId)
-          : null
-      if (projectId && !project) throw new OwnerMethodError('PROJECT_NOT_FOUND')
+      if (typeof projectId !== 'string') throw new OwnerMethodError('PROJECT_NOT_FOUND')
       const client = await readyClient(owner.ownerId)
+      const project = await readCodexProject(client, projectId, context.signal).catch(
+        (error: unknown) => {
+          if (error instanceof OwnerMethodError) throw error
+          throw new OwnerMethodError('PROJECT_NOT_FOUND', false, { cause: error })
+        },
+      )
       const catalog = await dependencies.codex.modelCatalog(owner.ownerId, context.signal)
       const selectedModel = catalog.find((entry) => entry.id === model)
       if (
@@ -75,7 +82,8 @@ export function createThreadOperations(dependencies: Dependencies) {
         !selectedModel.reasoningEfforts.some((entry) => entry.id === reasoningEffort)
       )
         throw new OwnerMethodError('INVALID_TURN_REQUEST')
-      const cwd = project?.path ?? dependencies.workspace.getUserRoot(owner.ownerId)
+      const cwd = project.roots[0]
+      if (!cwd) throw new OwnerMethodError('PROJECT_NOT_FOUND')
       const selectedSkills = await resolveSelectedSkills(client, cwd, selection, context.signal)
       if (!selectedSkills) throw new OwnerMethodError('INVALID_TURN_REQUEST')
       try {
@@ -83,9 +91,8 @@ export function createThreadOperations(dependencies: Dependencies) {
           'thread/start',
           {
             cwd,
+            projectId,
             model,
-            approvalPolicy: 'never',
-            sandbox: 'danger-full-access',
           },
           context.signal,
         )
@@ -143,36 +150,80 @@ export function createThreadOperations(dependencies: Dependencies) {
       const owner = requireOwner(context)
       if (input.archived !== true) throw new OwnerMethodError('INVALID_THREAD_QUERY')
       const client = await readyClient(owner.ownerId)
-      const userRoot = dependencies.workspace.getUserRoot(owner.ownerId)
       let cursor: string | undefined
+      const cursors = new Set<string>()
+      const threadIds = new Set<string>()
+      const failures: string[] = []
+      let deleted = 0
+      let pageCount = 0
       try {
         do {
+          if (context.signal.aborted) throw new OwnerMethodError('REQUEST_CANCELLED')
+          pageCount += 1
+          if (pageCount > 10_000) throw new OwnerMethodError('CODEX_PROTOCOL_ERROR')
           // oxlint-disable-next-line no-await-in-loop
-          const rawResult = await client.request('thread/list', {
-            archived: true,
-            ...(cursor ? { cursor } : {}),
-            limit: 100,
-            sortDirection: 'desc',
-            sortKey: 'updated_at',
-          })
-          const result = isRecord(rawResult) ? rawResult : {}
-          for (const thread of Array.isArray(result.data) ? result.data : []) {
-            const id = isRecord(thread) ? thread.id : undefined
-            const cwd = isRecord(thread) ? thread.cwd : undefined
-            if (safeId(id) && threadDomain.pathIsWithin(cwd, userRoot)) {
+          const rawResult = await client.request(
+            'thread/list',
+            {
+              archived: true,
+              modelProviders: [],
+              sourceKinds: allThreadSources,
+              ...(cursor ? { cursor } : {}),
+              limit: 100,
+              sortDirection: 'desc',
+              sortKey: 'updated_at',
+            },
+            context.signal,
+          )
+          if (!isRecord(rawResult) || !Array.isArray(rawResult.data))
+            throw new OwnerMethodError('CODEX_PROTOCOL_ERROR')
+          for (const thread of rawResult.data) {
+            if (!isRecord(thread)) throw new OwnerMethodError('CODEX_PROTOCOL_ERROR')
+            const id = thread.id
+            const cwd = thread.cwd
+            const threadProjectId = thread.projectId
+            if (
+              !safeId(id) ||
+              threadIds.has(id) ||
+              typeof cwd !== 'string' ||
+              !path.isAbsolute(cwd) ||
+              !Object.hasOwn(thread, 'projectId') ||
+              (threadProjectId !== null &&
+                (typeof threadProjectId !== 'string' || !threadProjectId))
+            )
+              throw new OwnerMethodError('CODEX_PROTOCOL_ERROR')
+            threadIds.add(id)
+            if (context.signal.aborted) throw new OwnerMethodError('REQUEST_CANCELLED')
+            let didDelete = false
+            try {
               // oxlint-disable-next-line no-await-in-loop
-              await client.request('thread/delete', { threadId: id })
-              if (dependencies.closeThreadTerminals)
-                // oxlint-disable-next-line no-await-in-loop
-                await dependencies.closeThreadTerminals(id)
+              await client.request('thread/delete', { threadId: id }, context.signal)
+              deleted += 1
+              didDelete = true
+            } catch {
+              failures.push(id)
+            }
+            if (context.signal.aborted) throw new OwnerMethodError('REQUEST_CANCELLED')
+            if (didDelete && dependencies.closeThreadTerminals) {
+              // oxlint-disable-next-line no-await-in-loop -- Terminal cleanup follows each accepted delete.
+              await dependencies.closeThreadTerminals(id).catch(() => undefined)
             }
           }
-          cursor = typeof result.nextCursor === 'string' ? result.nextCursor : undefined
+          if (
+            rawResult.nextCursor !== undefined &&
+            rawResult.nextCursor !== null &&
+            (typeof rawResult.nextCursor !== 'string' || !rawResult.nextCursor)
+          )
+            throw new OwnerMethodError('CODEX_PROTOCOL_ERROR')
+          cursor = typeof rawResult.nextCursor === 'string' ? rawResult.nextCursor : undefined
+          if (cursor && cursors.has(cursor)) throw new OwnerMethodError('CODEX_PROTOCOL_ERROR')
+          if (cursor) cursors.add(cursor)
         } while (cursor)
       } catch (error) {
+        if (error instanceof OwnerMethodError) throw error
         throw new OwnerMethodError('CODEX_UNAVAILABLE', true, { cause: error })
       }
-      return { deleted: true }
+      return { deleted: failures.length === 0, deletedCount: deleted, failedThreadIds: failures }
     },
   }
   async function threadMutation(
@@ -184,19 +235,19 @@ export function createThreadOperations(dependencies: Dependencies) {
     const owner = requireOwner(context)
     if (!safeId(input.threadId)) throw new OwnerMethodError('INVALID_THREAD')
     const projectId = input.projectId
-    if (projectId !== undefined && !safeId(projectId))
+    if (projectId !== undefined && projectId !== null && !safeId(projectId))
       throw new OwnerMethodError('PROJECT_NOT_FOUND')
     const access = await threadDomain.access({
       userId: owner.ownerId,
       threadId: input.threadId,
-      projectId: typeof projectId === 'string' ? projectId : undefined,
+      projectId: projectId === null ? null : typeof projectId === 'string' ? projectId : undefined,
       archived,
       mode: 'mutation',
       signal: context.signal,
     })
     if (access.kind !== 'owned') throw mapThreadAccessFailure(access)
     try {
-      await access.client.request(method, { threadId: input.threadId })
+      await access.client.request(method, { threadId: input.threadId }, context.signal)
       if (method === 'thread/delete') await dependencies.closeThreadTerminals?.(input.threadId)
       return { accepted: true }
     } catch (error) {

@@ -1,9 +1,4 @@
-import {
-  methodContext,
-  workspaceFixture,
-  codexFixture,
-  eventFixture,
-} from '../../test/quality-fixtures.js'
+import { methodContext, codexFixture, eventFixture } from '../../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createConversationCommands } from './conversation-commands.js'
@@ -14,13 +9,19 @@ function fixture(context: test.TestContext) {
   const scheduler = new TurnScheduler()
   context.after(() => scheduler.shutdown(new Error('cleanup')))
   const sent: string[] = []
+  let startedParams: Record<string, unknown> | undefined
   let loaded = false
   let holdStarts = false
   const client = {
     request: async (method: string, params?: Record<string, unknown>, signal?: AbortSignal) => {
       signal?.throwIfAborted()
       sent.push(method)
-      if (method === 'thread/start') return { thread: { id: 'thread' } }
+      if (method === 'project/read')
+        return { project: { id: 'project', name: 'Fixture', roots: [{ path: '/fixture' }] } }
+      if (method === 'thread/start') {
+        startedParams = params
+        return { thread: { id: 'thread' } }
+      }
       assert.equal(loaded, true, 'mutations must wait for a loaded Thread')
       if (method === 'turn/start' && holdStarts) {
         assert.ok(signal, 'scheduled requests must forward cancellation')
@@ -53,10 +54,6 @@ function fixture(context: test.TestContext) {
     respondToServerRequest: () => undefined,
     events: eventFixture({ threadHistory: async () => [] }),
   })
-  const workspace = workspaceFixture({
-    getUserRoot: () => 'fixture-root',
-    getProject: async () => undefined,
-  })
   const threadDomain = {
     access: async () => ({
       kind: 'owned' as const,
@@ -67,14 +64,14 @@ function fixture(context: test.TestContext) {
       projectId: null,
     }),
     list: async () => ({ kind: 'ok' as const, data: [], nextCursor: null }),
-    pathIsWithin: () => true,
   }
-  const threads = createThreadOperations({ workspace, codex, threadDomain })
-  const commands = createConversationCommands({ workspace, codex, threadDomain, threads })
+  const threads = createThreadOperations({ codex, threadDomain })
+  const commands = createConversationCommands({ codex, threadDomain, threads })
   return {
     commands,
     threads,
     sent,
+    getStartedParams: () => startedParams,
     codex,
     setHold: () => {
       holdStarts = true
@@ -139,6 +136,7 @@ void test('new Thread initial Turn forwards Owner cancellation without replay', 
   state.setHold()
   const controller = new AbortController()
   const creating = state.threads.threadsCreate(owner(controller.signal), {
+    projectId: 'project',
     text: 'fixture prompt',
     model: 'model',
     reasoningEffort: 'medium',
@@ -151,5 +149,10 @@ void test('new Thread initial Turn forwards Owner cancellation without replay', 
   })
   controller.abort()
   await cancelled
-  assert.deepEqual(state.sent, ['thread/start', 'turn/start'])
+  assert.deepEqual(state.sent, ['project/read', 'thread/start', 'turn/start'])
+  assert.deepEqual(state.getStartedParams(), {
+    cwd: '/fixture',
+    projectId: 'project',
+    model: 'model',
+  })
 })

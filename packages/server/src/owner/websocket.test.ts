@@ -1,5 +1,5 @@
 import { eventFixture, unexpected } from '../test/quality-fixtures.js'
-import { serverConfig, workspaceFixture, codexFixture } from '../test/quality-fixtures.js'
+import { serverConfig, codexFixture } from '../test/quality-fixtures.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { WebSocket } from 'ws'
@@ -20,6 +20,7 @@ function createTestRuntime(): OwnerApplicationRuntime {
       ],
     ]),
     resumeSession: async () => null,
+    refreshSession: async () => ({ expiresAt: '2099-01-01T00:00:00.000Z' }),
     isDeviceAuthorized: async () => false,
     localManagement: {
       enrollmentIssue: unexpected,
@@ -51,10 +52,6 @@ void test('local websocket admits a trusted origin and serves owner.status', asy
     }),
     dependencies: {
       ownerId: 'owner-local',
-      workspace: workspaceFixture({
-        hasOwner: async () => true,
-        getOnlyOwnerId: async () => 'owner-local',
-      }),
       codex: codexFixture({ events: eventFixture({}) }),
     },
   })
@@ -99,10 +96,6 @@ void test('local websocket rejects an untrusted origin before protocol admission
     config: serverConfig({ trustedOrigins: ['http://localhost:5173'] }),
     dependencies: {
       ownerId: 'owner-local',
-      workspace: workspaceFixture({
-        hasOwner: async () => false,
-        getOnlyOwnerId: async () => null,
-      }),
       codex: codexFixture({ events: eventFixture({}) }),
     },
   })
@@ -143,10 +136,6 @@ void test('does not expand local admission to remote trusted origins or spoofed 
       }),
       dependencies: {
         ownerId: 'owner-local',
-        workspace: workspaceFixture({
-          hasOwner: async () => true,
-          getOnlyOwnerId: async () => 'owner-1',
-        }),
         codex: codexFixture({ events: eventFixture({}) }),
       },
     })

@@ -91,7 +91,6 @@ export function WorkspacePageContent({
           {route.settingsActive ? (
             <div inert={!connectionReady}>
               <SettingsScreen
-                runtime={runtime}
                 archived={route.archivedChatsActive}
                 connection={route.connectionActive}
               />
@@ -99,11 +98,7 @@ export function WorkspacePageContent({
           ) : ready ? (
             <ThreadPageSurface controller={surfacePage} onRetry={() => page.actions.retry()} />
           ) : (
-            <RuntimePlaceholder
-              model={runtime.model}
-              onRetry={runtime.start}
-              onOpenSettings={route.openSettings}
-            />
+            <RuntimePlaceholder model={runtime.model} onRetry={runtime.start} />
           )}
         </div>
         {ready && !route.settingsActive && !threadLoading ? (

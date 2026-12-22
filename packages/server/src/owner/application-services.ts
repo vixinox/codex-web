@@ -1,7 +1,5 @@
 import type { CodexOwnerPort } from '../codex/owner-port.js'
-import type { WorkspaceService } from '../workspace.js'
 import type { OwnerConnector } from '../remote/connector.js'
-import type { Database } from '../database.js'
 import { createThreadDomain } from '../threads/index.js'
 import { createDeviceManagement } from './device-management.js'
 import { createOwnerAuthDomain } from './auth-domain.js'
@@ -21,14 +19,9 @@ import { createAuthenticationOperations } from './application/authentication.js'
 export type { OwnerEventCursor } from '@codex-web/protocol/owner'
 
 export type OwnerApplicationServiceDependencies = {
-  workspace: WorkspaceService & {
-    hasOwner?: () => Promise<boolean>
-    getOnlyOwnerId: () => Promise<string | null>
-  }
+  ownerId?: string
   codex: CodexOwnerPort
   remote?: OwnerConnector
-  ownerId?: string
-  database?: Database
 }
 
 export type OwnerApplicationServiceOptions = {
@@ -36,7 +29,6 @@ export type OwnerApplicationServiceOptions = {
   trustedOrigins: readonly string[]
   remoteRelayUrl?: string
   appOrigin?: string
-  rpId?: string
 }
 
 export type OwnerApplicationServices = ReturnType<typeof createOwnerApplicationServices>
@@ -46,14 +38,14 @@ export function createOwnerApplicationServices(
   options: OwnerApplicationServiceOptions,
 ) {
   const authDomain =
-    dependencies.database && dependencies.ownerId && options.appOrigin && options.rpId
+    options.dataRoot && dependencies.remote && dependencies.ownerId
       ? createOwnerAuthDomain(
-          dependencies.database,
+          options.dataRoot,
           dependencies.ownerId,
           () => Date.now(),
-          async () =>
-            dependencies.remote ? (await dependencies.remote.trust.identity()).trustEpoch : 0,
-          { origin: options.appOrigin, rpId: options.rpId },
+          async () => (await dependencies.remote!.trust.identity()).trustEpoch,
+          (deviceId) => dependencies.remote!.trust.isDeviceAuthorized(deviceId),
+          async () => (await dependencies.remote!.trust.listPeers()).map(({ id }) => id),
         )
       : undefined
   const devices = createDeviceManagement(
@@ -68,7 +60,6 @@ export function createOwnerApplicationServices(
         : terminals.terminalCloseOwner(dependencies.ownerId ?? ''),
   )
   const threadDomain = createThreadDomain({
-    workspace: dependencies.workspace,
     codex: dependencies.codex,
   })
   const terminals = createTerminalOperations({ codex: dependencies.codex, threadDomain })
@@ -80,7 +71,6 @@ export function createOwnerApplicationServices(
     },
   })
   const threads = createThreadOperations({
-    workspace: dependencies.workspace,
     codex: dependencies.codex,
     threadDomain,
     closeThreadTerminals: terminals.terminalCloseThread,
@@ -93,7 +83,6 @@ export function createOwnerApplicationServices(
         : null,
     ),
     ...createAuthenticationOperations({
-      workspace: dependencies.workspace,
       ownerId: dependencies.ownerId,
       remote: dependencies.remote,
       authDomain,
@@ -102,14 +91,13 @@ export function createOwnerApplicationServices(
       closeTerminals: (ownerId, deviceId) =>
         deviceId ? terminals.terminalCloseDevice(deviceId) : terminals.terminalCloseOwner(ownerId),
     }),
-    ...createWorkspaceOperations({ workspace: dependencies.workspace, codex: dependencies.codex }),
-    ...createCodexOperations({ workspace: dependencies.workspace, codex: dependencies.codex }),
+    ...createWorkspaceOperations(dependencies.codex),
+    ...createCodexOperations({ codex: dependencies.codex }),
     ...threads,
     ...createConversationReader({ codex: dependencies.codex, threadDomain }),
     ...createConversationHistory({ codex: dependencies.codex, threadDomain }),
     ...terminals,
     ...createConversationCommands({
-      workspace: dependencies.workspace,
       codex: dependencies.codex,
       threadDomain,
       threads,

@@ -4,7 +4,7 @@ export type EnrollmentInvitationBinding = {
   ownerId: string
   nodeId: string
   trustEpoch: number
-  issuer: 'owner-local' | 'cli' | 'paired-device'
+  issuer: 'owner-local' | 'cli'
   issuerDeviceId?: string
 }
 

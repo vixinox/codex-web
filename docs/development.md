@@ -2,14 +2,14 @@
 
 ## 环境与启动
 
-- Node.js 20.19+ 或 22.12+，pnpm，以及 `better-sqlite3` 支持的平台。
+- Node.js 20.19+ 或 22.12+、pnpm，以及可从 `PATH` 启动的 Codex CLI。
 - `pnpm install` 安装 workspace 依赖。本机首次运行不要求配置 `.env`。
 - 在独立终端运行 `pnpm dev` 和 `pnpm server`；Vite 使用 `5173`，Owner 使用 `3000`。
 - 打开 <http://localhost:5173> 或 <http://127.0.0.1:5173>。本机授权由 Owner 校验实际 loopback peer、Host 和 Origin；不要用反向代理或 forwarded headers 扩展该边界。
 
 Agent 为开发或验证启动服务前，先检查对应默认端口（Vite `5173`、Owner `3000`；其他服务使用其文档规定的端口）。默认端口未占用即表示用户已授权 Agent 自行启动任务所需服务，无需再次询问；端口已占用时优先复用适用实例。如果任务需要重启且端口已占用，先询问用户如何处理，不自行终止进程或改用其他端口。Agent 必须记录自己启动的服务，并在任务全部完成后清理这些服务、子进程和临时资源；已有服务未经用户授权不得停止或重启。
 
-Owner 默认在 `.data/codex` 创建 `owner.sqlite` 和运行时数据；用 `CODEX_DATA_ROOT` 指定其他数据目录。Thread transcript 属于 Codex Home，不在 Owner SQLite 中。数据库 reset 会删除 Owner 控制面、Passkey 和已登记设备；只有明确需要丢弃这些数据时才运行 `pnpm db:reset`。
+Owner 使用显式 `CODEX_HOME`，或操作系统用户默认 Codex Home，并在该目录旁创建 `.codex-web` 保存 Owner identity、remote trust、设备和 session。Project、Thread 与 transcript 由 Codex App Server 管理。Owner 不创建或修改 Codex Home 数据库，也没有 Web 数据库 reset 命令。
 
 ## 远程开发
 

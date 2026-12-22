@@ -40,11 +40,12 @@ const quickStartSteps: readonly QuickStartStep[] = [
     commands: [{ command: 'pnpm server' }],
   },
   {
-    title: 'Add an API key and start Codex',
-    zhTitle: '添加 API Key 后启动 Codex',
+    title: 'Prepare Codex',
+    zhTitle: '准备 Codex',
     description:
-      'In Settings → General → Saved credentials, add your provider’s API key, then save and select it.',
-    zhDescription: '在 Settings → General → Saved credentials 中添加服务商的 API Key，保存并选中。',
+      'Install and sign in to Codex on this computer. Codex Web starts the installed App Server and uses its existing account, settings, and Codex Home.',
+    zhDescription:
+      '在这台电脑安装并登录 Codex。Codex Web 会启动已安装的 App Server，并使用现有账户、设置和 Codex Home。',
     commands: [],
     note: 'Tasks run with full access on this computer; use a trusted environment.',
     zhNote: '任务会以完整访问权限在这台电脑上运行，请在可信环境中使用。',

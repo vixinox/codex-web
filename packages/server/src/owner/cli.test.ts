@@ -95,7 +95,7 @@ void test('menu handles empty devices, cancellation, selected removal and failur
 void test('rejects unknown commands and unsafe device identifiers', () => {
   assert.throws(() => parseOwnerCliCommand(['auth', 'secret']), /Usage:/u)
   assert.throws(
-    () => parseOwnerCliCommand(['devices', 'revoke', '../owner.sqlite']),
+    () => parseOwnerCliCommand(['devices', 'revoke', '../invalid-device']),
     /Invalid device/u,
   )
 })

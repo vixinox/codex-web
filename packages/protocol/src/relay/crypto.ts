@@ -63,7 +63,7 @@ export type PairedClientClaims = {
   trustEpoch: number
   expiresAt: number
 }
-export type VerifiedPairedClientClaims = PairedClientClaims & { expired: boolean }
+export type VerifiedPairedClientClaims = PairedClientClaims
 export type SessionContextInput = {
   nodeId: string
   trustEpoch: number
@@ -383,7 +383,7 @@ export async function verifyPairedClientToken(
   token: string,
   signingPublicKey: string,
   expected: Pick<PairedClientClaims, 'nodeId' | 'deviceId' | 'trustEpoch'>,
-  options: { allowExpired?: boolean; now?: number } = {},
+  options: { now?: number } = {},
 ): Promise<VerifiedPairedClientClaims | null> {
   try {
     const parts = token.split('.')
@@ -425,9 +425,8 @@ export async function verifyPairedClientToken(
       return null
     const now = options.now ?? Date.now()
     if (expiresAt > now + 30 * 24 * 60 * 60 * 1000) return null
-    const expired = now >= expiresAt
-    if (expired && !options.allowExpired) return null
-    return { nodeId, deviceId, trustEpoch, expiresAt, expired }
+    if (now >= expiresAt) return null
+    return { nodeId, deviceId, trustEpoch, expiresAt }
   } catch {
     return null
   }

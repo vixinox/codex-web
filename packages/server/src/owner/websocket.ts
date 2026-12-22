@@ -32,6 +32,7 @@ export async function registerOwnerWebSocket(
     runtime.registry,
     runtime.resumeSession,
     runtime.isDeviceAuthorized,
+    runtime.refreshSession,
   )
 
   app.get('/ws', { websocket: true }, (socket, request) => {
@@ -48,24 +49,16 @@ export async function registerOwnerWebSocket(
 
     const connectionId = crypto.randomUUID()
     const transport = createFastifyTransport(socket, origin)
-    void dependencies.workspace
-      .getOnlyOwnerId()
-      .then((ownerId) => {
-        if (socket.readyState !== socket.OPEN) return undefined
-        if (!ownerId) {
-          socket.close(1008, 'OWNER_NOT_INITIALIZED')
-          return undefined
-        }
-        const localAdmission: OwnerAdmission = { ownerId, sessionId: `local:${connectionId}` }
-        const session = new OwnerSessionRuntime(transport, runtime.registry, {
-          connectionId,
-          capabilities: ['owner', 'credentials', 'projects', 'codex'],
-          localAdmission,
-        })
-        session.start()
-        return undefined
-      })
-      .catch(() => socket.close(1011, 'OWNER_UNAVAILABLE'))
+    const localAdmission: OwnerAdmission = {
+      ownerId: dependencies.ownerId,
+      sessionId: `local:${connectionId}`,
+    }
+    const session = new OwnerSessionRuntime(transport, runtime.registry, {
+      connectionId,
+      capabilities: ['owner', 'projects', 'codex'],
+      localAdmission,
+    })
+    session.start()
   })
 }
 

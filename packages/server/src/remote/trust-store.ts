@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   createOwnerIdentity,
@@ -35,7 +35,7 @@ type TrustState = {
 export class RemoteTrustStore {
   private state?: TrustState
   private loading?: Promise<TrustState>
-  private writeChain = Promise.resolve()
+  private writeChain: Promise<unknown> = Promise.resolve()
   private readonly dataRoot: string
 
   constructor(dataRoot: string) {
@@ -115,6 +115,11 @@ export class RemoteTrustStore {
     return state.peers.some((peer) => peer.publicKey === clientPublicKey)
   }
 
+  async isDeviceAuthorized(deviceId: string) {
+    const state = await this.load()
+    return state.peers.some((peer) => peer.id === deviceId)
+  }
+
   async listPeers() {
     const state = await this.load()
     return state.peers.map(({ id, createdAt, lastSeenAt }) => ({ id, createdAt, lastSeenAt }))
@@ -183,19 +188,26 @@ export class RemoteTrustStore {
   private async persist() {
     const state = this.state
     if (!state) throw new Error('Remote trust state is not loaded')
+    const snapshot = structuredClone(state)
     this.writeChain = this.writeChain
       .catch(() => undefined)
-      .then(async () => {
-        await mkdir(this.dataRoot, { recursive: true })
-        const temporaryPath = `${this.path()}.tmp`
-        await writeFile(temporaryPath, `${JSON.stringify(state, null, 2)}\n`, {
-          encoding: 'utf8',
-          mode: 0o600,
-        })
-        await rename(temporaryPath, this.path())
-        return undefined
-      })
+      .then(() => this.persistSnapshot(snapshot))
     await this.writeChain
+  }
+
+  private async persistSnapshot(snapshot: TrustState) {
+    await mkdir(this.dataRoot, { recursive: true })
+    const temporaryPath = `${this.path()}.${randomPeerId()}.tmp`
+    try {
+      await writeFile(temporaryPath, `${JSON.stringify(snapshot, null, 2)}\n`, {
+        encoding: 'utf8',
+        mode: 0o600,
+      })
+      await rename(temporaryPath, this.path())
+    } finally {
+      await rm(temporaryPath, { force: true })
+    }
+    return true
   }
 }
 

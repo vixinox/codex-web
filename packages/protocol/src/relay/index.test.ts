@@ -10,6 +10,7 @@ import {
   isRelayEnrollmentRegisterFrame,
   isRelayEnrollmentUnregisterFrame,
   isRelayClientConnectedFrame,
+  isRelayPairedClientTokenFrame,
   isRelayForwardFrame,
   parseFrame,
 } from './index.js'
@@ -178,6 +179,24 @@ void test('validates paired and enrollment relay client-connected notifications'
       ),
     ),
     true,
+  )
+})
+
+void test('validates relay paired-token refresh as a device-bound control frame', () => {
+  const frame = {
+    type: 'relay.client.token' as const,
+    version: RELAY_PROTOCOL_VERSION,
+    connectionId: 'connection-1',
+    deviceId: 'device-1',
+    clientToken: 'rotated-paired-token',
+    sessionExpiresAt: '2099-01-01T00:00:00.000Z',
+  }
+  assert.equal(isRelayPairedClientTokenFrame(parseFrame(encodeFrame(frame))), true)
+  assert.equal(
+    isRelayPairedClientTokenFrame(
+      parseFrame(encodeFrame({ ...frame, deviceId: '', clientToken: '' })),
+    ),
+    false,
   )
 })
 

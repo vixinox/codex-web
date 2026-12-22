@@ -166,7 +166,7 @@ function methodRegistry(connector: OwnerConnector, _submittedFactors: string[]) 
       },
     ],
     [
-      'owner.passkey.authentication.verify',
+      'owner.session.close',
       {
         access: 'public',
         handle: async (_params, context) => {
@@ -350,7 +350,7 @@ async function withHarness(fn: (harness: Harness) => Promise<void>, enrollmentCa
   const connector = new OwnerConnector(
     serverConfig({
       remoteRelayUrl: RELAY_URL,
-      dataRoot,
+      webDataRoot: dataRoot,
     }),
     new RemoteTrustStore(dataRoot),
     () => {
@@ -408,7 +408,7 @@ void test('issues paired tokens within the Relay thirty-day limit when the Owner
     )
     assert.ok(claims)
     assert.equal(claims.expiresAt, relayNow + 30 * 24 * 60 * 60 * 1000)
-    assert.equal(claims.expired, false)
+    assert.equal(claims.expiresAt > Date.now(), true)
   }, true)
 })
 
@@ -654,7 +654,7 @@ void test('requires the relay device binding before admitting a handshake', asyn
     connector = new OwnerConnector(
       serverConfig({
         remoteRelayUrl: RELAY_URL,
-        dataRoot,
+        webDataRoot: dataRoot,
       }),
       new RemoteTrustStore(dataRoot),
       () => socket,

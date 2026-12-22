@@ -3,7 +3,6 @@ export const AppLocalErrorCode = {
   ownerRequestCancelled: 'app.owner.request.cancelled',
   ownerConnectionUnavailable: 'app.owner.connection.unavailable',
   ownerProtocolInvalidFrame: 'app.owner.protocol.invalid-frame',
-  ownerAuthPasskeyRequired: 'app.owner.auth.passkey-required',
 } as const
 
 export type AppLocalErrorCode = (typeof AppLocalErrorCode)[keyof typeof AppLocalErrorCode]

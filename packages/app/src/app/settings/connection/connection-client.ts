@@ -4,10 +4,8 @@ import {
   parseRemoteConfigurationState,
   parseRemoteAddressHealth,
 } from './connection-model'
-import { authenticateWithPasskey } from '@/lib/remote/admission'
 
 type OwnerRpc = {
-  requirePasskeyStepUp?: boolean
   request<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T>
 }
 
@@ -24,7 +22,6 @@ function snapshot(value: unknown): ConnectionSnapshot {
       })
     : []
   return {
-    passkeyAvailable: body.passkeyAvailable === true,
     appOrigin: typeof body.appOrigin === 'string' ? body.appOrigin : null,
     currentDeviceId: typeof body.currentDeviceId === 'string' ? body.currentDeviceId : null,
     devices,
@@ -32,7 +29,6 @@ function snapshot(value: unknown): ConnectionSnapshot {
 }
 
 export function createConnectionClient(rpc: OwnerRpc): ConnectionClient {
-  let passkeyAvailable = false
   return {
     async testRemoteAddress(target, url) {
       const result = parseRemoteAddressHealth(
@@ -52,25 +48,7 @@ export function createConnectionClient(rpc: OwnerRpc): ConnectionClient {
     },
     async getSnapshot() {
       const value = snapshot(await rpc.request('owner.security.status'))
-      passkeyAvailable = value.passkeyAvailable
       return value
-    },
-    async registerPasskey() {
-      const options = await rpc.request<{
-        challengeId?: unknown
-        options?: PublicKeyCredentialCreationOptionsJSON
-      }>('owner.passkey.registration.options')
-      if (typeof options.challengeId !== 'string' || !options.options)
-        throw new Error('Invalid Passkey registration options')
-      const credential = await navigator.credentials.create({
-        publicKey: browserCreationOptions(options.options),
-      })
-      if (!(credential instanceof PublicKeyCredential))
-        throw new Error('Passkey registration was cancelled')
-      await rpc.request('owner.passkey.registration.verify', {
-        challengeId: options.challengeId,
-        response: registrationToJson(credential),
-      })
     },
     async revokeDevice(deviceId) {
       await rpc.request('remote.devices.revoke', { deviceId })
@@ -79,9 +57,6 @@ export function createConnectionClient(rpc: OwnerRpc): ConnectionClient {
       await rpc.request('remote.devices.revokeAll')
     },
     async issueEnrollment() {
-      if (rpc.requirePasskeyStepUp && passkeyAvailable) {
-        await authenticateWithPasskey(rpc)
-      }
       const value = await rpc.request('owner.enrollment.issue')
       return parseEnrollmentInvitation(value)
     },
@@ -99,35 +74,6 @@ export function createConnectionClient(rpc: OwnerRpc): ConnectionClient {
       return value.cancelled
     },
   }
-}
-
-function registrationToJson(credential: PublicKeyCredential) {
-  const response = credential.response
-  if (!(response instanceof AuthenticatorAttestationResponse))
-    throw new Error('Invalid Passkey registration response')
-  return {
-    id: credential.id,
-    rawId: toBase64Url(new Uint8Array(credential.rawId)),
-    type: credential.type,
-    response: {
-      attestationObject: toBase64Url(new Uint8Array(response.attestationObject)),
-      clientDataJSON: toBase64Url(new Uint8Array(response.clientDataJSON)),
-      transports: response.getTransports?.() ?? [],
-    },
-    clientExtensionResults: credential.getClientExtensionResults(),
-  }
-}
-
-function browserCreationOptions(
-  options: PublicKeyCredentialCreationOptionsJSON,
-): PublicKeyCredentialCreationOptions {
-  return PublicKeyCredential.parseCreationOptionsFromJSON(options)
-}
-
-function toBase64Url(bytes: Uint8Array) {
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary).replace(/\+/gu, '-').replace(/\//gu, '_').replace(/=+$/u, '')
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

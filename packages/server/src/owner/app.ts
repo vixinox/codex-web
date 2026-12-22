@@ -10,21 +10,24 @@ import {
 } from './ipc-management.js'
 import { startOwnerIpcServer } from './ipc.js'
 
-export async function buildOwnerServer(config: ServerConfig, dependencies: AppDependencies) {
+export async function buildOwnerServer(
+  config: ServerConfig,
+  dependencies: AppDependencies,
+  webDataRoot: string,
+) {
   const app = await createHttpServer({
     trustedOrigins: config.trustedOrigins,
     enforceOriginChecks: config.enforceOriginChecks,
   })
   const context = { config, dependencies }
   const runtime = createOwnerApplicationRuntime(dependencies, {
-    dataRoot: config.dataRoot,
+    dataRoot: webDataRoot,
     trustedOrigins: config.trustedOrigins,
     remoteRelayUrl: config.remoteRelayUrl,
     appOrigin: config.appOrigin,
-    rpId: config.rpId,
   })
   const ipc = await startOwnerIpcServer(
-    config.dataRoot,
+    webDataRoot,
     createOwnerIpcManagementDispatcher({ localManagement: runtime.localManagement }),
     OWNER_IPC_MANAGEMENT_COMMANDS,
   )

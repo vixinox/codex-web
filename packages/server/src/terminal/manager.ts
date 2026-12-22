@@ -25,7 +25,7 @@ const REPLAY_BYTES = 256 * 1024
 const SEND_BYTES = 1024 * 1024
 const INPUT_BYTES = 16 * 1024
 
-/** Owns standalone PTY processes; no terminal data enters the Conversation event store. */
+/** Owns standalone PTY processes; terminal data remains separate from Conversation changes. */
 export class TerminalManager {
   private readonly entries = new Map<string, Entry>()
   private readonly graceMs: number
@@ -156,7 +156,6 @@ export class TerminalManager {
         size: { cols, rows },
         disableTimeout: true,
         disableOutputCap: true,
-        sandboxPolicy: { type: 'dangerFullAccess' },
       })
       .then(
         (result) => {

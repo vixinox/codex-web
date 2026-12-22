@@ -31,7 +31,7 @@ export async function createHttpServer(
       if (typeof origin !== 'string' || !trustedOrigins.has(origin))
         return reply
           .status(403)
-          .send({ error: projectOwnerError(new OwnerMethodError('WEBAUTHN_ORIGIN_NOT_ALLOWED')) })
+          .send({ error: projectOwnerError(new OwnerMethodError('ORIGIN_NOT_ALLOWED')) })
 
       return undefined
     })

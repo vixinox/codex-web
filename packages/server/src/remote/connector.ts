@@ -11,7 +11,6 @@ import {
 import {
   importSigningPrivateKey,
   signOwnerAttachProof,
-  signPairedClientToken,
   verifyOwnerIdentity,
 } from '@codex-web/protocol/relay/crypto'
 import { WebSocket } from 'ws'
@@ -22,6 +21,7 @@ import { OwnerSessionRuntime, type OwnerMethodRegistry } from '../owner/session-
 import { RemoteTrustStore } from './trust-store.js'
 import { RemoteClientSessions } from './sessions/index.js'
 import { readRelaySocketClose } from './relay-close.js'
+import { PairedClientTokens } from './paired-client-tokens.js'
 
 export type ConnectorTransport = {
   send(data: string): void
@@ -69,6 +69,7 @@ export class OwnerConnector {
   private enrollmentReference?: { reference: string; expiresAt: number }
   private inboundRelayMessages: Promise<void> = Promise.resolve()
   private readonly clients: RemoteClientSessions
+  private readonly pairedClientTokens: PairedClientTokens
 
   private readonly config: ServerConfig
   readonly trust: RemoteTrustStore
@@ -85,6 +86,7 @@ export class OwnerConnector {
     this.config = config
     this.trust = trust
     this.clients = new RemoteClientSessions(trust, (frame) => this.sendRelayFrame(frame))
+    this.pairedClientTokens = new PairedClientTokens(trust, (frame) => this.sendRelayFrame(frame))
     this.webSocketFactory = webSocketFactory
     this.heartbeatIntervalMs = heartbeat.intervalMs ?? RELAY_HEARTBEAT_INTERVAL_MS
     this.staleTimeoutMs = heartbeat.staleTimeoutMs ?? RELAY_STALE_TIMEOUT_MS
@@ -136,13 +138,17 @@ export class OwnerConnector {
   }
 
   async createPairedClientToken(deviceId: string) {
-    const identity = await this.trust.identity()
-    return signPairedClientToken(await importSigningPrivateKey(identity.signingPrivateKey), {
-      nodeId: identity.nodeId,
-      trustEpoch: identity.trustEpoch,
+    return this.pairedClientTokens.create(deviceId, this.relayClockOffsetMs)
+  }
+
+  async refreshPairedClientToken(connectionId: string, deviceId: string, sessionExpiresAt: string) {
+    if (!this.connected) throw new Error('REMOTE_UNAVAILABLE')
+    return this.pairedClientTokens.refresh(
+      connectionId,
       deviceId,
-      expiresAt: Date.now() + this.relayClockOffsetMs + 30 * 24 * 60 * 60 * 1000,
-    })
+      sessionExpiresAt,
+      this.relayClockOffsetMs,
+    )
   }
 
   async registerEnrollmentReference(reference: string, expiresAt: number) {
@@ -178,8 +184,11 @@ export class OwnerConnector {
       ConstructorParameters<typeof OwnerSessionRuntime>[2]['resumeSession']
     >,
     authorizeDevice?: (deviceId: string) => Promise<boolean>,
+    refreshSession?: NonNullable<
+      ConstructorParameters<typeof OwnerSessionRuntime>[2]['refreshSession']
+    >,
   ) {
-    this.clients.configureRemoteSessions(registry, resumeSession, authorizeDevice)
+    this.clients.configureRemoteSessions(registry, resumeSession, authorizeDevice, refreshSession)
   }
 
   async listDevices() {
@@ -400,14 +409,14 @@ export class OwnerConnector {
         return
       }
       const deviceId = 'deviceId' in frame ? frame.deviceId : undefined
-      const enrollmentCandidate = frame.admission === 'enrollment'
+      const enrollmentCandidate = 'admission' in frame && frame.admission === 'enrollment'
       if (!deviceId && !enrollmentCandidate) {
         // Relay admission always carries the device binding; without it the Owner cannot tell
         // which paired device owns this connection.
         this.socket?.close?.(1008, 'invalid_client_binding')
         return
       }
-      const candidateId = deviceId ?? (enrollmentCandidate ? frame.admission : undefined)
+      const candidateId = deviceId ?? (enrollmentCandidate ? 'enrollment' : undefined)
       if (!candidateId) {
         this.socket?.close?.(1008, 'invalid_client_binding')
         return
@@ -415,8 +424,9 @@ export class OwnerConnector {
       this.clients.attach(
         frame.connectionId,
         candidateId,
-        enrollmentCandidate && typeof frame.reference === 'string' ? frame.reference : undefined,
-        frame.admission === 'reauth',
+        enrollmentCandidate && 'reference' in frame && typeof frame.reference === 'string'
+          ? frame.reference
+          : undefined,
       )
       return
     }

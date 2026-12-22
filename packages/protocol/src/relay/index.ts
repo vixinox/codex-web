@@ -44,7 +44,6 @@ export type RelayPairedClientAttachFrame = RelayAttachBase & {
   clientToken: string
   deviceId: string
   trustEpoch: number
-  admission?: 'reauth'
 }
 
 export type RelayEnrollmentClientAttachFrame = {
@@ -103,7 +102,6 @@ type RelayClientConnectedBase = {
 
 export type RelayPairedClientConnectedFrame = RelayClientConnectedBase & {
   deviceId: string
-  admission?: 'reauth'
 }
 
 export type RelayEnrollmentClientConnectedFrame = RelayClientConnectedBase & {
@@ -122,6 +120,15 @@ export type RelayClientDisconnectedFrame = {
   version: typeof RELAY_PROTOCOL_VERSION
   nodeId: string
   connectionId: string
+}
+
+export type RelayPairedClientTokenFrame = {
+  type: 'relay.client.token'
+  version: typeof RELAY_PROTOCOL_VERSION
+  connectionId: string
+  deviceId: string
+  clientToken: string
+  sessionExpiresAt: string
 }
 
 export type RelayForwardFrame = {
@@ -176,6 +183,7 @@ export type RelayFrame =
   | RelayReadyFrame
   | RelayClientConnectedFrame
   | RelayClientDisconnectedFrame
+  | RelayPairedClientTokenFrame
   | RelayForwardFrame
   | HandshakeFrame
   | HandshakeOkFrame
@@ -190,6 +198,7 @@ const frameTypes = new Set<RelayFrame['type']>([
   'relay.ready',
   'relay.client.connected',
   'relay.client.disconnected',
+  'relay.client.token',
   'relay.forward',
   'handshake',
   'handshake.ok',
@@ -223,6 +232,7 @@ export function isRelayAttachFrame(frame: RelayFrame | null): frame is RelayAtta
     frame.type === 'relay.attach' &&
     frame.version === RELAY_PROTOCOL_VERSION &&
     frame.role === 'client' &&
+    'admission' in frame &&
     frame.admission === 'enrollment'
   )
     return (
@@ -250,10 +260,9 @@ export function isRelayAttachFrame(frame: RelayFrame | null): frame is RelayAtta
       isCanonicalBase64Url(frame.proof, 64)
     )
 
-  if (frame.role !== 'client') return false
+  if (frame.role !== 'client' || 'admission' in frame) return false
 
   return (
-    (frame.admission === undefined || frame.admission === 'reauth') &&
     hasOnlyKeys(frame, [
       'type',
       'version',
@@ -263,7 +272,6 @@ export function isRelayAttachFrame(frame: RelayFrame | null): frame is RelayAtta
       'clientToken',
       'deviceId',
       'trustEpoch',
-      'admission',
     ]) &&
     isRouteIdentifier(frame.nodeId) &&
     Number.isSafeInteger(frame.trustEpoch) &&
@@ -341,9 +349,33 @@ export function isRelayClientConnectedFrame(
     )
 
   return (
-    (frame.admission === undefined || frame.admission === 'reauth') &&
-    hasOnlyKeys(frame, ['type', 'version', 'nodeId', 'connectionId', 'deviceId', 'admission']) &&
+    hasOnlyKeys(frame, ['type', 'version', 'nodeId', 'connectionId', 'deviceId']) &&
     isRouteIdentifier(frame.deviceId)
+  )
+}
+
+export function isRelayPairedClientTokenFrame(
+  frame: RelayFrame | null,
+): frame is RelayPairedClientTokenFrame {
+  return Boolean(
+    frame &&
+    frame.type === 'relay.client.token' &&
+    frame.version === RELAY_PROTOCOL_VERSION &&
+    hasOnlyKeys(frame, [
+      'type',
+      'version',
+      'connectionId',
+      'deviceId',
+      'clientToken',
+      'sessionExpiresAt',
+    ]) &&
+    isRouteIdentifier(frame.connectionId) &&
+    isRouteIdentifier(frame.deviceId) &&
+    typeof frame.clientToken === 'string' &&
+    frame.clientToken.length > 0 &&
+    typeof frame.sessionExpiresAt === 'string' &&
+    Number.isFinite(Date.parse(frame.sessionExpiresAt)) &&
+    Date.parse(frame.sessionExpiresAt) > Date.now(),
   )
 }
 
@@ -452,6 +484,14 @@ const frameKeys: Record<RelayFrame['type'], readonly string[]> = {
     'ownerPublicKey',
   ],
   'relay.client.disconnected': ['type', 'version', 'nodeId', 'connectionId'],
+  'relay.client.token': [
+    'type',
+    'version',
+    'connectionId',
+    'deviceId',
+    'clientToken',
+    'sessionExpiresAt',
+  ],
   'relay.forward': ['type', 'version', 'connectionId', 'payload'],
   handshake: ['type', 'version', 'nodeId', 'connectionId', 'clientPublicKey', 'trustEpoch'],
   'handshake.ok': [
@@ -496,6 +536,12 @@ function isFrameShape(frame: RelayFrame): boolean {
       return isRelayClientConnectedFrame(frame)
     case 'relay.client.disconnected':
       return isRouteIdentifier(frame.nodeId) && isRouteIdentifier(frame.connectionId)
+    case 'relay.client.token':
+      return (
+        isRouteIdentifier(frame.connectionId) &&
+        isRouteIdentifier(frame.deviceId) &&
+        frame.clientToken.length > 0
+      )
     case 'relay.forward':
       return isRelayForwardFrame(frame)
     case 'handshake':

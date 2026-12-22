@@ -5,7 +5,6 @@ export type RemoteDevice = {
 }
 
 export type ConnectionSnapshot = {
-  passkeyAvailable: boolean
   appOrigin: string | null
   currentDeviceId: string | null
   devices: RemoteDevice[]
@@ -163,7 +162,6 @@ export type ConnectionClient = {
     configuration: RemoteConfiguration | null,
   ): Promise<RemoteConfigurationState>
   getSnapshot(): Promise<ConnectionSnapshot>
-  registerPasskey(): Promise<void>
   revokeDevice(deviceId: string): Promise<void>
   revokeAllDevices(): Promise<void>
   issueEnrollment(): Promise<EnrollmentInvitation>
@@ -173,7 +171,6 @@ export type ConnectionClient = {
 
 export function emptyConnectionSnapshot(): ConnectionSnapshot {
   return {
-    passkeyAvailable: false,
     appOrigin: null,
     currentDeviceId: null,
     devices: [],

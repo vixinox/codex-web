@@ -33,34 +33,6 @@ export function createOwnerMethodRegistry(services: OwnerApplicationServices): O
       },
     ],
     [
-      'owner.passkey.registration.options',
-      {
-        access: 'public' as const,
-        handle: (params, context) => services.passkeyRegisterOptions(context, asRecord(params)),
-      },
-    ],
-    [
-      'owner.passkey.registration.verify',
-      {
-        access: 'authenticated' as const,
-        handle: (params, context) => services.passkeyRegister(context, asRecord(params)),
-      },
-    ],
-    [
-      'owner.passkey.authentication.options',
-      {
-        access: 'public' as const,
-        handle: (_params, context) => services.passkeyAuthenticationOptions(context),
-      },
-    ],
-    [
-      'owner.passkey.authentication.verify',
-      {
-        access: 'public' as const,
-        handle: (params, context) => services.passkeyAuthenticate(context, asRecord(params)),
-      },
-    ],
-    [
       'owner.enrollment.redeem',
       {
         access: 'public' as const,
@@ -125,41 +97,6 @@ export function createOwnerMethodRegistry(services: OwnerApplicationServices): O
       },
     ],
     [
-      'credentials.list',
-      {
-        access: 'authenticated' as const,
-        handle: (_params, context) => services.credentialsList(context),
-      },
-    ],
-    [
-      'credentials.create',
-      {
-        access: 'authenticated' as const,
-        handle: (params, context) => services.credentialCreate(context, asRecord(params)),
-      },
-    ],
-    [
-      'credentials.test',
-      {
-        access: 'authenticated' as const,
-        handle: (params, context) => services.credentialTest(context, asRecord(params)),
-      },
-    ],
-    [
-      'credentials.select',
-      {
-        access: 'authenticated' as const,
-        handle: (params, context) => services.credentialSelect(context, asRecord(params)),
-      },
-    ],
-    [
-      'credentials.delete',
-      {
-        access: 'authenticated' as const,
-        handle: (params, context) => services.credentialDelete(context, asRecord(params)),
-      },
-    ],
-    [
       'projects.list',
       {
         access: 'authenticated' as const,
@@ -220,16 +157,14 @@ export function createOwnerMethodRegistry(services: OwnerApplicationServices): O
       'codex.start',
       {
         access: 'authenticated' as const,
-        handle: (params, context) =>
-          services.codexLifecycle(context, { operation: 'start', ...asRecord(params) }),
+        handle: (_params, context) => services.codexLifecycle(context, { operation: 'start' }),
       },
     ],
     [
       'codex.restart',
       {
         access: 'authenticated' as const,
-        handle: (params, context) =>
-          services.codexLifecycle(context, { operation: 'restart', ...asRecord(params) }),
+        handle: (_params, context) => services.codexLifecycle(context, { operation: 'restart' }),
       },
     ],
     [

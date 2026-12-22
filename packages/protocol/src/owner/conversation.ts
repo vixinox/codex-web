@@ -142,6 +142,7 @@ const turn = shape({
   startedAt: optional(date),
   completedAt: optional(date),
   failureCode: optional(id),
+  failure: optional(shape({ message: text, details: optional(text) })),
 })
 const message = shape({
   id,
@@ -302,7 +303,11 @@ const change = variant('type', {
     tokenUsage: optional(tokenUsage),
   }),
   'turn.upserted': changeShape('turn.upserted', { turn }),
-  'turn.statusChanged': changeShape('turn.statusChanged', { turnId: id, status: turnStatus }),
+  'turn.statusChanged': changeShape('turn.statusChanged', {
+    turnId: id,
+    status: turnStatus,
+    failure: optional(shape({ message: text, details: optional(text) })),
+  }),
   'turn.planUpdated': changeShape('turn.planUpdated', { turnId: id, plan }),
   'turn.diffUpdated': changeShape('turn.diffUpdated', { turnId: id, diff }),
   'message.upserted': changeShape('message.upserted', { message }),

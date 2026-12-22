@@ -8,8 +8,6 @@
     "dev": "pnpm --filter @codex-web/app dev",
     "relay": "pnpm --filter @codex-web/relay dev",
     "server": "pnpm --filter @codex-web/server start",
-    "db:push": "pnpm --filter @codex-web/server db:push",
-    "db:reset": "pnpm --filter @codex-web/server db:reset",
     "manage": "pnpm --filter @codex-web/server manage",
     "build": "pnpm --recursive --if-present build",
     "preview": "pnpm --filter @codex-web/app preview",

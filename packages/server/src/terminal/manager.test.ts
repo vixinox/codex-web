@@ -68,7 +68,6 @@ void test('one standalone shell per page/thread with explicit PTY configuration 
     size: { cols: 90, rows: 30 },
     disableTimeout: true,
     disableOutputCap: true,
-    sandboxPolicy: { type: 'dangerFullAccess' },
   })
   const entry = f.manager.resolve(f.identity, first.terminalId, first.token)
   const events: TerminalStreamEvent[] = []

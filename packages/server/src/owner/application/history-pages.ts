@@ -7,6 +7,28 @@ import { isRecord, safeId } from './validation.js'
 
 export const HISTORY_PAGE_BYTES = 700_000
 
+const codexHistoryItemTypes = new Set([
+  'userMessage',
+  'hookPrompt',
+  'agentMessage',
+  'functionCallOutput',
+  'plan',
+  'reasoning',
+  'commandExecution',
+  'fileChange',
+  'mcpToolCall',
+  'dynamicToolCall',
+  'collabAgentToolCall',
+  'subAgentActivity',
+  'webSearch',
+  'imageView',
+  'sleep',
+  'imageGeneration',
+  'enteredReviewMode',
+  'exitedReviewMode',
+  'contextCompaction',
+])
+
 export function pageLimit(value: unknown, fallback: number, maximum: number) {
   if (value === undefined) return fallback
   if (!Number.isSafeInteger(value) || Number(value) < 1 || Number(value) > maximum)
@@ -70,7 +92,8 @@ export function projectHistoryTurn(raw: unknown): HistoryTurnSummary {
     throw new OwnerMethodError('CODEX_PROTOCOL_ERROR')
   if (!['inProgress', 'completed', 'failed', 'interrupted'].includes(String(raw.status)))
     throw new OwnerMethodError('CODEX_PROTOCOL_ERROR')
-  const items = raw.items.filter(isRecord)
+  if (!raw.items.every(isCodexHistoryItem)) throw new OwnerMethodError('CODEX_PROTOCOL_ERROR')
+  const items = raw.items
   const user = items.filter((item) => item.type === 'userMessage')
   const answer = items.filter((item) => item.type === 'agentMessage')
   const final = answer.filter((item) => item.phase === 'final_answer')
@@ -131,7 +154,7 @@ export function itemsFragment(
   entries: Record<string, unknown>[],
   sequence: number,
 ) {
-  if (entries.some((entry) => entry.turnId !== turnId || !isRecord(entry.item)))
+  if (entries.some((entry) => entry.turnId !== turnId || !isCodexHistoryItem(entry.item)))
     throw new OwnerMethodError('CODEX_PROTOCOL_ERROR')
   const itemIds = entries.map((entry) => (isRecord(entry.item) ? entry.item.id : undefined))
   if (itemIds.some((id) => !safeId(id)) || new Set(itemIds).size !== itemIds.length)
@@ -160,4 +183,8 @@ export function itemsFragment(
   const fragment = fragmentOf(snapshot)
   fragment.turns = {}
   return fragment
+}
+
+function isCodexHistoryItem(value: unknown): value is Record<string, unknown> {
+  return isRecord(value) && typeof value.type === 'string' && codexHistoryItemTypes.has(value.type)
 }

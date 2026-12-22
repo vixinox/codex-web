@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  TelemetryErrorCode,
   createOwnerError,
   isOwnerErrorDto,
   createPublicError,
@@ -63,7 +62,6 @@ void test('public error guard rejects arbitrary parameter objects', () => {
 })
 
 void test('error code catalog and forward-compatible namespaced DTOs are distinct', () => {
-  assert.equal(isKnownTelemetryErrorCode(TelemetryErrorCode.ownerAuthPasskeyInvalid), true)
   assert.equal(isKnownTelemetryErrorCode('owner.future.new-reason'), false)
   assert.equal(
     isPublicErrorDto({ code: 'owner.future.new-reason', retryable: false, message: 'Try again.' }),

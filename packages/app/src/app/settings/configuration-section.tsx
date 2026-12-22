@@ -72,17 +72,12 @@ export function ConfigurationSection({ runtime }: { runtime: CodexRuntimeControl
   }
   const confirmSave = async () => {
     if (!parsedValue || runtime.model.status !== 'started' || saving) return
-    const credentialId = runtime.model.codex.activeCredentialId
-    if (!credentialId) {
-      setError('Select a Codex credential before restarting.')
-      return
-    }
     setSaving(true)
     setError(null)
     try {
       await ownerSettings.configuration.write(parsedValue)
       setConfirmOpen(false)
-      const restarted = await runtime.restart(credentialId)
+      const restarted = await runtime.restart()
       if (!restarted) setError('Configuration was saved, but Codex could not restart.')
     } catch (nextError) {
       setError(presentAppError(nextError, 'Could not save configuration.'))

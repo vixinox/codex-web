@@ -26,8 +26,9 @@ function fixture(
   const events = new EventHub()
   const reads: unknown[] = []
   const threadDomain: Pick<ThreadDomain, 'access'> = {
-    access: async (input: unknown) => {
+    access: async (input) => {
       reads.push(input)
+      input.onReadResponse?.()
       return {
         kind: 'owned',
         client: { request },
@@ -54,6 +55,86 @@ const turn = (id: string) => ({
     { id: `${id}-user`, type: 'userMessage', content: [{ type: 'text', text: `question ${id}` }] },
     { id: `${id}-answer`, type: 'agentMessage', phase: 'final_answer', text: `answer ${id}` },
   ],
+})
+
+function publishTitle(events: EventHub, sourceEventId: string, title: string) {
+  return events.publishConversationChange('owner', 'thread', {
+    type: 'conversation.updated',
+    conversationId: toConversationId('thread'),
+    title,
+    identity: {
+      sourceId: toSourceId('fixture'),
+      sourceEventId: toSourceEventId(sourceEventId),
+      receivedAt: new Date().toISOString(),
+    },
+  })
+}
+
+void test('a fresh history cut recovers a completed Thread and replays only post-response events', async () => {
+  const f = fixture(async (method, _params, _signal, onResponse) => {
+    onResponse?.()
+    if (method === 'thread/items/list')
+      return { data: [{ turnId: 'saved', item: turn('saved').items[1] }], nextCursor: null }
+    return { data: [turn('saved')], nextCursor: null }
+  })
+  const reset = new AbortController()
+  const beforeGap: number[] = []
+  const stop = await f.events.subscribeFrom(
+    'owner',
+    'thread',
+    0,
+    ({ id }) => beforeGap.push(id),
+    () => reset.abort(),
+  )
+  try {
+    await publishTitle(f.events, 'old', 'Old title')
+    await assert.rejects(publishTitle(f.events, 'gap', 'x'.repeat(128_001)), /oversized/u)
+    assert.equal(reset.signal.aborted, true)
+    assert.deepEqual(beforeGap, [1])
+
+    const result = await f.reader.threadsRead(context, { threadId: 'thread' })
+    assert.equal(result.snapshot.title, undefined)
+    assert.deepEqual(result.snapshot.messages['saved-answer']?.parts, [
+      { id: 'saved-answer:text:0', type: 'text', text: 'answer saved' },
+    ])
+    assert.equal(result.watermark.sequence, 2)
+    const page = await f.history.threadsHistoryList(context, { threadId: 'thread' })
+    assert.equal(page.watermark.sequence, result.watermark.sequence)
+    const items = await f.history.threadsHistoryItems(context, {
+      threadId: 'thread',
+      turnId: 'saved',
+    })
+    assert.equal(items.watermark.sequence, result.watermark.sequence)
+    await publishTitle(f.events, 'after-cut', 'New title')
+    const replayed: number[] = []
+    const unsubscribe = await f.events.subscribeFrom(
+      'owner',
+      'thread',
+      result.watermark.sequence,
+      ({ id }) => replayed.push(id),
+      () => assert.fail('The fresh snapshot cursor covers the gap'),
+    )
+    try {
+      await publishTitle(f.events, 'live', 'Latest title')
+      assert.deepEqual(replayed, [3, 4])
+    } finally {
+      unsubscribe()
+    }
+  } finally {
+    stop()
+  }
+})
+
+void test('Thread read returns a retryable error when a gap leaves active data incomplete', async () => {
+  const f = fixture(async (_method, _params, _signal, onResponse) => {
+    onResponse?.()
+    return { data: [{ ...turn('active'), status: 'inProgress', items: [] }], nextCursor: null }
+  })
+  await assert.rejects(publishTitle(f.events, 'gap', 'x'.repeat(128_001)), /oversized/u)
+  await assert.rejects(f.reader.threadsRead(context, { threadId: 'thread' }), {
+    code: 'owner.runtime.unavailable',
+    retryable: true,
+  })
 })
 
 void test('a reopened Thread restores its latest usage from Conversation history', async () => {
@@ -138,6 +219,45 @@ void test('directory reads do not expose full items and item fragments have no i
   assert.equal(items.fragment.messages.answer?.parts[0]?.type, 'text')
   assert.equal(isThreadHistoryItemsPage(items), true)
   assert.equal(f.reads.length, 2)
+})
+
+void test('unsupported transcript items return explicit protocol errors without exposing raw content', async () => {
+  const unknownItem = {
+    id: 'unknown-item',
+    type: 'synthetic-unreviewed-item',
+    privatePayload: 'private fixture content',
+  }
+  const f = fixture(async (method, _params, _signal, onResponse) => {
+    onResponse?.()
+    return method === 'thread/turns/list'
+      ? {
+          data: [{ id: 'turn', status: 'completed', items: [unknownItem] }],
+          nextCursor: null,
+        }
+      : {
+          data: [{ turnId: 'turn', item: unknownItem }],
+          nextCursor: null,
+        }
+  })
+  const directoryError = await assert.rejects(
+    f.history.threadsHistoryList(context, { threadId: 'thread' }),
+    /runtime\.invalid-response/u,
+  )
+  assert.doesNotMatch(String(directoryError), /private fixture content/u)
+  const itemError = await assert.rejects(
+    f.history.threadsHistoryItems(context, { threadId: 'thread', turnId: 'turn' }),
+    /runtime\.invalid-response/u,
+  )
+  assert.doesNotMatch(String(itemError), /private fixture content/u)
+})
+
+void test('Codex history API failures remain errors instead of empty transcripts', async () => {
+  const f = fixture(async () => {
+    throw new Error('Codex history API failed')
+  })
+  await assert.rejects(f.reader.threadsRead(context, { threadId: 'thread' }), {
+    message: 'Codex history API failed',
+  })
 })
 
 void test('page reads reduce oversize responses but reject nonadvancing cursors', async () => {

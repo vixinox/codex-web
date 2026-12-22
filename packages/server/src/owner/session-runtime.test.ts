@@ -3,8 +3,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { encodeOwnerFrame, parseOwnerFrame, type OwnerFrame } from '@codex-web/protocol/owner'
-import type { Logger } from '@codex-web/telemetry/logger'
-import { setServerLogger } from '../logger.js'
 import { createOwnerMethodRegistry } from './methods.js'
 import {
   OwnerSessionRuntime,
@@ -20,7 +18,6 @@ class FakeTransport implements OwnerTransport {
   pairedDeviceId?: string
   e2eeVerified?: boolean
   enrollmentCandidate?: boolean
-  recoveryOnly?: boolean
   kind: 'local' | 'relay' = 'local'
   private messageListener: ((frame: string | Uint8Array) => void) | undefined
   private closeListener: ((reason?: string) => void) | undefined
@@ -175,81 +172,6 @@ void test('event backlog resets only its subscription without closing the remote
   } finally {
     runtime.close()
   }
-})
-
-void test('a recovery flag cannot bypass device binding or E2EE admission', async () => {
-  const transport = new FakeTransport()
-  transport.kind = 'relay'
-  transport.recoveryOnly = true
-  createRuntime(transport, new Map())
-  await waitFor(() => Boolean(transport.closed))
-  assert.equal(transport.closed?.code, 1008)
-})
-
-void test('a recovery transport cannot resume cached sessions or invoke business methods before Passkey', async () => {
-  const transport = new FakeTransport()
-  markVerifiedRelay(transport)
-  transport.recoveryOnly = true
-  let resumed = false
-  let businessCalls = 0
-  const runtime = createRuntime(
-    transport,
-    new Map<
-      string,
-      OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
-    >([
-      ['business.read', { access: 'authenticated' as const, handle: () => ++businessCalls }],
-      [
-        'owner.passkey.authentication.options',
-        { access: 'public' as const, handle: () => ({ challengeId: 'challenge' }) },
-      ],
-      [
-        'owner.passkey.authentication.verify',
-        {
-          access: 'public' as const,
-          handle: async (_params, context) => {
-            await context.authenticate({ ownerId: 'owner', sessionId: 'new-session' })
-            context.transport.recoveryOnly = false
-            return { authenticated: true }
-          },
-        },
-      ],
-    ]),
-    {
-      resumeSession: async () => {
-        resumed = true
-        return { ownerId: 'owner', sessionId: 'old-session' }
-      },
-    },
-  )
-  transport.receive({
-    type: 'hello',
-    clientId: 'recovering-device',
-    capabilities: [],
-    sessionToken: 'old-token',
-  })
-  await waitFor(() => readFrames(transport).some((frame) => frame.type === 'ready'))
-  assert.equal(resumed, false)
-  transport.receive({ type: 'request', requestId: 'blocked', method: 'business.read' })
-  await waitFor(() =>
-    readFrames(transport).some(
-      (frame) => frame.type === 'response' && frame.requestId === 'blocked',
-    ),
-  )
-  assert.equal(businessCalls, 0)
-  transport.receive({
-    type: 'request',
-    requestId: 'verify',
-    method: 'owner.passkey.authentication.verify',
-  })
-  await waitFor(() =>
-    readFrames(transport).some(
-      (frame) => frame.type === 'response' && frame.requestId === 'verify',
-    ),
-  )
-  transport.receive({ type: 'request', requestId: 'allowed', method: 'business.read' })
-  await waitFor(() => businessCalls === 1)
-  runtime.close()
 })
 
 void test('standalone terminal output crosses the Owner stream boundary without a domain envelope', async () => {
@@ -549,70 +471,6 @@ void test('returns detailed causes only after Owner authentication', async () =>
     undefined,
   )
   assert.equal(JSON.stringify(ownerError).includes('stack'), false)
-})
-
-void test('logs the sanitized cause of a Passkey method failure', async () => {
-  const transport = new FakeTransport()
-  const logLines: string[] = []
-  const logger: Logger = {
-    child: () => logger,
-    debug: (event, fields = {}) => logLines.push(JSON.stringify({ event, fields })),
-    info: (event, fields = {}) => logLines.push(JSON.stringify({ event, fields })),
-    warn: (event, fields = {}) => logLines.push(JSON.stringify({ event, fields })),
-    error: (event, fields = {}) => logLines.push(JSON.stringify({ event, fields })),
-  }
-  setServerLogger(logger)
-  try {
-    createRuntime(
-      transport,
-      new Map<
-        string,
-        OwnerMethodRegistry extends ReadonlyMap<string, infer Definition> ? Definition : never
-      >([
-        [
-          'owner.passkey.authentication.options',
-          {
-            access: 'public',
-            handle: () => {
-              throw new Error('Unable to create passkey challenge', {
-                cause: new Error(
-                  'SQLITE_ERROR: no such table: passkey_credential apiKey=sk-test at C:\\Users\\Owner\\private.db',
-                ),
-              })
-            },
-          },
-        ],
-      ]),
-    )
-    transport.receive({ type: 'hello', clientId: 'passkey-client', capabilities: [] })
-    await waitFor(() => readFrames(transport).some((frame) => frame.type === 'ready'))
-    transport.receive({
-      type: 'request',
-      requestId: 'passkey-options',
-      method: 'owner.passkey.authentication.options',
-    })
-    await waitFor(() =>
-      readFrames(transport).some(
-        (frame) => frame.type === 'response' && frame.requestId === 'passkey-options',
-      ),
-    )
-
-    const response = readFrames(transport).find(
-      (frame) => frame.type === 'response' && frame.requestId === 'passkey-options',
-    )
-    assert.ok(response && response.type === 'response')
-    assert.equal(response.error?.code, 'owner.internal.unavailable')
-    assert.match(logLines.join('\n'), /owner.passkey.method-failed/u)
-    assert.doesNotMatch(logLines.join('\n'), /sk-test|C:\\Users\\Owner/u)
-  } finally {
-    setServerLogger({
-      child: () => logger,
-      debug: () => undefined,
-      info: () => undefined,
-      warn: () => undefined,
-      error: () => undefined,
-    })
-  }
 })
 
 void test('keeps an encrypted enrollment candidate limited to redemption', async () => {

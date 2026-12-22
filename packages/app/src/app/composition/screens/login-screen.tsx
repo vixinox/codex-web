@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { ArrowRight, Ellipsis, KeyRound, Loader2, LogOut, Trash2, Wifi } from 'lucide-react'
+import { ArrowRight, Ellipsis, Loader2, LogOut, Trash2, Wifi } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyButton } from '@/components/shared/copy-button'
 import { GridBackground } from '@/components/shared/grid-background'
@@ -30,7 +30,6 @@ import {
   listConnectionProfiles,
   loadConnectionProfile,
   loadConnectionProfileSession,
-  isPairedClientTokenExpired,
   removeConnectionProfile,
   type ConnectionProfileSummary,
 } from '@/lib/remote/device-key-store'
@@ -144,9 +143,7 @@ export function LoginScreen() {
   ])
 
   const connectProfile = async (id: string, mode: SignInMode) => {
-    const result = await connectSavedProfile(id, mode, locale, () => {
-      setStatuses((current) => ({ ...current, [id]: { message: copy.verifying } }))
-    })
+    const result = await connectSavedProfile(id, mode, locale)
     if (result.kind === 'verification-required') {
       setNeedsVerification((current) => ({ ...current, [id]: true }))
       setStatuses((current) => ({ ...current, [id]: { message: copy.verificationRequired } }))
@@ -202,7 +199,6 @@ export function LoginScreen() {
           privateKey: profile.privateKey,
           expectedOwnerPublicKey: profile.ownerPublicKey,
           expectedSigningPublicKey: profile.signingPublicKey,
-          reauth: isPairedClientTokenExpired(profile.pairedClientToken),
         }
         const runtime = createOwnerRuntime(() => createRelayOwnerSocket(profile.relayUrl, target))
         try {
@@ -336,7 +332,6 @@ export function LoginScreen() {
                     const name = profile.label.trim() || copy.defaultName
                     const status = statuses[profile.id]
                     const resumable = canResumeConnection(profile) && !needsVerification[profile.id]
-                    const verifying = busy === `passkey:${profile.id}`
                     return (
                       <Card key={profile.id}>
                         <CardHeader className="min-w-0">
@@ -457,28 +452,6 @@ export function LoginScreen() {
                                   {busy === `resume:${profile.id}` ? copy.connecting : copy.connect}
                                 </Button>
                               ) : null}
-                              <Button
-                                size="lg"
-                                variant={resumable ? 'outline' : 'default'}
-                                className="min-h-11"
-                                disabled={busy !== null}
-                                onClick={() =>
-                                  void run(`passkey:${profile.id}`, profile.id, () =>
-                                    connectProfile(profile.id, 'passkey'),
-                                  )
-                                }
-                              >
-                                {verifying ? (
-                                  <Loader2
-                                    data-icon="inline-start"
-                                    className="animate-spin motion-reduce:animate-none"
-                                    aria-hidden="true"
-                                  />
-                                ) : (
-                                  <KeyRound data-icon="inline-start" aria-hidden="true" />
-                                )}
-                                {verifying ? copy.connecting : copy.passkey}
-                              </Button>
                             </div>
                           ) : (
                             <p className="text-sm leading-relaxed text-muted-foreground">
@@ -502,7 +475,7 @@ export function LoginScreen() {
                             )
                           ) : profile.paired && !resumable ? (
                             <p className="text-sm leading-relaxed text-muted-foreground">
-                              {copy.passkeyHint}
+                              {copy.needsLink}
                             </p>
                           ) : null}
                         </CardContent>

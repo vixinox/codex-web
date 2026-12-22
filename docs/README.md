@@ -10,7 +10,7 @@
 ## 理解系统
 
 - [系统架构](architecture.md)：组件全景、依赖方向、安全边界、Conversation 数据流和持久化所有权。
-- [Owner 远程架构](owner-remote-architecture.md)：本机 admission、设备信任、enrollment、Passkey 与 session 生命周期。
+- [Owner 远程架构](owner-remote-architecture.md)：本机 admission、设备信任、enrollment 与 session 生命周期。
 
 ## 修改代码
 

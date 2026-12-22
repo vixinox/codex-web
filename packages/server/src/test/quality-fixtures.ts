@@ -3,7 +3,6 @@ import {
   type OwnerApplicationServices,
 } from '../owner/application-services.js'
 import type { ServerConfig } from '../config.js'
-import type { WorkspaceService } from '../workspace.js'
 import type { CodexOwnerPort } from '../codex/owner-port.js'
 import type { OwnerMethodContext, OwnerTransport, OwnerContext } from '../owner/session-runtime.js'
 import type { CodexOwnerEvents } from '../codex/owner-port.js'
@@ -17,30 +16,7 @@ export function serverConfig(overrides: Partial<ServerConfig> = {}): ServerConfi
     host: '127.0.0.1',
     port: 3000,
     trustedOrigins: [],
-    dataRoot: 'synthetic',
-    credentialEncryptionKey: 'synthetic-key',
-    ...overrides,
-  }
-}
-export function workspaceFixture(overrides: Partial<WorkspaceService> = {}): WorkspaceService {
-  return {
-    hasOwner: unexpected,
-    createOwner: unexpected,
-    getOnlyOwnerId: unexpected,
-    getUserRoot: unexpected,
-    listProjects: unexpected,
-    listProjectLocations: unexpected,
-    getProject: unexpected,
-    createProject: unexpected,
-    renameProject: unexpected,
-    deleteProject: unexpected,
-    listCredentials: unexpected,
-    getCredential: unexpected,
-    saveCredential: unexpected,
-    testCredential: unexpected,
-    getCurrentCredentialId: unexpected,
-    setCurrentCredentialId: unexpected,
-    deleteCredential: unexpected,
+    webDataRoot: 'synthetic',
     ...overrides,
   }
 }
@@ -50,6 +26,7 @@ export function codexFixture(overrides: Partial<CodexOwnerPort> = {}): CodexOwne
     modelCatalog: unexpected,
     get: unexpected,
     getReady: unexpected,
+    ensureStarted: unexpected,
     enqueueTurn: unexpected,
     cancelQueuedTurn: unexpected,
     respondToServerRequest: unexpected,
@@ -59,7 +36,6 @@ export function codexFixture(overrides: Partial<CodexOwnerPort> = {}): CodexOwne
     interruptTurn: unexpected,
     start: unexpected,
     restart: unexpected,
-    markCredentialPending: unexpected,
     stop: unexpected,
     ...overrides,
   }
@@ -132,7 +108,7 @@ export function serviceFixture(
 ): OwnerApplicationServices {
   return {
     ...createOwnerApplicationServices(
-      { workspace: workspaceFixture(), codex: codexFixture() },
+      { ownerId: 'owner', codex: codexFixture() },
       { trustedOrigins: [] },
     ),
     ...overrides,

@@ -8,10 +8,9 @@ import {
   clearConnectionProfileSession,
   completeConnectionProfile,
   createConnectionProfileDraft,
-  isPairedClientTokenExpired,
   loadConnectionProfileSession,
   prepareConnectionProfileEnrollment,
-  saveRecoveredConnection,
+  saveRenewedConnection,
   type ConnectionProfileRecord,
 } from './device-key-store'
 
@@ -80,22 +79,20 @@ describe('connection profile session', () => {
     expect(await loadConnectionProfileSession(profile.id)).toMatchObject({
       token: 'renewed-session',
     })
-    await saveRecoveredConnection(profile.id, {
-      token: 'passkey-session',
+    await saveRenewedConnection(profile.id, {
       expiresAt: '2030-01-01T00:00:00.000Z',
       clientToken: 'rotated-token',
     })
     expect(records.get(profile.id)?.pairedClientToken).toBe('rotated-token')
     expect(await loadConnectionProfileSession(profile.id)).toMatchObject({
-      token: 'passkey-session',
+      token: 'renewed-session',
     })
 
     const saved = records.get(profile.id)
     for (const expiresAt of ['invalid', '2000-01-01T00:00:00.000Z']) {
       // oxlint-disable-next-line no-await-in-loop -- Check each rejected mutation preserves the same saved record before trying another.
       await expect(
-        saveRecoveredConnection(profile.id, {
-          token: 'invalid-session',
+        saveRenewedConnection(profile.id, {
           expiresAt,
           clientToken: 'invalid-rotation',
         }),
@@ -110,19 +107,6 @@ describe('connection profile session', () => {
       // oxlint-disable-next-line no-await-in-loop -- Check each rejected mutation preserves the same saved record before trying another.
       await expect(completeConnectionProfile({ ...admission, ...changed })).rejects.toThrow()
     expect(records.get(profile.id)).toBe(saved)
-  })
-
-  it('uses signed-token expiry only as a recovery routing hint', () => {
-    const claim = (expiresAt: number) =>
-      `${btoa(
-        JSON.stringify(['codex-web-relay', 2, 'paired-client', 'node', 'device', 0, expiresAt]),
-      )
-        .replace(/\+/gu, '-')
-        .replace(/\//gu, '_')
-        .replace(/=+$/u, '')}.not-a-signature`
-    expect(isPairedClientTokenExpired(claim(100), 100)).toBe(true)
-    expect(isPairedClientTokenExpired(claim(101), 100)).toBe(false)
-    expect(isPairedClientTokenExpired('invalid', 100)).toBe(false)
   })
 
   it('selects the most recent profile for the invited Relay and node without deleting others', async () => {

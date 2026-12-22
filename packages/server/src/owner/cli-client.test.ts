@@ -11,7 +11,7 @@ void test('CLI requires a running Owner and does not initialize its data directo
   const parent = await mkdtemp(path.join(tmpdir(), 'codex-cli-offline-'))
   const dataRoot = path.join(parent, 'not-created')
   try {
-    await assert.rejects(connectOwnerCli({ dataRoot }), /pnpm server/)
+    await assert.rejects(connectOwnerCli({ webDataRoot: dataRoot }), /pnpm server/)
     await assert.rejects(stat(dataRoot), { code: 'ENOENT' })
   } finally {
     await rm(parent, { recursive: true, force: true })
@@ -38,10 +38,11 @@ void test('CLI exit leaves the running Owner login link alive; mutations use fix
   )
   server.markReady()
   try {
-    const first = await connectOwnerCli({ dataRoot })
+    const filesBeforeCli = (await readdir(dataRoot)).sort()
+    const first = await connectOwnerCli({ webDataRoot: dataRoot })
     await first.localManagement.enrollmentIssue()
     assert.equal(invitation, true)
-    const second = await connectOwnerCli({ dataRoot })
+    const second = await connectOwnerCli({ webDataRoot: dataRoot })
     assert.deepEqual(await second.localManagement.listDevices(), [])
     await second.localManagement.revokeDevice('device-1')
     assert.equal(invitation, true)
@@ -55,10 +56,7 @@ void test('CLI exit leaves the running Owner login link alive; mutations use fix
           params.deviceId === 'device-1',
       ),
     )
-    assert.equal(
-      (await readdir(dataRoot)).some((file) => file.endsWith('.sqlite')),
-      false,
-    )
+    assert.deepEqual((await readdir(dataRoot)).sort(), filesBeforeCli)
   } finally {
     await server.close()
     await rm(dataRoot, { recursive: true, force: true })

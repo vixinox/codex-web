@@ -1,8 +1,15 @@
-import path from 'node:path'
-
 import { record } from './codex/record.js'
 
-export type ProjectLocation = { id: string; path: string }
+export const topLevelThreadSources = ['cli', 'vscode', 'exec', 'appServer', 'unknown'] as const
+
+export const allThreadSources = [
+  ...topLevelThreadSources,
+  'subAgent',
+  'subAgentReview',
+  'subAgentCompact',
+  'subAgentThreadSpawn',
+  'subAgentOther',
+] as const
 
 export type ThreadSummary = {
   id: string
@@ -13,11 +20,6 @@ export type ThreadSummary = {
   updatedAt: number
   recencyAt: number | null
   modelProvider: string
-}
-
-function normalizedPath(value: string) {
-  const normalized = path.resolve(value)
-  return process.platform === 'win32' ? normalized.toLocaleLowerCase('en-US') : normalized
 }
 
 function titleForThread(thread: Record<string, unknown>) {
@@ -31,13 +33,9 @@ function threadStatus(value: unknown): ThreadSummary['status'] {
   return type === 'idle' || type === 'systemError' || type === 'active' ? type : 'notLoaded'
 }
 
-export function createProjectPathIndex(projects: ProjectLocation[]) {
-  return new Map(projects.map((project) => [normalizedPath(project.path), project.id]))
-}
-
-export function projectIdForThread(value: unknown, projects: Map<string, string>): string | null {
-  const cwd = record(value) ? value.cwd : undefined
-  return typeof cwd === 'string' ? (projects.get(normalizedPath(cwd)) ?? null) : null
+export function projectIdForThread(value: unknown): string | null {
+  const projectId = record(value) ? value.projectId : undefined
+  return typeof projectId === 'string' && projectId ? projectId : null
 }
 
 export function toThreadSummary(value: unknown, projectId: string | null): ThreadSummary | null {

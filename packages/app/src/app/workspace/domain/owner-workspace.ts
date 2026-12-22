@@ -58,8 +58,12 @@ export const ownerWorkspace = {
         return result.projects.filter(isProjectSummary)
       throw new Error('Project list response is invalid.')
     },
-    create: (name: string) =>
-      getOwnerBridge().request<ProjectSummary>('projects.create', { name }, { mutation: true }),
+    create: (name: string, path: string) =>
+      getOwnerBridge().request<ProjectSummary>(
+        'projects.create',
+        { name, path },
+        { mutation: true },
+      ),
     rename: (projectId: string, name: string) =>
       getOwnerBridge().request<ProjectSummary>(
         'projects.rename',
@@ -71,7 +75,7 @@ export const ownerWorkspace = {
     },
   },
   threads: {
-    list: async (projectId: string | null, signal?: AbortSignal, archived = false) => {
+    list: async (projectId: string | null | undefined, signal?: AbortSignal, archived = false) => {
       const threads: ThreadSummary[] = []
       let cursor: string | undefined
       const seenCursors = new Set<string>()
@@ -79,7 +83,12 @@ export const ownerWorkspace = {
         // oxlint-disable-next-line no-await-in-loop -- The next page requires the cursor returned by the preceding page.
         const result = await getOwnerBridge().request(
           'threads.list',
-          { projectId, archived, limit: 100, ...(cursor ? { cursor } : {}) },
+          {
+            ...(projectId === undefined ? { allProjects: archived } : { projectId }),
+            archived,
+            limit: 100,
+            ...(cursor ? { cursor } : {}),
+          },
           { signal },
         )
         if (Array.isArray(result)) {
@@ -96,28 +105,24 @@ export const ownerWorkspace = {
       return threads
     },
     archive: async (projectId: string | null, threadId: string) => {
-      await getOwnerBridge().request(
-        'threads.archive',
-        { ...(projectId ? { projectId } : {}), threadId },
-        { mutation: true },
-      )
+      await getOwnerBridge().request('threads.archive', { projectId, threadId }, { mutation: true })
     },
     delete: async (projectId: string | null, threadId: string) => {
-      await getOwnerBridge().request(
-        'threads.delete',
-        { ...(projectId ? { projectId } : {}), threadId },
-        { mutation: true },
-      )
+      await getOwnerBridge().request('threads.delete', { projectId, threadId }, { mutation: true })
     },
     unarchive: async (projectId: string | null, threadId: string) => {
       await getOwnerBridge().request(
         'threads.unarchive',
-        { ...(projectId ? { projectId } : {}), threadId },
+        { projectId, threadId },
         { mutation: true },
       )
     },
     deleteAllArchived: async () => {
-      await getOwnerBridge().request('threads.deleteAll', undefined, { mutation: true })
+      return getOwnerBridge().request<{
+        deleted: boolean
+        deletedCount: number
+        failedThreadIds: string[]
+      }>('threads.deleteAll', { archived: true }, { mutation: true })
     },
   },
   skills: (projectId: string | null, signal?: AbortSignal) =>

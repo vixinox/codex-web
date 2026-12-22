@@ -37,7 +37,7 @@ export type WorkspaceCatalogActiveThread = {
 export type WorkspaceCatalogDependencies = {
   projects: {
     list: (signal: AbortSignal) => Promise<readonly WorkspaceProjectSummary[]>
-    create: (name: string) => Promise<ProjectSummary>
+    create: (name: string, path: string) => Promise<ProjectSummary>
     rename: (projectId: string, name: string) => Promise<ProjectSummary>
     delete: (projectId: string) => Promise<void>
   }
@@ -67,7 +67,7 @@ export type WorkspaceCatalogActions = {
   failThreadCreation: (placeholderId: string, message: string) => void
   resolveThreadCreation: (placeholderId: string, projectId: string | null, threadId: string) => void
   deleteThread: (projectId: string | null, threadId: string) => Promise<void>
-  createProject: (name: string) => Promise<ProjectSummary>
+  createProject: (name: string, path: string) => Promise<ProjectSummary>
   renameProject: (projectId: string, name: string) => Promise<ProjectSummary>
   deleteProject: (projectId: string) => Promise<void>
 }
@@ -94,6 +94,7 @@ type LoadOptions = {
 type ActiveThreadState = { key: string; busy: boolean }
 
 const workspaceEvents = [
+  'project/changed',
   'thread/archived',
   'thread/unarchived',
   'thread/closed',
@@ -429,7 +430,7 @@ export function createWorkspaceCatalog(
       await dependencies.threads.delete(projectId, threadId)
       updateSourceModel((current) => removeThread(current, projectId, threadId))
     },
-    createProject: async (name) => {
+    createProject: async (name, path) => {
       const id = nextOperationId()
       const project: WorkspaceProject = {
         id: `optimistic-project-${id}`,
@@ -440,7 +441,7 @@ export function createWorkspaceCatalog(
       }
       updateOperations((current) => [...current, { id, type: 'create', project }])
       try {
-        const created = await dependencies.projects.create(name)
+        const created = await dependencies.projects.create(name, path)
         updateSourceModel((current) =>
           current.status !== 'ready' ||
           current.projects.some(({ id: projectId }) => projectId === created.id)

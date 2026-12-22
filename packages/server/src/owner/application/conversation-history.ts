@@ -30,7 +30,12 @@ export function createConversationHistory(dependencies: Dependencies) {
     const result = await dependencies.threadDomain.access({
       userId: owner.ownerId,
       threadId: input.threadId,
-      projectId: typeof input.projectId === 'string' ? input.projectId : undefined,
+      projectId:
+        input.projectId === null
+          ? null
+          : typeof input.projectId === 'string'
+            ? input.projectId
+            : undefined,
       includeTurns: false,
       mode: 'read',
       signal: context.signal,

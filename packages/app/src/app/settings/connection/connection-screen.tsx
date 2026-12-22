@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
-import { Copy, KeyRound } from 'lucide-react'
+import { Copy } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -41,12 +41,6 @@ export function ConnectionScreen({ client }: { client: ConnectionClient }) {
   const [error, setError] = useState<string | null>(null)
   const [revision, setRevision] = useState(0)
   const [confirmation, setConfirmation] = useState<{ id: string } | 'all' | null>(null)
-  const [enrollment, setEnrollment] = useState<{
-    reference: string
-    nodeId: string
-    appOrigin: string
-    expiresAt: string
-  } | null>(null)
   const current = useRef(data)
   const pending = useRef(false)
   const local = ownerTargetKind(window.location.origin) === 'local'
@@ -158,105 +152,58 @@ export function ConnectionScreen({ client }: { client: ConnectionClient }) {
               {error}
             </p>
           ) : null}
-          <SettingsSection title="Passkeys">
-            <div className="flex flex-col gap-4">
-              <div className="flex items-center justify-between gap-4 border-b pb-3">
-                <span>Passkey · {snapshot.appOrigin ?? 'Remote access unavailable'}</span>
-                <Badge variant={snapshot.passkeyAvailable ? 'default' : 'secondary'}>
-                  {snapshot.passkeyAvailable ? 'Configured' : 'Not configured'}
-                </Badge>
-              </div>
-              {!snapshot.passkeyAvailable ? (
-                local ? (
-                  <>
-                    <p className="text-sm text-muted-foreground">
-                      {snapshot.appOrigin
-                        ? 'The link opens the remote website. Creating it replaces the current pending sign-in link.'
-                        : 'Configure remote access above and restart the Owner to create a Passkey.'}
-                    </p>
-                    <Button
-                      className="w-fit"
-                      disabled={busy || !snapshot.appOrigin}
-                      onClick={() =>
-                        void act(async () => {
-                          const issuedInvitation = await client.issueEnrollment()
-                          const url = enrollmentUrl(issuedInvitation, 'connection')
-                          const opened = window.open(url, '_blank', 'noopener,noreferrer')
-                          if (!opened) setEnrollment(issuedInvitation)
-                        })
-                      }
-                    >
-                      <KeyRound data-icon="inline-start" /> Set up Passkey
-                    </Button>
-                    {enrollment ? (
-                      <a
-                        className="break-all text-sm underline"
-                        href={enrollmentUrl(enrollment, 'connection')}
-                        target="_blank"
-                        rel="noreferrer"
+          {local ? (
+            <SettingsSection title="Sign-in link">
+              <div className="flex flex-col gap-4">
+                <p className="text-sm text-muted-foreground">
+                  Scan the code in another browser, or send it the link. Each link signs in once and
+                  expires after five minutes; a browser used before keeps its device identity.
+                </p>
+                {invitation ? (
+                  <div className="flex flex-wrap items-start gap-5">
+                    {image ? (
+                      <img src={image} alt="Scan to sign in" className="size-56 bg-white p-2" />
+                    ) : (
+                      <p role="status">Preparing code...</p>
+                    )}
+                    <div className="flex flex-col items-start gap-3">
+                      <p className="text-sm text-muted-foreground">
+                        Expires {new Date(invitation.expiresAt).toLocaleTimeString()}
+                      </p>
+                      <Button
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() =>
+                          void act(() => navigator.clipboard.writeText(enrollmentUrl(invitation)))
+                        }
                       >
-                        Open remote Passkey setup
-                      </a>
-                    ) : null}
-                  </>
-                ) : (
-                  <Button disabled={busy} onClick={() => void act(() => client.registerPasskey())}>
-                    <KeyRound data-icon="inline-start" /> Create Passkey
-                  </Button>
-                )
-              ) : null}
-            </div>
-          </SettingsSection>
-          <SettingsSection title="Sign-in link">
-            <div className="flex flex-col gap-4">
-              <p className="text-sm text-muted-foreground">
-                Scan the code in another browser, or send it the link. Each link signs in once and
-                expires after five minutes; a browser used before keeps its device identity.
-              </p>
-              {invitation ? (
-                <div className="flex flex-wrap items-start gap-5">
-                  {image ? (
-                    <img src={image} alt="Scan to sign in" className="size-56 bg-white p-2" />
-                  ) : (
-                    <p role="status">Preparing code...</p>
-                  )}
-                  <div className="flex flex-col items-start gap-3">
-                    <p className="text-sm text-muted-foreground">
-                      Expires {new Date(invitation.expiresAt).toLocaleTimeString()}
-                    </p>
-                    <Button
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() =>
-                        void act(() => navigator.clipboard.writeText(enrollmentUrl(invitation)))
-                      }
-                    >
-                      <Copy data-icon="inline-start" /> Copy link
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      disabled={busy}
-                      onClick={() =>
-                        void act(async () => {
-                          await client.cancelEnrollment()
-                        })
-                      }
-                    >
-                      Cancel link
-                    </Button>
+                        <Copy data-icon="inline-start" /> Copy link
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() =>
+                          void act(async () => {
+                            await client.cancelEnrollment()
+                          })
+                        }
+                      >
+                        Cancel link
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <Button
-                  className="self-start"
-                  disabled={busy || !snapshot.appOrigin}
-                  onClick={() => void act(() => client.issueEnrollment())}
-                >
-                  Create sign-in link
-                </Button>
-              )}
-            </div>
-          </SettingsSection>
+                ) : (
+                  <Button
+                    className="self-start"
+                    disabled={busy || !snapshot.appOrigin}
+                    onClick={() => void act(() => client.issueEnrollment())}
+                  >
+                    Create sign-in link
+                  </Button>
+                )}
+              </div>
+            </SettingsSection>
+          ) : null}
           <SettingsSection title="Remote devices">
             <div className="flex flex-col gap-4">
               {snapshot.devices.length ? (

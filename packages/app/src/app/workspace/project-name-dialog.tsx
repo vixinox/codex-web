@@ -19,13 +19,15 @@ export function ProjectNameDialog({
   onOpenChange,
   mode,
   initialName = '',
+  initialPath = '',
   onSubmit,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   mode: 'create' | 'rename'
   initialName?: string
-  onSubmit: (name: string) => Promise<void>
+  initialPath?: string
+  onSubmit: (name: string, path?: string) => Promise<void>
 }) {
   if (!open) return null
   return (
@@ -33,6 +35,7 @@ export function ProjectNameDialog({
       onOpenChange={onOpenChange}
       mode={mode}
       initialName={initialName}
+      initialPath={initialPath}
       onSubmit={onSubmit}
     />
   )
@@ -42,26 +45,31 @@ function OpenProjectNameDialog({
   onOpenChange,
   mode,
   initialName,
+  initialPath,
   onSubmit,
 }: {
   onOpenChange: (open: boolean) => void
   mode: 'create' | 'rename'
   initialName: string
-  onSubmit: (name: string) => Promise<void>
+  initialPath: string
+  onSubmit: (name: string, path?: string) => Promise<void>
 }) {
   const [name, setName] = React.useState(initialName)
+  const [directory, setDirectory] = React.useState(initialPath)
   const [submitting, setSubmitting] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const inputId = React.useId()
+  const pathId = React.useId()
 
   const valid = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name.trim())
+  const validPath = mode === 'rename' || /^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(directory.trim())
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!valid || submitting) return
+    if (!valid || !validPath || submitting) return
     setSubmitting(true)
     setError(null)
     try {
-      await onSubmit(name.trim())
+      await onSubmit(name.trim(), mode === 'create' ? directory.trim() : undefined)
       onOpenChange(false)
     } catch (submitError) {
       setError(presentAppError(submitError, 'Could not save this project.'))
@@ -78,8 +86,8 @@ function OpenProjectNameDialog({
             <DialogTitle>{mode === 'create' ? 'Create project' : 'Rename project'}</DialogTitle>
             <DialogDescription>
               {mode === 'create'
-                ? 'A folder with this name will be created in your workspace.'
-                : 'This changes the name shown in Codex Web. The folder stays in place.'}
+                ? 'Choose a name and an existing directory for this Codex project.'
+                : 'Change the name shown for this Codex project.'}
             </DialogDescription>
           </DialogHeader>
           <FieldGroup>
@@ -103,6 +111,25 @@ function OpenProjectNameDialog({
               <FieldError>{error}</FieldError>
             </Field>
           </FieldGroup>
+          {mode === 'create' ? (
+            <FieldGroup>
+              <Field data-invalid={!validPath && directory.length > 0}>
+                <FieldLabel htmlFor={pathId}>Existing directory</FieldLabel>
+                <Input
+                  id={pathId}
+                  value={directory}
+                  onChange={(event) => setDirectory(event.target.value)}
+                  placeholder="C:\\work\\project"
+                  autoComplete="off"
+                  aria-invalid={!validPath && directory.length > 0}
+                  disabled={submitting}
+                />
+                <FieldDescription>
+                  Enter an absolute path to an existing directory.
+                </FieldDescription>
+              </Field>
+            </FieldGroup>
+          ) : null}
           <DialogFooter>
             <Button
               type="button"
@@ -112,7 +139,7 @@ function OpenProjectNameDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={!valid || submitting}>
+            <Button type="submit" disabled={!valid || !validPath || submitting}>
               {submitting ? <Spinner data-icon="inline-start" /> : null}
               {submitting ? 'Saving...' : mode === 'create' ? 'Create project' : 'Save name'}
             </Button>

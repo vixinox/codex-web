@@ -16,11 +16,11 @@ void test('startup never issues invitations to noninteractive output or when rem
     },
   }
   await showStartupInvitation(
-    { dataRoot: 'unused', remoteRelayUrl: 'wss://relay.test/ws' },
+    { webDataRoot: 'unused', remoteRelayUrl: 'wss://relay.test/ws' },
     connector,
     io,
   )
-  await showStartupInvitation({ dataRoot: 'unused' }, connector, io)
+  await showStartupInvitation({ webDataRoot: 'unused' }, connector, io)
   assert.equal(calls, 0)
 })
 
@@ -34,7 +34,7 @@ void test('startup remote failure leaves local access available without printing
     stderr: output,
   }
   await showStartupInvitation(
-    { dataRoot: 'unused', remoteRelayUrl: 'wss://relay.test/ws' },
+    { webDataRoot: 'unused', remoteRelayUrl: 'wss://relay.test/ws' },
     {
       waitUntilConnected: async () => {
         throw new Error('offline')
@@ -61,7 +61,7 @@ void test('interactive startup issues a single invitation only after Relay is re
   let ready = false
   let issued = 0
   await showStartupInvitation(
-    { dataRoot: 'unused', remoteRelayUrl: 'wss://relay.test/ws' },
+    { webDataRoot: 'unused', remoteRelayUrl: 'wss://relay.test/ws' },
     {
       waitUntilConnected: async () => {
         ready = true

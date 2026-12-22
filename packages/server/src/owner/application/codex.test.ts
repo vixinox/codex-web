@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createCodexOperations } from './codex.js'
-import { codexFixture, methodContext, workspaceFixture } from '../../test/quality-fixtures.js'
+import { codexFixture, methodContext } from '../../test/quality-fixtures.js'
 
 void test('context capacity stays unknown unless explicitly configured by the runtime', async () => {
   for (const [configured, expected] of [
@@ -10,7 +10,6 @@ void test('context capacity stays unknown unless explicitly configured by the ru
     [128_000, 128_000],
   ] as const) {
     const operations = createCodexOperations({
-      workspace: workspaceFixture(),
       codex: codexFixture({
         getReady: async () => ({
           request: async () => ({ config: { model_context_window: configured } }),

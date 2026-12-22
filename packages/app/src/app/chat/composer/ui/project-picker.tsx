@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { FolderClosed, FolderClosedIcon, Plus, X } from 'lucide-react'
+import { FolderClosed, FolderClosedIcon, Plus } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Button } from '@/components/ui/button'
 import { ProjectNameDialog } from '@/app/workspace/project-name-dialog'
@@ -15,7 +15,7 @@ type ProjectPickerProps = {
   projectsLoading: boolean
   disabled: boolean
   onProjectChange?: (projectId: string | null) => void
-  onCreateProject?: (name: string) => Promise<void>
+  onCreateProject?: (name: string, path: string) => Promise<void>
   unavailableMessage?: string
   onUnavailable?: () => void
 }
@@ -93,16 +93,6 @@ export function ProjectPicker({
           >
             <Plus data-icon="inline-start" /> New project
           </Button>
-          <Button
-            variant="ghost"
-            className="w-full justify-start pr-8 text-xs"
-            onClick={() => {
-              onProjectChange?.(null)
-              setOpen(false)
-            }}
-          >
-            <X data-icon="inline-start" /> Don't work in a project
-          </Button>
         </PopoverContent>
       </Popover>
       {unavailableMessage ? null : (
@@ -110,7 +100,7 @@ export function ProjectPicker({
           open={createProjectOpen}
           onOpenChange={setCreateProjectOpen}
           mode="create"
-          onSubmit={async (name) => onCreateProject?.(name)}
+          onSubmit={async (name, path) => onCreateProject?.(name, path ?? '')}
         />
       )}
     </div>

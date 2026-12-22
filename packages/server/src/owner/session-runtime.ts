@@ -22,8 +22,7 @@ import { OrderedOwnerSender } from './session/ordered-sender.js'
 import {
   isCandidateRequestBlocked,
   isInitialAdmissionInvalid,
-  isRecoveryRequestBlocked,
-} from './session/recovery-admission.js'
+} from './session/enrollment-admission.js'
 export { OwnerMethodError } from './errors.js'
 export type {
   OwnerAdmission,
@@ -65,6 +64,7 @@ export class OwnerSessionRuntime {
   private readonly activeRequests = new Map<string, RequestState>()
   private readonly seenRequestIds = new Set<string>()
   private readonly activeStreams = new Map<string, StreamState>()
+  private renewalQueue: Promise<void> = Promise.resolve()
   private removeMessageListener: (() => void) | undefined
   private removeCloseListener: (() => void) | undefined
   private readonly sender: OrderedOwnerSender
@@ -152,12 +152,12 @@ export class OwnerSessionRuntime {
       this.session = this.options.localAdmission
     } else if (
       this.transport.kind === 'relay' &&
-      !this.transport.recoveryOnly &&
       frame.sessionToken &&
       this.options.resumeSession
     ) {
       try {
-        this.session = await this.options.resumeSession(frame.sessionToken, this.transport)
+        const resumed = await this.options.resumeSession(frame.sessionToken, this.transport)
+        this.session = resumed ? { ...resumed, connectionId: this.options.connectionId } : null
       } catch {
         this.session = null
       }
@@ -209,10 +209,6 @@ export class OwnerSessionRuntime {
       })
       return
     }
-    if (isRecoveryRequestBlocked(this.transport, methodName)) {
-      await this.respondError(requestId, AUTH_FAILURE)
-      return
-    }
     if (isCandidateRequestBlocked(this.transport, methodName)) {
       await this.respondError(requestId, AUTH_FAILURE)
       return
@@ -244,6 +240,7 @@ export class OwnerSessionRuntime {
     this.activeRequests.set(requestId, state)
 
     const authenticatedAtStart = method.access === 'authenticated' && this.session !== null
+    const renewalEnabled = this.options.refreshSession !== undefined
     try {
       const context = this.createMethodContext(controller.signal, requestId)
       const output = await raceAbort(
@@ -251,6 +248,33 @@ export class OwnerSessionRuntime {
         controller.signal,
       )
       if (controller.signal.aborted) throw abortError(state.abortCode)
+      if (
+        authenticatedAtStart &&
+        this.transport.kind === 'relay' &&
+        this.session &&
+        renewalEnabled &&
+        !method.closeAfterResponse
+      ) {
+        try {
+          const refresh = this.renewalQueue.then(() =>
+            this.options.refreshSession!(this.session!, this.transport),
+          )
+          this.renewalQueue = refresh.then(
+            () => undefined,
+            () => undefined,
+          )
+          const refreshed = await refresh
+          if (controller.signal.aborted) return
+          await this.send({
+            type: 'notification',
+            method: 'remote.session.renewed',
+            params: refreshed,
+          })
+        } catch {
+          this.shutdown(1008, 'SESSION_RENEWAL_FAILED')
+          return
+        }
+      }
 
       if (isStreamResult(output)) {
         const streamId = this.newStreamId()
@@ -271,13 +295,6 @@ export class OwnerSessionRuntime {
       }
     } catch (error) {
       const projectedError = projectError(error, state.abortCode, authenticatedAtStart)
-      if (methodName.startsWith('owner.passkey.')) {
-        log.warn('owner.passkey.method-failed', {
-          method: methodName.slice(0, 80),
-          code: projectedError.code,
-          transport: this.transport.kind,
-        })
-      }
       await this.respondError(requestId, projectedError)
     } finally {
       clearTimeout(timeout)

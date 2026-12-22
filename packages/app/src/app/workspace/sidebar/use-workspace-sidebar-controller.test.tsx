@@ -25,7 +25,7 @@ vi.mock('@/lib/bridge/owner-runtime', () => ({
 const runtime = {
   model: {
     status: 'started',
-    codex: { status: 'ready', currentCredentialId: null, activeCredentialId: null },
+    codex: { status: 'ready', error: null },
   },
   reportUnavailable: vi.fn(),
 } satisfies Parameters<typeof useWorkspaceSidebarController>[0]
@@ -72,7 +72,7 @@ describe('useWorkspaceSidebarController optimistic mutations', () => {
         case 'projects.list':
           return bridge.fetchProjects(options?.signal)
         case 'projects.create':
-          return bridge.createProject(params?.name)
+          return bridge.createProject(params?.name, params?.path)
         case 'projects.rename':
           return bridge.renameProject(params?.projectId, params?.name)
         case 'projects.delete':
@@ -118,7 +118,7 @@ describe('useWorkspaceSidebarController optimistic mutations', () => {
     await waitFor(() => expect(result.current.model.status).toBe('ready'))
 
     act(() => {
-      void result.current.createProject('New project')
+      void result.current.createProject('New project', 'C:/projects/new-project')
     })
     expect(result.current.model.status).toBe('ready')
     expect(readyModel(result.current.model).projects.at(-1)).toMatchObject({

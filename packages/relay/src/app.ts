@@ -270,6 +270,19 @@ function createWebSocketHandlers(
         closeFor(ws, TelemetryErrorCode.relayConnectionPeerDisconnected, 'session-missing')
         return
       }
+      if (control?.type === 'relay.client.token') {
+        const result =
+          session.role === 'owner'
+            ? router.sendPairedClientToken(
+                sessionId,
+                control.deviceId,
+                control.clientToken,
+                control.sessionExpiresAt,
+              )
+            : { ok: false as const, code: TelemetryErrorCode.relayFrameInvalid }
+        if (!result.ok) closeFor(ws, result.code, 'frame')
+        return
+      }
       const result =
         session.role === 'owner'
           ? router.forward(sessionId, event.data)

@@ -1,4 +1,4 @@
-import { serverConfig, workspaceFixture } from '../test/quality-fixtures.js'
+import { startupResponse } from './test-startup-response.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -23,15 +23,7 @@ class Transport implements RpcTransport {
       this.hold.has(message.method)
     )
       return
-    queueMicrotask(() =>
-      this.receive({
-        id: message.id,
-        result:
-          message.method === 'account/read'
-            ? { account: { type: 'apiKey' }, requiresOpenaiAuth: true }
-            : {},
-      }),
-    )
+    queueMicrotask(() => this.receive(startupResponse(message) ?? { id: message.id, result: {} }))
   }
   stop() {
     this.stops += 1
@@ -63,16 +55,7 @@ async function fixture(context: test.TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), 'codex-reliability-'))
   const transports: Transport[] = []
   const manager = new CodexManager(
-    serverConfig({ dataRoot: root }),
-    workspaceFixture({
-      getCredential: async () => ({
-        id: 'credential',
-        encryptedApiKey: 'encrypted',
-        provider: 'test',
-        baseUrl: 'https://example.invalid',
-        apiKey: 'fixture',
-      }),
-    }),
+    { codexHome: root, webDataRoot: root, codexExecutable: 'codex' },
     () => {
       const transport = new Transport()
       transports.push(transport)
@@ -83,11 +66,11 @@ async function fixture(context: test.TestContext) {
     await manager.shutdown()
     await rm(root, { recursive: true, force: true })
   })
-  const client = await manager.start('owner', 'project', 'credential')
+  const client = await manager.start('owner')
   return { manager, transports, client, transport: transports[0] }
 }
 
-void test('crash fails active Turns, expires interactions, and resumes old Threads on the new client', async (context) => {
+void test('crash fails active Turns and expires interactions before resuming old Threads', async (context) => {
   const { manager, client, transports, transport } = await fixture(context)
   const changes: unknown[] = []
   manager.events.subscribe('owner', 'thread', 0, ({ message }) =>
@@ -104,11 +87,16 @@ void test('crash fails active Turns, expires interactions, and resumes old Threa
     params: { threadId: 'thread', turnId: 'turn' },
   })
   transport.crash()
-  await manager.start('owner', 'project', 'credential')
+  await manager.start('owner')
   await manager.ensureThread('owner', 'thread')
-  assert.equal(transports[1].count('thread/resume'), 1)
+  assert.equal(transports[1].count('thread/resume'), 2)
   assert.deepEqual(
-    transports[1].sent.find((message) => message.method === 'thread/resume')?.params,
+    transports[1].sent.find(
+      (message) =>
+        message.method === 'thread/resume' &&
+        isRecord(message.params) &&
+        message.params.threadId === 'thread',
+    )?.params,
     { threadId: 'thread', excludeTurns: true },
   )
   assert.equal(manager.getStatus('owner').activeTurns, 0)
@@ -122,6 +110,10 @@ void test('crash fails active Turns, expires interactions, and resumes old Threa
   assert.equal(changes.length, before)
   assert.throws(() => manager.markThreadLoaded('owner', 'stale', client), /changed/)
 })
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
 
 void test('explicit stop cancels active Turns and unload notifications invalidate the cache', async (context) => {
   const { manager, client, transport } = await fixture(context)
@@ -137,7 +129,7 @@ void test('explicit stop cancels active Turns and unload notifications invalidat
     // oxlint-disable-next-line no-await-in-loop -- Each notification is processed before ensuring the thread again.
     await manager.ensureThread('owner', 'thread')
   }
-  assert.equal(transport.count('thread/resume'), 2)
+  assert.equal(transport.count('thread/resume'), 3)
   transport.receive({
     method: 'turn/started',
     params: { threadId: 'thread', turn: { id: 'turn' } },
@@ -157,7 +149,7 @@ void test('failed process cleanup fences replacement starts', async (context) =>
     throw new Error('cleanup failed')
   }
   await assert.rejects(manager.stop('owner'), /cleanup failed/)
-  await assert.rejects(manager.start('owner', 'project', 'credential'), /cleanup failed/)
+  await assert.rejects(manager.start('owner'), /cleanup failed/)
   assert.equal(transports.length, 1)
   assert.equal(manager.getStatus('owner').status, 'failed')
 })

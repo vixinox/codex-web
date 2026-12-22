@@ -12,9 +12,9 @@ import {
 } from './runtime-controller'
 import { setOwnerBridge } from '@/lib/bridge/owner-runtime'
 import {
-  isPairedClientTokenExpired,
   loadConnectionProfile,
   loadConnectionProfileSession,
+  saveRenewedConnection,
 } from '@/lib/remote/device-key-store'
 import { createRelayOwnerSocket } from '@/lib/remote/relay-owner-socket'
 import { AUTH_EXPIRED_EVENT } from '@/lib/auth/auth-expiry'
@@ -113,6 +113,37 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
         new CustomEvent(AUTH_EXPIRED_EVENT, { detail: { profileId: selectedProfileId } }),
       )
     }
+    let renewalQueue: Promise<void> = Promise.resolve()
+    const unsubscribeRenewal = runtime.subscribeNotification((method, params) => {
+      if (method !== 'remote.session.renewed' || !selectedProfileId || local) return
+      renewalQueue = renewalQueue
+        .then(async () => {
+          if (
+            typeof params !== 'object' ||
+            params === null ||
+            !('expiresAt' in params) ||
+            typeof params.expiresAt !== 'string' ||
+            !Number.isFinite(Date.parse(params.expiresAt)) ||
+            ('clientToken' in params && typeof params.clientToken !== 'string')
+          )
+            throw new Error('Owner returned an invalid session renewal.')
+          const clientToken =
+            'clientToken' in params && typeof params.clientToken === 'string'
+              ? params.clientToken
+              : undefined
+          const profile = await loadConnectionProfile(selectedProfileId)
+          if (!profile?.pairedClientToken) throw new Error('Saved remote profile is unavailable.')
+          await saveRenewedConnection(selectedProfileId, {
+            expiresAt: params.expiresAt,
+            ...(clientToken ? { clientToken } : {}),
+          })
+          return undefined
+        })
+        .catch(() => {
+          runtime.close('SESSION_RENEWAL_FAILED')
+          rejectRemote()
+        })
+    })
     const unsubscribe = runtime.subscribe(() => {
       if (!live) return
       const current = runtime.state
@@ -159,9 +190,18 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
         privateKey: profile.privateKey,
         expectedOwnerPublicKey: profile.ownerPublicKey,
         expectedSigningPublicKey: profile.signingPublicKey,
-        reauth: isPairedClientTokenExpired(profile.pairedClientToken),
       }
-      connection.configureSocket(() => createRelayOwnerSocket(profile.relayUrl, socketTarget))
+      connection.configureSocket(() =>
+        createRelayOwnerSocket(profile.relayUrl, {
+          ...socketTarget,
+          onPairedToken: async (clientToken, expiresAt) => {
+            await saveRenewedConnection(selectedProfileId, {
+              expiresAt,
+              clientToken,
+            })
+          },
+        }),
+      )
       connectionStarted = true
       await runtime.connect({
         url: profile.relayUrl,
@@ -209,6 +249,7 @@ export function useOwnerRuntime(connectionProfileId?: string): OwnerRuntimeContr
       window.removeEventListener('online', resume)
       window.removeEventListener('pageshow', resume)
       unsubscribe()
+      unsubscribeRenewal()
       setOwnerBridge(null)
       const disposalTimer = window.setTimeout(() => {
         runtimeDisposalTimers.delete(runtime)

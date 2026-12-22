@@ -1,22 +1,18 @@
-import type { WorkspaceService } from '../../workspace.js'
 import type { OwnerMethodContext } from '../session-runtime.js'
 import { requireOwner } from '../owner-context.js'
 import { OwnerMethodError } from '../errors.js'
-import { isRecord, safeId } from './validation.js'
+import { safeId } from './validation.js'
 import type { OwnerConnector } from '../../remote/connector.js'
 import type { createOwnerAuthDomain } from '../auth-domain.js'
 import type { createDeviceManagement } from '../device-management.js'
 import type { OwnerTransport } from '../session-runtime.js'
-import { AuthDomainError } from '../errors.js'
-import { log } from '../../logger.js'
 
 type Dependencies = {
-  workspace: Pick<WorkspaceService, 'hasOwner'>
   ownerId?: string
   remote?: OwnerConnector
   authDomain: ReturnType<typeof createOwnerAuthDomain> | undefined
   devices: ReturnType<typeof createDeviceManagement>
-  options: { appOrigin?: string; remoteRelayUrl?: string; rpId?: string }
+  options: { appOrigin?: string; remoteRelayUrl?: string }
   closeTerminals?: (ownerId: string, deviceId?: string) => Promise<void>
 }
 
@@ -24,125 +20,12 @@ export function createAuthenticationOperations(dependencies: Dependencies) {
   const { authDomain, devices, options } = dependencies
   return {
     async ownerStatus(context: OwnerMethodContext) {
-      const ownerExists = (await dependencies.workspace.hasOwner?.()) ?? false
+      const ownerExists = Boolean(dependencies.ownerId)
       return {
         ownerExists,
         authenticated: context.owner !== null,
         ...(context.owner ? { ownerId: context.owner.ownerId } : {}),
-        passkeyAvailable: authDomain ? await authDomain.hasPasskey() : false,
         appOrigin: options.appOrigin ?? null,
-      }
-    },
-
-    async passkeyRegisterOptions(context: OwnerMethodContext, _input: Record<string, unknown>) {
-      const allowed = webauthnTransport(context.transport, options.appOrigin)
-      log.info('owner.passkey.registration-options-requested', {
-        profile: allowed ? 'remote' : 'unavailable',
-        transport: context.transport.kind,
-      })
-      if (!authDomain || !allowed) throw new OwnerMethodError('WEBAUTHN_ORIGIN_NOT_ALLOWED')
-      requireOwner(context)
-      return authDomain.registerOptions({
-        ...authBinding(context),
-        origin: options.appOrigin!,
-        rpId: options.rpId!,
-      })
-    },
-
-    async passkeyRegister(context: OwnerMethodContext, input: Record<string, unknown>) {
-      const allowed = webauthnTransport(context.transport, options.appOrigin)
-      if (!allowed || !authDomain) throw new OwnerMethodError('WEBAUTHN_ORIGIN_NOT_ALLOWED')
-      requireOwner(context)
-      if (typeof input.challengeId !== 'string' || !isRecord(input.response))
-        throw new OwnerMethodError('INVALID_PARAMS')
-      try {
-        const result = await authDomain.register(input.challengeId, input.response, {
-          ...authBinding(context),
-          origin: options.appOrigin!,
-          rpId: options.rpId!,
-        })
-        log.info('owner.passkey.registration-succeeded', { profile: 'remote' })
-        return result
-      } catch (error) {
-        throw new OwnerMethodError('PASSKEY_INVALID', false, { cause: error })
-      }
-    },
-
-    async passkeyAuthenticationOptions(context: OwnerMethodContext) {
-      const allowed = webauthnTransport(context.transport, options.appOrigin)
-      if (!authDomain || !allowed) throw new OwnerMethodError('WEBAUTHN_ORIGIN_NOT_ALLOWED')
-      try {
-        return await authDomain.authenticationOptions({
-          ...authBinding(context),
-          origin: options.appOrigin!,
-          rpId: options.rpId!,
-        })
-      } catch (error) {
-        if (error instanceof AuthDomainError) throw new OwnerMethodError(error.code)
-        throw error
-      }
-    },
-
-    async passkeyAuthenticate(context: OwnerMethodContext, input: Record<string, unknown>) {
-      const allowed = webauthnTransport(context.transport, options.appOrigin)
-      if (
-        !authDomain ||
-        !allowed ||
-        !context.transport.pairedDeviceId ||
-        typeof input.challengeId !== 'string' ||
-        !isRecord(input.response)
-      )
-        throw new OwnerMethodError('INVALID_PARAMS')
-      let issuedSessionToken: string | undefined
-      try {
-        const session = await authDomain.authenticate(
-          input.challengeId,
-          input.response,
-          {
-            ...authBinding(context),
-            origin: options.appOrigin!,
-            rpId: options.rpId!,
-          },
-          context.transport.pairedDeviceId,
-        )
-        issuedSessionToken = session.token
-        let clientToken: string | undefined
-        if (context.transport.recoveryOnly) {
-          const deviceId = context.transport.pairedDeviceId
-          if (
-            !deviceId ||
-            !dependencies.remote ||
-            !(await authDomain.isDeviceAuthorized(deviceId)) ||
-            !(await dependencies.remote.listDevices()).some((device) => device.id === deviceId)
-          )
-            throw new OwnerMethodError('UNAUTHORIZED')
-          clientToken = await dependencies.remote.createPairedClientToken(deviceId)
-          if (
-            !(await authDomain.isDeviceAuthorized(deviceId)) ||
-            !(await dependencies.remote.listDevices()).some((device) => device.id === deviceId)
-          )
-            throw new OwnerMethodError('UNAUTHORIZED')
-        }
-        await context.authenticate({
-          ownerId: dependencies.ownerId!,
-          sessionId: session.sessionId,
-          sessionToken: session.token,
-          stepUpAt: Date.now(),
-        })
-        if (clientToken) context.transport.completeRecovery?.()
-        return {
-          ownerId: dependencies.ownerId!,
-          token: session.token,
-          expiresAt: session.expiresAt,
-          ...(clientToken ? { clientToken } : {}),
-        }
-      } catch (error) {
-        if (issuedSessionToken) await authDomain?.logout(issuedSessionToken).catch(() => undefined)
-        throw new OwnerMethodError(
-          error instanceof Error ? error.message : 'PASSKEY_INVALID',
-          false,
-          { cause: error },
-        )
       }
     },
 
@@ -152,13 +35,8 @@ export function createAuthenticationOperations(dependencies: Dependencies) {
 
     async enrollmentIssue(context: OwnerMethodContext) {
       if (!options.appOrigin) throw new OwnerMethodError('REMOTE_UNAVAILABLE', true)
-      const owner = requireOwner(context)
-      const issuer = context.transport.kind === 'local' ? 'owner-local' : 'paired-device'
-      if (issuer === 'paired-device' && authDomain && (await authDomain.hasPasskey())) {
-        if (!owner.stepUpAt || Date.now() - owner.stepUpAt > 5 * 60_000)
-          throw new OwnerMethodError('STEP_UP_REQUIRED')
-      }
-      return devices.issue(issuer, owner.transport.pairedDeviceId)
+      requireLocalOwner(context)
+      return devices.issue('owner-local')
     },
     async enrollmentStatus(context: OwnerMethodContext) {
       requireOwner(context)
@@ -175,14 +53,61 @@ export function createAuthenticationOperations(dependencies: Dependencies) {
         (!transport.pairedDeviceId || transport.e2eeVerified !== true)
       )
         return null
-      if (!token || token.length > 4096) return null
-      if (!authDomain) return null
+      if (!token || token.length > 4096 || !authDomain) return null
       try {
         const resumed = await authDomain.resume(token)
         if (transport.kind === 'relay' && resumed.deviceId !== transport.pairedDeviceId) return null
         return resumed
       } catch {
         return null
+      }
+    },
+
+    async refreshSession(
+      admission: {
+        ownerId: string
+        sessionId: string
+        sessionToken?: string
+        deviceId?: string
+        connectionId?: string
+      },
+      transport: OwnerTransport,
+    ) {
+      const token = admission.sessionToken
+      if (
+        !token ||
+        admission.ownerId !== dependencies.ownerId ||
+        transport.kind !== 'relay' ||
+        transport.e2eeVerified !== true ||
+        !transport.pairedDeviceId ||
+        transport.pairedDeviceId !== admission.deviceId ||
+        !authDomain ||
+        !dependencies.remote ||
+        !admission.connectionId ||
+        !(await authDomain.isDeviceAuthorized(transport.pairedDeviceId)) ||
+        !(await dependencies.remote.listDevices()).some(
+          (device) => device.id === transport.pairedDeviceId,
+        )
+      )
+        throw new OwnerMethodError('UNAUTHORIZED')
+      const renewed = await authDomain.renew(token)
+      if (
+        renewed.deviceId !== transport.pairedDeviceId ||
+        !(await authDomain.isDeviceAuthorized(transport.pairedDeviceId)) ||
+        !(await dependencies.remote.listDevices()).some(
+          (device) => device.id === transport.pairedDeviceId,
+        )
+      )
+        throw new OwnerMethodError('UNAUTHORIZED')
+      const clientToken = await dependencies.remote.refreshPairedClientToken(
+        admission.connectionId,
+        transport.pairedDeviceId,
+        renewed.expiresAt,
+      )
+      return {
+        expiresAt: renewed.expiresAt,
+        ...(clientToken ? { clientToken } : {}),
+        deviceId: transport.pairedDeviceId,
       }
     },
 
@@ -226,9 +151,7 @@ export function createAuthenticationOperations(dependencies: Dependencies) {
     async ownerSecurityStatus(context: OwnerMethodContext) {
       requireOwner(context)
       const registeredDevices = await devices.listDevices()
-      const passkeyAvailable = authDomain ? await authDomain.hasPasskey() : false
       return {
-        passkeyAvailable,
         appOrigin: options.appOrigin ?? null,
         initialized: true,
         devices: registeredDevices,
@@ -239,6 +162,7 @@ export function createAuthenticationOperations(dependencies: Dependencies) {
     isDeviceAuthorized: (deviceId: string) =>
       authDomain?.isDeviceAuthorized(deviceId) ?? Promise.resolve(false),
   }
+
   function createLocalManagementServices() {
     return {
       enrollmentIssue: () => devices.issue('cli'),
@@ -255,15 +179,4 @@ export function createAuthenticationOperations(dependencies: Dependencies) {
 function requireLocalOwner(context: OwnerMethodContext) {
   requireOwner(context)
   if (context.transport.kind !== 'local') throw new OwnerMethodError('LOCAL_TRANSPORT_REQUIRED')
-}
-
-function webauthnTransport(transport: OwnerTransport, appOrigin?: string): boolean {
-  return Boolean(appOrigin && transport.kind === 'relay' && transport.e2eeVerified === true)
-}
-
-function authBinding(context: OwnerMethodContext) {
-  return {
-    connectionId: context.connectionId,
-    clientPublicKey: context.transport.clientPublicKey ?? 'local',
-  }
 }

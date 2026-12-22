@@ -6,7 +6,7 @@ import type { OwnerMethodContext } from './session-runtime.js'
 
 type Auth = Pick<
   ReturnType<typeof createOwnerAuthDomain>,
-  'isDeviceAuthorized' | 'listActiveDeviceIds' | 'registerDevice' | 'createSession'
+  'isDeviceAuthorized' | 'listActiveDeviceIds' | 'createSession' | 'authorizeDevice'
 > & {
   logout(token: string): Promise<unknown>
   markDeviceRevoked(deviceId: string): Promise<unknown>
@@ -109,7 +109,7 @@ export function createDeviceManagement(
   return {
     listDevices: () => run(listDevices),
     status: () => run(status),
-    issue(issuer: 'owner-local' | 'cli' | 'paired-device', actorDeviceId?: string) {
+    issue(issuer: 'owner-local' | 'cli') {
       return run(async () => {
         if (!remote?.isConnected() || !auth || !ownerId)
           throw new OwnerMethodError('REMOTE_UNAVAILABLE', true)
@@ -120,7 +120,6 @@ export function createDeviceManagement(
           nodeId: identity.nodeId,
           trustEpoch: identity.trustEpoch,
           issuer,
-          ...(actorDeviceId ? { issuerDeviceId: actorDeviceId } : {}),
         })
         active = { ...issued, nodeId: identity.nodeId }
         try {
@@ -144,7 +143,7 @@ export function createDeviceManagement(
           expiresAt: new Date(issued.expiresAt).toISOString(),
           appOrigin,
         }
-      }, actorDeviceId)
+      })
     },
     cancel(actorDeviceId?: string) {
       return run(async () => {
@@ -194,10 +193,8 @@ export function createDeviceManagement(
           const trusted = await remote.trust.trustPeerWithStatus(transport.clientPublicKey)
           if (trusted.created) {
             createdDeviceId = trusted.deviceId
-            await auth.registerDevice(trusted.deviceId, transport.clientPublicKey)
-          } else if (!(await auth.isDeviceAuthorized(trusted.deviceId))) {
-            throw new OwnerMethodError('UNAUTHORIZED')
           }
+          await auth.authorizeDevice(trusted.deviceId)
           const session = await auth.createSession(trusted.deviceId)
           sessionToken = session.token
           const clientToken = await remote.createPairedClientToken(trusted.deviceId)

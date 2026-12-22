@@ -63,6 +63,50 @@ function fixture() {
   return { services, events, context, advance, cursor, timers, unrefs: () => unrefCount }
 }
 
+void test('a cursorless Workspace subscription starts after a failed event and receives new updates', async () => {
+  const f = fixture()
+  await assert.rejects(
+    f.events.publishDomain('owner-a', {
+      type: 'codex.project/changed',
+      runtime: 'codex',
+      createdAt: new Date().toISOString(),
+      payload: { name: 'x'.repeat(128_001) },
+    }),
+    /oversized/u,
+  )
+  const subscription = await f.services.eventsSubscribe(f.context, { scope: 'workspace' })
+  const controller = new AbortController()
+  const received: unknown[] = []
+  const stream = subscription.stream.run(async (event) => {
+    received.push(event)
+  }, controller.signal)
+  try {
+    const receivedEventTime = new Date().toISOString()
+    await f.events.publishDomain('owner-a', {
+      type: 'codex.project/changed',
+      runtime: 'codex',
+      createdAt: receivedEventTime,
+      payload: { projectId: 'project' },
+    })
+    assert.deepEqual(received, [
+      { method: 'events.synced', params: { cursor: makeOwnerEventCursor('owner-a', 1) } },
+      {
+        cursor: makeOwnerEventCursor('owner-a', 2),
+        event: {
+          type: 'codex.project/changed',
+          runtime: 'codex',
+          createdAt: receivedEventTime,
+          payload: { projectId: 'project' },
+          eventId: 2,
+        },
+      },
+    ])
+  } finally {
+    controller.abort()
+    await stream
+  }
+})
+
 void test('workspace subscriptions exclude conversation changes in live delivery and replay', async () => {
   const f = fixture()
   const publish = () =>

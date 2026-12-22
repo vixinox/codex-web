@@ -1,5 +1,4 @@
 import type { CodexOwnerPort } from '../../codex/owner-port.js'
-import type { WorkspaceService } from '../../workspace.js'
 import type { ThreadDomain } from '../../threads/index.js'
 import type { OwnerMethodContext } from '../session-runtime.js'
 import { requireOwner } from '../owner-context.js'
@@ -13,7 +12,6 @@ import { turnInput } from '../../skills.js'
 import type { createThreadOperations } from './threads.js'
 
 type Dependencies = {
-  workspace: Pick<WorkspaceService, 'getUserRoot'>
   codex: Pick<
     CodexOwnerPort,
     'modelCatalog' | 'ensureThread' | 'enqueueTurn' | 'interruptTurn' | 'respondToServerRequest'
@@ -166,7 +164,7 @@ export function createConversationCommands(dependencies: Dependencies) {
     const access = await threadDomain.access({
       userId: owner.ownerId,
       threadId,
-      projectId: typeof projectId === 'string' ? projectId : undefined,
+      projectId: projectId === null ? null : typeof projectId === 'string' ? projectId : undefined,
       mode: 'mutation',
       signal: context.signal,
     })
@@ -178,10 +176,9 @@ export function createConversationCommands(dependencies: Dependencies) {
       !selectedModel.reasoningEfforts.some((entry) => entry.id === reasoningEffort)
     )
       throw new OwnerMethodError('INVALID_TURN_REQUEST')
-    const userRoot = dependencies.workspace.getUserRoot(owner.ownerId)
     const selectedSkills = await resolveSelectedSkills(
       access.client,
-      access.scope === 'project' ? access.cwd : userRoot,
+      access.cwd,
       selection,
       context.signal,
     )
@@ -248,12 +245,7 @@ export function createConversationCommands(dependencies: Dependencies) {
       signal: context.signal,
     })
     if (access.kind !== 'owned') throw mapThreadAccessFailure(access)
-    const skills = await resolveSelectedSkills(
-      access.client,
-      access.scope === 'project' ? access.cwd : dependencies.workspace.getUserRoot(owner.ownerId),
-      selection,
-      context.signal,
-    )
+    const skills = await resolveSelectedSkills(access.client, access.cwd, selection, context.signal)
     if (!skills) throw new OwnerMethodError('INVALID_TURN_REQUEST')
     try {
       await dependencies.codex.ensureThread(
