@@ -41,7 +41,7 @@ export function ToolCallTitle({
     }
   }, [animation, id])
   return (
-    <span ref={ref} className="min-w-0 truncate">
+    <span ref={ref} className="min-w-0 truncate leading-none">
       <span className={running ? 'thinking-shimmer' : undefined}>{children}</span>
     </span>
   )

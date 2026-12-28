@@ -3,9 +3,9 @@
 ## Read by task
 
 - Start with [`README.md`](README.md) for product setup and [`docs/README.md`](docs/README.md) to find the relevant guide.
-- Read [`docs/architecture.md`](docs/architecture.md) for changes affecting package boundaries, shared protocols, security, persistence, runtime topology or core responsibilities.
-- Read `docs/app-server/` and `docs/vendor/` before changing Codex CLI/App Server behavior, JSON-RPC, authentication, startup, Thread/Turn/SSE semantics or another upstream protocol contract. Existing frontend consumption of a documented bridge endpoint does not require the protocol archive.
-- Read [`docs/api/README.zh-CN.md`](docs/api/README.zh-CN.md) for Owner/Relay contract changes, [`docs/frontend/README.zh-CN.md`](docs/frontend/README.zh-CN.md) for frontend boundaries and data flow, and [`docs/testing.md`](docs/testing.md) for tests or validation changes.
+- Read [`docs/architecture/system.md`](docs/architecture/system.md) for changes affecting package boundaries, shared protocols, security, persistence, runtime topology or core responsibilities.
+- Read [`docs/contracts/codex-app-server.md`](docs/contracts/codex-app-server.md) before changing Codex CLI/App Server behavior, JSON-RPC, authentication, startup, Thread/Turn/SSE semantics or another upstream protocol contract. The optional local schema cache lives under `.cache/codex-app-server/` and is not a project contract. Existing frontend consumption of a documented bridge endpoint does not require that cache.
+- Read the relevant Owner contract in `docs/contracts/` for authentication/device, Conversation/event, or management/terminal changes; read [`docs/frontend/README.zh-CN.md`](docs/frontend/README.zh-CN.md) for frontend boundaries and data flow, and [`docs/guides/testing.md`](docs/guides/testing.md) for tests or validation changes.
 - Read applicable scoped instructions such as `packages/server/AGENTS.md` and `packages/app/src/app/chat/AGENTS.md` when editing those areas.
 - Do not implement unverified internal formats such as `auth.json` by guesswork.
 
@@ -18,9 +18,9 @@ Do not expand work into unrelated features, architecture, dependencies, or docum
 ## Editing rules
 
 - Keep changes within the requested files and behavior. Preserve unrelated user changes.
-- Keep durable, cross-module architecture facts in the appropriate topic documentation; update `docs/architecture.md` only when its system map or package responsibilities change. Do not create a second root architecture summary.
+- Keep durable, cross-module architecture facts in the appropriate topic documentation; update `docs/architecture/system.md` only when its system map or package responsibilities change. Do not create a second root architecture summary.
 - Do not rely on Git history or Git rollback. `pnpm lint:staged` may use Git to identify staged paths and materialize the index snapshot; it does not subtract a `HEAD` warning baseline.
-- When searching source, exclude `.data/**` and `docs/vendor/**`.
+- When searching source, exclude `.data/**`, `.cache/codex-app-server/**`, and `docs/vendor/**`.
 - Use `oxfmt` for TypeScript; Prettier is not used.
 - `pnpm lint` requires zero errors and warnings across first-party production, test and tool code. Before an authorized commit, stage only its intended files and run `pnpm lint:staged`; it checks the index snapshot strictly, including unchanged code when configuration changes. Do not stage unrelated work to run this check.
 - Pin every shadcn CLI command to `shadcn@4.21.0`.
@@ -44,6 +44,6 @@ Frontend automated tests cover transport, security projections, controller state
 
 New tests must protect a current behavior, boundary, or invariant, prefer pure logic over rendered UI, and be removed or rewritten when the behavior or boundary is removed. Do not add tests only to increase counts, mirror implementation details, or preserve retired `/api/*`, Guest, preview, or compatibility flows. Run the smallest affected package test during iteration; run `pnpm test` before a milestone is considered complete.
 
-Product wording is not a test contract. Preserve exact input data and protocol values where relevant; avoid fixing current labels, translations or third-party output. Assert an observable result that fails for a concrete regression, at its primary owning boundary. Tests and fixtures are included in lint and typecheck; do not bypass diagnostics with `as never`, incomplete service casts, broad ignores or warning baselines. Use complete typed fixtures with throwing defaults, controlled asynchronous work and unconditional cleanup. See `docs/testing.md` for the normative rules.
+Product wording is not a test contract. Preserve exact input data and protocol values where relevant; avoid fixing current labels, translations or third-party output. Assert an observable result that fails for a concrete regression, at its primary owning boundary. Tests and fixtures are included in lint and typecheck; do not bypass diagnostics with `as never`, incomplete service casts, broad ignores or warning baselines. Use complete typed fixtures with throwing defaults, controlled asynchronous work and unconditional cleanup. See `docs/guides/testing.md` for the normative rules.
 
 - `pnpm quality:report` observes core quality-command duration; `pnpm quality:check` applies the checked-in environment-specific baseline for milestone verification. Recalibrate only with an explicit reason via `pnpm quality:calibrate --reason "<reason>"`; do not roll baselines automatically.

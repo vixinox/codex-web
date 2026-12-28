@@ -160,9 +160,12 @@ export function WorkspaceSidebar({
                         <CollapsibleTrigger className="flex w-full items-center gap-1 text-sm" />
                       }
                     >
-                      <span>Projects</span>
+                      <span className="leading-none">Projects</span>
                       <ChevronRight
-                        className={cn('size-4 transition-transform', projectsOpen && 'rotate-90')}
+                        className={cn(
+                          'size-4 p-0.5 text-muted-foreground transition-transform',
+                          projectsOpen && 'rotate-90',
+                        )}
                       />
                     </SidebarSectionHeading>
                     <Popover>
@@ -189,7 +192,7 @@ export function WorkspaceSidebar({
                       </PopoverContent>
                     </Popover>
                   </div>
-                  <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 data-ending-style:h-0 data-starting-style:h-0">
+                  <CollapsibleContent className="h-(--collapsible-panel-height) scrollbar-gutter-auto overflow-hidden transition-[height] duration-200 data-ending-style:h-0 data-starting-style:h-0">
                     {model.status === 'loading' ? (
                       <div />
                     ) : model.status === 'error' ? (
@@ -234,12 +237,15 @@ export function WorkspaceSidebar({
                   <SidebarSectionHeading
                     render={<CollapsibleTrigger className="flex w-full items-center gap-1 p-2" />}
                   >
-                    <span>Threads</span>
+                    <span className="leading-none">Threads</span>
                     <ChevronRight
-                      className={cn('size-4 transition-transform', threadsOpen && 'rotate-90')}
+                      className={cn(
+                        'size-4 p-0.5 text-muted-foreground transition-transform',
+                        threadsOpen && 'rotate-90',
+                      )}
                     />
                   </SidebarSectionHeading>
-                  <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 data-ending-style:h-0 data-starting-style:h-0">
+                  <CollapsibleContent className="h-(--collapsible-panel-height) scrollbar-gutter-auto overflow-hidden transition-[height] duration-200 data-ending-style:h-0 data-starting-style:h-0">
                     {model.status === 'loading' ? (
                       <div />
                     ) : model.status === 'error' ? null : model.rootThreads.status === 'loading' ? (

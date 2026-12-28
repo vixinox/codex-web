@@ -16,7 +16,7 @@ export function QuestionnaireSummary({
       <div className="group min-w-0 text-sm">
         <CollapsibleTrigger className="inline-flex min-h-6 max-w-full items-center gap-2 text-left text-app-text-muted hover:text-foreground">
           <CircleHelpIcon className="size-3.5 shrink-0" />
-          <span>
+          <span className="leading-none">
             {summary.status === 'cancelled'
               ? 'Cancelled'
               : summary.status === 'expired'
@@ -52,11 +52,11 @@ export function QuestionnairePendingStatus() {
     <div className="mt-3 flex flex-col gap-3 text-sm text-app-text-muted select-none">
       <div className="flex items-center gap-2">
         <CircleHelpIcon className="size-4 shrink-0" />
-        <span className="thinking-shimmer">Asking questions</span>
+        <span className="thinking-shimmer leading-none">Asking questions</span>
       </div>
       <div className="flex items-center gap-2">
         <CheckCheckIcon className="size-4 shrink-0" />
-        <span>Waiting for your answer</span>
+        <span className="leading-none">Waiting for your answer</span>
       </div>
     </div>
   )
@@ -85,7 +85,7 @@ export function WorkSummary({
     )
   return (
     <CollapsibleTrigger className="group flex items-center self-start text-sm text-app-text-muted select-none">
-      <span>{label}</span>
+      <span className="leading-none">{label}</span>
       <ChevronRightIcon
         className={`ml-1 size-4.5 transition-transform ${detailsOpen ? 'rotate-90' : ''}`}
       />

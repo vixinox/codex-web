@@ -79,16 +79,19 @@ export function ProjectItem({
           render={
             <Button
               variant="ghost"
-              className="w-full min-w-0 justify-start rounded-lg bg-transparent pr-16 font-normal"
+              className="w-full min-w-0 justify-start rounded-lg bg-transparent! pr-16 font-normal"
               disabled={disabled}
-            />
+            >
+              <FolderClosed
+                data-icon="inline-start"
+                className="size-3.5 shrink-0 text-foreground"
+              />
+              <span ref={nameRef} className="truncate ml-1">
+                {project.name}
+              </span>
+            </Button>
           }
-        >
-          <FolderClosed data-icon="inline-start" />
-          <span ref={nameRef} className="truncate">
-            {project.name}
-          </span>
-        </CollapsibleTrigger>
+        />
         <div className="absolute top-1/2 right-1 flex -translate-y-1/2 items-center">
           {canHover ? (
             <Tooltip>
@@ -98,30 +101,30 @@ export function ProjectItem({
                     variant="ghost"
                     size="icon-xs"
                     className={cn(
-                      'bg-transparent',
+                      'order-2 bg-transparent',
                       canHover &&
-                        'opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100',
+                      'opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100',
                     )}
                     aria-label={`New chat in ${project.name}`}
                     onClick={() => onOpenProjectChat(project.id)}
                     disabled={disabled}
-                  />
+                  >
+                    <SquarePen className="size-3.5 text-muted-foreground" />
+                  </Button>
                 }
-              >
-                <SquarePen />
-              </TooltipTrigger>
+              />
               <TooltipContent>New chat</TooltipContent>
             </Tooltip>
           ) : (
             <Button
               variant="ghost"
               size="icon-xs"
-              className="bg-transparent"
+              className="order-2 bg-transparent"
               aria-label={`New chat in ${project.name}`}
               onClick={() => onOpenProjectChat(project.id)}
               disabled={disabled}
             >
-              <SquarePen />
+              <SquarePen className="size-3.5 text-muted-foreground" />
             </Button>
           )}
           <Popover open={menuOpen} onOpenChange={setMenuOpen}>
@@ -131,17 +134,17 @@ export function ProjectItem({
                   variant="ghost"
                   size="icon-xs"
                   className={cn(
-                    'mr-1 bg-transparent',
+                    'order-1 mr-1 bg-transparent',
                     canHover &&
-                      'opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100',
+                    'opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100',
                   )}
                   aria-label={`Manage ${project.name}`}
                   disabled={disabled}
-                />
+                >
+                  <Ellipsis className="size-3.5 text-muted-foreground" />
+                </Button>
               }
-            >
-              <Ellipsis />
-            </PopoverTrigger>
+            />
             <PopoverContent align="start" side="bottom" className="w-40 p-1">
               <Button
                 variant="ghost"
@@ -323,7 +326,10 @@ export function ThreadItem({
         >
           {showWorkingIndicator && !drawerMode ? (
             <Loader2
-              className={cn('size-4 animate-spin', canHover && 'group-hover/thread:hidden')}
+              className={cn(
+                'size-3.5 animate-spin text-muted-foreground',
+                canHover && 'group-hover/thread:hidden',
+              )}
               aria-label="Working"
             />
           ) : null}
@@ -335,10 +341,11 @@ export function ThreadItem({
                     variant="ghost"
                     size="icon-xs"
                     className={cn(
+                      'text-muted-foreground',
                       canHover &&
-                        showWorkingIndicator &&
-                        !drawerMode &&
-                        'hidden group-hover/thread:flex',
+                      showWorkingIndicator &&
+                      !drawerMode &&
+                      'hidden group-hover/thread:flex',
                     )}
                     disabled={archiving || exiting}
                     onClick={(event) => {
@@ -354,17 +361,17 @@ export function ThreadItem({
                           ? 'Delete failed chat'
                           : 'Archive chat'
                     }
-                  />
+                  >
+                    {archiving ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : isFailedPlaceholder ? (
+                      <Trash2 className="size-3.5" />
+                    ) : (
+                      <Archive className="size-3.5" />
+                    )}
+                  </Button>
                 }
-              >
-                {archiving ? (
-                  <Loader2 className="animate-spin" />
-                ) : isFailedPlaceholder ? (
-                  <Trash2 />
-                ) : (
-                  <Archive />
-                )}
-              </TooltipTrigger>
+              />
               <TooltipContent>
                 <p>
                   {archiving
@@ -384,6 +391,7 @@ export function ThreadItem({
                   <Button
                     variant="ghost"
                     size="icon-xs"
+                    className="text-muted-foreground"
                     disabled={archiving || exiting}
                     onClick={(event) => event.stopPropagation()}
                     aria-label={actionLabel}
@@ -391,11 +399,11 @@ export function ThreadItem({
                 }
               >
                 {archiving ? (
-                  <Loader2 className="animate-spin" />
+                  <Loader2 className="size-3.5 animate-spin" />
                 ) : isFailedPlaceholder ? (
-                  <Trash2 />
+                  <Trash2 className="size-3.5" />
                 ) : (
-                  <Archive />
+                  <Archive className="size-3.5" />
                 )}
               </PopoverTrigger>
               <PopoverContent align="end" side="bottom" className="w-fit p-1">
@@ -417,7 +425,10 @@ export function ThreadItem({
                   <Button
                     variant="ghost"
                     size="icon-xs"
-                    className={cn(showWorkingIndicator && 'hidden group-hover/thread:flex')}
+                    className={cn(
+                      'text-muted-foreground',
+                      showWorkingIndicator && 'hidden group-hover/thread:flex',
+                    )}
                     disabled={archiving || exiting}
                     onClick={(event) => {
                       event.stopPropagation()
@@ -425,7 +436,7 @@ export function ThreadItem({
                     }}
                     aria-label={actionLabel}
                   >
-                    <Archive />
+                    <Archive className="size-3.5" />
                   </Button>
                 }
               >
@@ -451,13 +462,14 @@ export function ThreadItem({
                 performAction()
               }}
               aria-label={actionLabel}
+              className="text-muted-foreground"
             >
               {archiving ? (
-                <Loader2 className="animate-spin" />
+                <Loader2 className="size-3.5 animate-spin" />
               ) : isFailedPlaceholder ? (
-                <Trash2 />
+                <Trash2 className="size-3.5" />
               ) : (
-                <Archive />
+                <Archive className="size-3.5" />
               )}
             </Button>
           )}

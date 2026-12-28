@@ -93,12 +93,12 @@ void test('schema refresh reuses a matching CLI cache and publishes an immutable
   assert.deepEqual(downloads, [])
   assert.equal(releaseCalls.length, 1, 'latest stable is checked on every invocation')
   assert.equal(
-    readFileSync(join(root, 'docs/vendor/codex-app-server/current-version.txt'), 'utf8'),
+    readFileSync(join(root, '.cache/codex-app-server/current-version.txt'), 'utf8'),
     `${VERSION}\n`,
   )
   assert.equal(existsSync(executable), true)
 
-  const snapshot = join(root, 'docs/vendor/codex-app-server', VERSION)
+  const snapshot = join(root, '.cache/codex-app-server', VERSION)
   const schemaBefore = readFileSync(join(snapshot, 'ServerRequest.json'), 'utf8')
   const snapshotMetadata = JSON.parse(
     readFileSync(join(snapshot, 'codex-schema-snapshot.json'), 'utf8'),
@@ -199,8 +199,8 @@ void test('schema refresh downloads and verifies a matching CLI when no installe
 
 void test('schema refresh leaves the old pointer untouched when archive digest verification fails', async (context) => {
   const root = createRoot(context)
-  const pointer = join(root, 'docs/vendor/codex-app-server/current-version.txt')
-  mkdirSync(join(root, 'docs/vendor/codex-app-server'), { recursive: true })
+  const pointer = join(root, '.cache/codex-app-server/current-version.txt')
+  mkdirSync(join(root, '.cache/codex-app-server'), { recursive: true })
   writeFileSync(pointer, '0.167.0\n')
   const fake = createFakeRelease()
   await assert.rejects(
@@ -218,13 +218,13 @@ void test('schema refresh leaves the old pointer untouched when archive digest v
     /SHA-256 mismatch/u,
   )
   assert.equal(readFileSync(pointer, 'utf8'), '0.167.0\n')
-  assert.equal(existsSync(join(root, 'docs/vendor/codex-app-server', VERSION)), false)
+  assert.equal(existsSync(join(root, '.cache/codex-app-server', VERSION)), false)
 })
 
 void test('schema refresh leaves the current pointer unchanged when the latest lookup fails', async (context) => {
   const root = createRoot(context)
-  const pointer = join(root, 'docs/vendor/codex-app-server/current-version.txt')
-  mkdirSync(join(root, 'docs/vendor/codex-app-server'), { recursive: true })
+  const pointer = join(root, '.cache/codex-app-server/current-version.txt')
+  mkdirSync(join(root, '.cache/codex-app-server'), { recursive: true })
   writeFileSync(pointer, '0.167.0\n')
   await assert.rejects(
     refreshSchema({
@@ -242,7 +242,7 @@ void test('schema refresh leaves the current pointer unchanged when the latest l
 void test('schema refresh refuses to overwrite a different immutable snapshot', async (context) => {
   const root = createRoot(context)
   writeCachedGenerator(root)
-  const snapshot = join(root, 'docs/vendor/codex-app-server', VERSION)
+  const snapshot = join(root, '.cache/codex-app-server', VERSION)
   const fake = createFakeRelease()
   await refreshSchema({
     root,
@@ -253,7 +253,7 @@ void test('schema refresh refuses to overwrite a different immutable snapshot', 
     architecture: 'x64',
     log: () => {},
   })
-  const pointer = join(root, 'docs/vendor/codex-app-server/current-version.txt')
+  const pointer = join(root, '.cache/codex-app-server/current-version.txt')
   writeFileSync(join(snapshot, 'ClientRequest.json'), 'different')
   await assert.rejects(
     refreshSchema({

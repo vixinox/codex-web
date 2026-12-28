@@ -14,8 +14,9 @@ export function touchTurnNavigation(
   return { state: { expanded: true, selectedId: id } }
 }
 
-export function turnTickWidth(index: number, selected: number, expanded: boolean) {
-  if (selected < 0) return expanded ? 28 : 24
+export function turnTickWidth(index: number, selected: number) {
+  if (index === selected) return 48
+  if (selected < 0) return 12
   const distance = Math.abs(index - selected)
-  return distance === 0 ? 44 : distance === 1 ? 36 : distance === 2 ? 28 : expanded ? 28 : 24
+  return distance === 1 ? 36 : distance === 2 ? 28 : 12
 }

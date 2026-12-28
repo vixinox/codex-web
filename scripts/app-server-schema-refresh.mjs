@@ -55,7 +55,7 @@ export async function refreshSchema({
     log,
   })
 
-  const schemaRoot = join(root, 'docs', 'vendor', 'codex-app-server')
+  const schemaRoot = join(root, '.cache', 'codex-app-server')
   const snapshotPath = join(schemaRoot, version)
   const stagingPath = join(schemaRoot, `.staging-${version}-${randomUUID()}`)
   const home = await mkdtemp(join(tmpdir(), 'codex-schema-home-'))

@@ -65,7 +65,7 @@ const markdownComponents: Components = {
   ul: ({ children }) => <ul className="list-disc space-y-1 pl-5 last:mb-0">{children}</ul>,
   ol: ({ children }) => <ol className="list-decimal space-y-1 pl-5 last:mb-0">{children}</ol>,
   blockquote: ({ children }) => (
-    <blockquote className="relative mb-3 pl-6 text-app-text-muted before:absolute before:inset-y-0 before:left-0 before:w-0.75 before:rounded-full before:bg-app-border-strong last:mb-0">
+    <blockquote className="relative mb-3 pl-6 py-1 text-app-text-muted before:absolute before:inset-y-0.5 before:left-0 before:w-0.75 before:rounded-full before:bg-app-border-strong last:mb-0">
       {children}
     </blockquote>
   ),

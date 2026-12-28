@@ -35,7 +35,7 @@ Cloudflare Workers Builds 使用以下配置：
 
 从 Owner 本机或 CLI 生成一次性 enrollment 链接，在远程浏览器打开以登记或复用设备。每个邀请锚定一个 `(Relay, nodeId)`；浏览器保留多个 Owner profile，彼此不共用设备密钥。已知 profile 可恢复 session；session 过期后需重新获取 enrollment 链接。活动中的已授权操作续期 session 和 paired token。设备撤销立即移除相应授权；Relay 重启会断开远程连接，但不清理 Owner 或 Codex Home 数据，客户端之后通过新 session 和 App Server cursor 恢复。
 
-配置或排查身份、session 和撤销行为时，以[Owner 远程架构](owner-remote-architecture.md)作为详细契约。
+配置或排查身份、session 和撤销行为时，以[Owner 远程架构](../architecture/owner-remote.md)作为详细契约。
 
 ## Owner state
 

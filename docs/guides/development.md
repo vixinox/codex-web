@@ -35,4 +35,4 @@ TypeScript 格式使用 Oxfmt：`pnpm exec oxfmt --check <touched-ts-files>`。�
 
 ## App Server schema
 
-运行 `pnpm schema:update` 检查 GitHub 最新 stable，并优先复用匹配版本的本机 Codex CLI generator 或缓存。首次缺少对应 generator 时，脚本会下载并校验官方 CLI；生成结果写入 Git 忽略的 `docs/vendor/codex-app-server/<version>/`。命令只生成 schema，不把上游新 union 成员自动认定为已支持。完整约束和 review 流程见[App Server 文档](app-server/README.md)。
+运行 `pnpm schema:update` 检查上游最新 stable，并优先复用匹配版本的本机 Codex CLI generator 或缓存。首次缺少对应 generator 时，脚本会下载并校验官方 CLI；schema 写入 Git 忽略的 `.cache/codex-app-server/<version>/`。命令只生成 schema，不把上游新 union 成员自动认定为已支持。完整约束和 review 流程见[App Server 契约指南](../contracts/codex-app-server.md)。

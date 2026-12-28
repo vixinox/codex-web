@@ -15,7 +15,7 @@ export function DraftAttachments({
   if (attachments.length === 0) return null
   return (
     <div
-      className="mb-3 flex w-full [scrollbar-color:var(--app-border-strong)_transparent] gap-2 overflow-x-auto pb-1 [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-app-border-strong [&::-webkit-scrollbar-track]:bg-transparent"
+      className="mb-3 flex w-full gap-2 overflow-x-auto pb-1"
       role="list"
       aria-label="Code snippets"
     >

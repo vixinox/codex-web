@@ -21,7 +21,7 @@ flowchart LR
   Codex --> Home
 ```
 
-本机访问要求服务端验证 loopback peer、精确 Host 和 Origin，并以连接作用域的内存 admission 授权。远程访问需要 Owner 本机签发的一次性 enrollment、已登记设备和设备绑定的有效 session。Owner 使用本地 ECDSA 身份签署 Relay challenge；Relay 不持有共享接入 secret，也不验证 Owner 业务方法或存储对话内容、设备业务状态。完整认证契约见 [Owner 远程架构](owner-remote-architecture.md)。
+本机访问要求服务端验证 loopback peer、精确 Host 和 Origin，并以连接作用域的内存 admission 授权。远程访问需要 Owner 本机签发的一次性 enrollment、已登记设备和设备绑定的有效 session。Owner 使用本地 ECDSA 身份签署 Relay challenge；Relay 不持有共享接入 secret，也不验证 Owner 业务方法或存储对话内容、设备业务状态。完整认证契约见 [Owner 远程架构](owner-remote.md)。
 
 ## Workspace packages
 
@@ -50,7 +50,7 @@ flowchart LR
   RPC --> Adapter --> Hub --> WS --> State --> View
 ```
 
-打开 Thread 时，Owner 通过 App Server transcript API 读取快照并返回对应 watermark；App 从 watermark 之后订阅类型化 Conversation changes。Owner 只在内存保留有界 live event buffer；App session 通过共享 reducer 合并快照和增量，再将 UI-facing presentation model 交给 renderer。Owner 重启、cursor 失效或 buffer gap 时重新读取权威快照，不把原始 App Server DTO 直接交给页面。接口细节见 [API 契约](api/README.zh-CN.md) 和 [前端边界](frontend/README.zh-CN.md)。
+打开 Thread 时，Owner 通过 App Server transcript API 读取快照并返回对应 watermark；App 从 watermark 之后订阅类型化 Conversation changes。Owner 只在内存保留有界 live event buffer；App session 通过共享 reducer 合并快照和增量，再将 UI-facing presentation model 交给 renderer。Owner 重启、cursor 失效或 buffer gap 时重新读取权威快照，不把原始 App Server DTO 直接交给页面。接口细节见 [Conversation 契约](../contracts/owner-conversation.zh-CN.md) 和 [前端边界](../frontend/README.zh-CN.md)。
 
 ## 数据与状态所有权
 
@@ -74,4 +74,4 @@ flowchart LR
 - `packages/app/src/app/entry/`：浏览器路由与启动入口。
 - `packages/app/src/app/chat/session/`、`projection/` 和 `ui/`：Thread 状态、展示模型和 renderer。
 
-各模块的状态所有权和拆分规则见 [Server 模块规则](../packages/server/AGENTS.md)；本机和远程认证约束见 [Owner 远程架构](owner-remote-architecture.md)。
+各模块的状态所有权和拆分规则见 [Server 模块规则](../../packages/server/AGENTS.md)；本机和远程认证约束见 [Owner 远程架构](owner-remote.md)。

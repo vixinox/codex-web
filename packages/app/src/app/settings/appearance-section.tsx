@@ -204,7 +204,7 @@ function ThemeField({
           side="bottom"
           align="start"
           alignItemWithTrigger={false}
-          className="max-h-96 [scrollbar-color:var(--app-border-strong)_transparent] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-app-border-strong [&::-webkit-scrollbar-track]:bg-transparent"
+          className="max-h-96"
         >
           <SelectGroup>
             {themes.map((theme) => (

@@ -1,6 +1,6 @@
 # Owner 远程架构
 
-本文是 Owner 远程控制、设备信任和登录入口的现行规范性总览。实现位置可从[系统架构](architecture.md)进入；方法和 wire shape 以[API 契约](api/README.zh-CN.md)为准。
+本文是 Owner 远程控制、设备信任和登录入口的现行规范性总览。系统组件见[系统架构](system.md)；认证方法和 wire shape 以[Owner 认证契约](../contracts/owner-authentication.zh-CN.md)为准，设备操作见[Owner 运维契约](../contracts/owner-operations.zh-CN.md)。
 
 ## 适用范围与边界
 
@@ -56,7 +56,7 @@ Owner code 和 fingerprint 不再是用户认证概念。Relay 可能仍需要�
 - enrollment invitation 必须随机、短时、单次消费、可取消、重放失败，并在成功消费、过期、撤销、Owner/Relay 重启和设备撤销时失效。
 - Relay v2 attach 使用 signed Owner identity、每 socket challenge proof、节点签发的 paired token 与新 connectionId；协议不保留共享 `RELAY_OWNER_TOKEN` 或 v1 fallback。
 - 新设备公钥必须在 Owner 侧原子绑定到设备记录；设备身份不能信任浏览器自报的 `deviceId`。
-- paired session 受 idle/absolute TTL、设备撤销和 trust epoch 约束；session token 只返回一次并只保存服务端哈希。
+- paired session 有 30 天 idle TTL，由已认证的用户操作续期；heartbeat 与重连不续期，也没有独立 absolute TTL。设备撤销和 trust epoch 变化会使 session 失效。session token 只返回一次并只保存服务端哈希。
 - Owner public key 的自动校验必须保留，但 fingerprint 只作为内部 identity pinning 数据，不作为每次登录的人工步骤。
 
 ## 组件职责
@@ -66,10 +66,6 @@ Owner code 和 fingerprint 不再是用户认证概念。Relay 可能仍需要�
 - **Application Services**：提供设备邀请、认证、会话、设备生命周期和 Owner 管理操作；不依赖具体 HTTP 或 Relay socket 实现。
 - **Relay**：只处理已验证的 Owner/client attach、enrollment reference 路由、E2EE payload、来源准入和有界资源生命周期；不拥有 Owner 业务授权。
 - **Protocol**：分别定义 Owner WebSocket 和 Relay attach/handshake/encrypted frame；用户可见的连接配置不等同于 Relay 内部身份字段。
-
-## 当前迁移边界
-
-旧 Owner code、fingerprint、first-session 和普通 login QR 不属于当前设备 enrollment 与多 connection profile 模型。不得重新扩展旧的管理 QR 或 Owner code 登录流程。
 
 ## 设备生命周期实现约束
 

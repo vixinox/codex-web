@@ -1,6 +1,6 @@
 # 前端边界与数据流
 
-本文定义浏览器入口、connection profile、Conversation 消费和 UI-facing 状态的边界。系统全景见[系统架构](../architecture.md)，认证契约见[Owner 远程架构](../owner-remote-architecture.md)。
+本文定义浏览器入口、connection profile、Conversation 消费和 UI-facing 状态的边界。系统全景见[系统架构](../architecture/system.md)，认证契约见[Owner 远程架构](../architecture/owner-remote.md)。
 
 ## 登录入口
 

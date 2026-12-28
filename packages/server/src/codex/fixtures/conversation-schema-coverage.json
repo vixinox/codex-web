@@ -1,5 +1,4 @@
 {
-  "schemaVersion": "0.167.0",
   "threadItems": [
     "userMessage",
     "hookPrompt",

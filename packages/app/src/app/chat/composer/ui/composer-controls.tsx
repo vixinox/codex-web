@@ -157,7 +157,7 @@ export function ComposerControls({
             <Lightbulb className="absolute inset-0 size-4 group-hover:opacity-0" />
             <X className="absolute inset-0 size-4 opacity-0 group-hover:opacity-100" />
           </span>
-          <span>Plan</span>
+          <span className="leading-none">Plan</span>
         </button>
       ) : null}
       <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -178,7 +178,7 @@ export function ComposerControls({
               />
             }
           >
-            <span className="truncate">
+            <span className="overflow-clip whitespace-nowrap">
               {modelDisplayName(capabilities.modelDisplayNames[model] ?? model)}{' '}
               {effortDisplayName(effort)}
             </span>

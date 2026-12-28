@@ -121,17 +121,13 @@ export const ThreadAssets = React.memo(function ThreadAssets({
         turns={navigation.rounds}
         visibleIds={navigation.visibleIds}
         bounds={navigation.bounds}
-        loading={history?.loadingDirectory}
         error={history?.directoryError}
-        loadingTurnIds={history?.loadingTurnIds}
         turnErrors={history?.turnErrors}
         onJump={navigation.jump}
         onPreview={navigation.preview}
         onRetry={() => session?.retryHistory()}
       />
-      <div
-        className={`mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 ${navigation.rounds.length >= 3 ? 'pl-14 md:pl-4' : ''}`}
-      >
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4">
         {navigation.allTurns.length ? (
           navigation.allTurns.map((summary) => {
             const turn = navigation.byId.get(summary.id)
@@ -181,7 +177,7 @@ export const ThreadAssets = React.memo(function ThreadAssets({
                       disabled={history?.loadingTurnIds.includes(summary.id)}
                       onClick={() => void navigation.loadTurn(summary.id).catch(() => {})}
                     >
-                      {history?.loadingTurnIds.includes(summary.id) ? 'Loading turn…' : 'Load turn'}
+                      Load turn
                     </Button>
                   </div>
                 )}
@@ -458,7 +454,7 @@ const ThreadTurn = React.memo(function ThreadTurn({
       ) : null}
       {showThinking ? <LiveRow label="Thinking" /> : null}
       {finalPlan ? (
-        <section className="mt-2 flex min-w-0 flex-col rounded-lg border border-app-border bg-app-surface-raised p-4 text-foreground">
+        <section className="mt-2 flex min-w-0 flex-col rounded-lg border border-app-border bg-app-surface-raised p-2 text-foreground">
           <div className="flex min-w-0 items-center gap-2 text-sm font-medium">
             <PlanIcon />
             <span>Plan</span>
@@ -468,13 +464,13 @@ const ThreadTurn = React.memo(function ThreadTurn({
                   variant="ghost"
                   size="icon"
                   text={planCopyText}
-                  className="size-8"
+                  className="size-6"
                   aria-label="Copy plan"
                 />
               ) : null}
               <button
                 type="button"
-                className="app-interactive inline-flex size-8 shrink-0 items-center justify-center rounded-full text-app-text-muted"
+                className="app-interactive inline-flex size-6 shrink-0 items-center justify-center rounded-full text-app-text-muted"
                 aria-label={planOpen ? 'Collapse plan' : 'Expand plan'}
                 aria-expanded={planOpen}
                 onClick={() => setPlanOpen((open) => !open)}
@@ -501,7 +497,7 @@ const ThreadTurn = React.memo(function ThreadTurn({
             className={`mt-2 min-w-0 overflow-hidden border-t border-app-border pt-3 transition-[height,opacity] duration-300 ease-out motion-reduce:transition-none ${planOpen ? 'opacity-100' : 'opacity-75'}`}
             style={{ height: planOpen ? planContentHeight : '4rem' }}
           >
-            <div ref={planContentRef}>
+            <div ref={planContentRef} className="px-2">
               {finalPlan.explanation ? (
                 <p className="text-sm text-app-text-muted">{finalPlan.explanation}</p>
               ) : null}
@@ -551,7 +547,7 @@ function TurnError({ error }: { error: NonNullable<ChatTurnPresentation['error']
     <Collapsible open={open} onOpenChange={setOpen} className="mt-2" role="alert">
       <CollapsibleTrigger className="group inline-flex max-w-full items-center gap-2 text-left text-xs text-app-text-muted">
         <AlertCircleIcon className="size-4 shrink-0" />
-        <span className="min-w-0">Turn failed</span>
+        <span className="min-w-0 leading-none">Turn failed</span>
         <ChevronRightIcon
           className={`size-3.5 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`}
           aria-hidden="true"
