@@ -51,7 +51,7 @@ export function CommandPanel({
       data-command-panel
       className="mb-2 flex max-h-[min(24rem,calc(100svh-10rem))] w-full flex-col overflow-hidden rounded-3xl border border-app-border bg-app-surface-raised p-1.5 text-app-text-muted shadow-[0_2px_12px_var(--app-shadow)]"
     >
-      <div className="min-h-0 [scrollbar-color:var(--app-border-strong)_transparent] overflow-y-auto pr-1 text-sm [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-app-border-strong [&::-webkit-scrollbar-track]:bg-transparent">
+      <div className="min-h-0 overflow-y-auto pr-1 text-sm">
         {commands.length > 0 ? (
           <div>
             {commands.map((item) => (

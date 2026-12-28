@@ -272,7 +272,7 @@ void test('terminates pending interactions on turn interruption and runtime disc
   assert.deepEqual(externallyResolved.outcome, { kind: 'dismissed' })
 })
 
-void test('routes plain file approvals and rejects unsupported Codex 0.167.0 requests', async (context) => {
+void test('routes plain file approvals and rejects unsupported Codex requests', async (context) => {
   const caseDataRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-web-manager-'))
   const transport = new AutoTransport()
   const manager = new CodexManager({ ...paths, codexHome: caseDataRoot }, () => transport)

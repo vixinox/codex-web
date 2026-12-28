@@ -66,7 +66,7 @@ export function SidebarResizeHandle({
       onWidthChange(
         clamp(
           resizeRef.current.startWidth +
-            (event.clientX - resizeRef.current.startX) * (side === 'right' ? -1 : 1),
+          (event.clientX - resizeRef.current.startX) * (side === 'right' ? -1 : 1),
         ),
       )
     }
@@ -129,7 +129,7 @@ export function SidebarHeader({ children, className, ...props }: React.Component
 
 export function SidebarContent({ children, className, ...props }: React.ComponentProps<'div'>) {
   return (
-    <div className={cn('min-h-0 flex-1 overflow-y-auto px-3 pb-3', className)} {...props}>
+    <div className={cn('min-h-0 flex-1 overflow-y-auto pl-3 pb-3 space-y-6', className)} {...props}>
       {children}
     </div>
   )

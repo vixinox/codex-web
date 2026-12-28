@@ -1,6 +1,6 @@
 # Transcript 渲染架构
 
-本文记录当前 Chat transcript 的数据边界、状态归一化和 renderer 职责。Owner wire contract 以[API 契约](../api/README.zh-CN.md)为准；本文只说明前端消费路径。
+本文记录当前 Chat transcript 的数据边界、状态归一化和 renderer 职责。Owner wire contract 以[Conversation 契约](../contracts/owner-conversation.zh-CN.md)为准；本文只说明前端消费路径。
 
 ## 总体路径
 

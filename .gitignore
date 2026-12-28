@@ -13,6 +13,7 @@ dist-ssr
 .quality/
 .wrangler/
 .data/
+/.cache/codex-app-server/
 /restart-relay.ps1
 /docs/vendor
 /docs/diagrams

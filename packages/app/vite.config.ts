@@ -65,6 +65,7 @@ export default defineConfig(() => {
           '**/.git/**',
           '**/.data/**',
           '**/dist/**',
+          '**/.cache/codex-app-server/**',
           '**/docs/vendor/**',
         ],
       },

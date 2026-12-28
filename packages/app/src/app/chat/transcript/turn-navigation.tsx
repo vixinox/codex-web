@@ -9,9 +9,7 @@ export function TurnNavigation({
   turns,
   visibleIds,
   bounds,
-  loading,
   error,
-  loadingTurnIds = [],
   turnErrors = {},
   onJump,
   onPreview,
@@ -20,9 +18,7 @@ export function TurnNavigation({
   turns: HistoryTurnSummary[]
   visibleIds: Set<string>
   bounds: { left: number; top: number; height: number } | null
-  loading?: boolean
   error?: string
-  loadingTurnIds?: string[]
   turnErrors?: Record<string, string>
   onJump: (id: string) => Promise<void>
   onPreview: (id: string) => void
@@ -89,7 +85,7 @@ export function TurnNavigation({
     <nav
       ref={root}
       aria-label="Conversation turns"
-      className="fixed z-20 flex items-center gap-3"
+      className="fixed z-20 flex items-center"
       style={{
         left: bounds.left + 4,
         top: bounds.top + bounds.height / 2,
@@ -107,7 +103,7 @@ export function TurnNavigation({
     >
       <div
         className={cn(
-          'relative flex w-16 shrink-0 flex-col items-start overflow-x-hidden overflow-y-auto overscroll-contain py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+          'relative flex w-16 shrink-0 flex-col items-start overflow-x-hidden overflow-y-auto overscroll-contain scrollbar-none [&::-webkit-scrollbar]:hidden',
           selection.expanded && !canHover && 'rounded-lg bg-app-surface-overlay shadow-md',
         )}
         style={{ maxHeight: bounds.height * 0.6 }}
@@ -126,7 +122,7 @@ export function TurnNavigation({
               aria-current={active ? 'step' : undefined}
               className={cn(
                 'flex w-full shrink-0 items-center justify-start px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                canHover ? 'h-5' : selection.expanded ? 'h-11' : 'h-5',
+                canHover ? 'h-3' : selection.expanded ? 'h-11' : 'h-3',
               )}
               onPointerEnter={() => {
                 if (canHover) select(turn.id)
@@ -159,25 +155,12 @@ export function TurnNavigation({
                   active ? 'bg-foreground' : 'bg-foreground/30',
                 )}
                 style={{
-                  width: canHover
-                    ? turnTickWidth(index, selected, false)
-                    : selection.expanded
-                      ? 28
-                      : 24,
+                  width: turnTickWidth(index, selected),
                 }}
               />
             </button>
           )
         })}
-        {loading ? (
-          <span
-            className="px-2 text-xs text-app-text-muted"
-            role="status"
-            aria-label="Loading turn directory"
-          >
-            …
-          </span>
-        ) : null}
         {error ? (
           <Button variant="ghost" size="sm" onClick={onRetry} aria-label="Retry turn directory">
             Retry
@@ -195,11 +178,6 @@ export function TurnNavigation({
             Turn {selected + 1}
             {current.status === 'inProgress' ? ' · Working' : ''}
           </span>
-          {loadingTurnIds.includes(current.id) ? (
-            <span role="status" className="text-xs text-app-text-muted">
-              Loading preview…
-            </span>
-          ) : null}
           {turnErrors[current.id] ? (
             <div className="text-xs text-destructive" role="alert">
               {turnErrors[current.id]}
@@ -223,9 +201,7 @@ export function TurnNavigation({
                   ? 'Response in progress…'
                   : 'No answer preview available.')}
             </span>
-            <span className="text-xs text-app-text-muted">
-              {jumping ? 'Loading turn…' : 'Jump to turn'}
-            </span>
+            <span className="text-xs text-app-text-muted">Jump to turn</span>
           </button>
           {jumpError ? (
             <p role="alert" className="text-xs text-destructive">

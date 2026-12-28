@@ -69,7 +69,7 @@ export function ShikiCodeBlock({
       </div>
       <div
         className={cn(
-          'w-full scrollbar-thin scrollbar-thumb-app-border overflow-auto bg-app-surface-raised font-mono text-xs leading-6 text-app-text [&_pre]:bg-transparent [&_pre]:px-4 [&_pre]:pb-2 [&_pre]:whitespace-pre [&_pre]:text-inherit',
+          'w-full overflow-auto bg-app-surface-raised font-mono text-xs leading-6 text-app-text [&_pre]:bg-transparent [&_pre]:px-4 [&_pre]:pb-2 [&_pre]:whitespace-pre [&_pre]:text-inherit',
           footer ? 'pb-8' : undefined,
           contentClassName,
         )}

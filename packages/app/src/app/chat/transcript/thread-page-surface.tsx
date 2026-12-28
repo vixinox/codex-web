@@ -28,12 +28,7 @@ export function ThreadPageSurface({
         </Alert>
       </div>
     )
-  if (!('thread' in model))
-    return (
-      <div role="status" className="p-8 text-center text-sm text-app-text-muted">
-        Loading conversation…
-      </div>
-    )
+  if (!('thread' in model)) return null
   return (
     <section className="relative flex min-h-full flex-col" aria-label="Chat conversation">
       {controller.eventError ? (

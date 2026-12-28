@@ -6,7 +6,7 @@
 
 ### Fast unit
 
-用于纯函数、reducer、parser、projection、状态转换和错误映射。优先使用合成输入，不启动 Fastify、Relay、Codex runtime、浏览器或数据库 schema 工具。
+用于纯函数、reducer、parser、projection、状态转换和错误映射。优先使用合成输入，不启动 Fastify、Relay、Codex runtime 或浏览器。
 
 ### Contract
 
@@ -65,9 +65,9 @@ Fixture 使用真实接口检查和完整默认实现；未使用的服务方法
 
 ## Fixture 与速度
 
-- Fast unit 和 contract 测试默认不访问网络、不启动进程、不执行 `drizzle-kit`。
-- Owner file-state 测试使用隔离临时目录并验证失败时 fail closed；Codex-owned state 不作为 Web 测试 fixture 打开或修改。
-- 进程、socket、timer、临时目录和数据库必须在测试结束时关闭或删除；失败也必须 cleanup。
+- Fast unit 和 contract 测试默认不访问网络或启动进程。
+- Owner 文件状态测试使用隔离临时目录并验证失败时 fail closed；Codex-owned state 不作为 Web 测试 fixture 打开或修改。
+- 进程、socket、timer 和临时目录必须在测试结束时关闭或删除；失败也必须 cleanup。
 - 使用 fake timers 必须在 `finally`/测试 cleanup 中恢复真实时钟，避免失败污染其他案例；只模拟当前边界需要控制的 timer。
 - 需要异步等待时优先使用可控 promise/事件，不使用无上限轮询或不必要的真实 sleep。
 - 大型测试文件按单一边界拆分；一个文件同时验证状态机、React 生命周期、transport wiring 和页面展示时，应先下沉纯逻辑，再保留少量生命周期测试。
@@ -106,7 +106,7 @@ pnpm quality:check
 - 合并/改写：行为有价值，但重复、过重或锁定实现细节；
 - 删除：行为已移除、没有当前输入来源，或由更合适的测试完全覆盖。
 
-名称包含 `legacy`、`removed` 或 `compat` 不是删除依据。必须先确认它是否保护当前仍会遇到的旧数据库拒绝、用户数据迁移或协议反探测行为。
+名称包含 `legacy`、`removed` 或 `compat` 不是删除依据。先确认测试保护的行为仍有有效输入来源，且没有由更合适的当前契约测试覆盖。
 
 测试清理和类型修复默认保留现有产品行为。若修复改变非法响应的处理、浏览器能力要求或其他运行语义，应单独说明并验证；不能把行为变化藏在“通过 lint/typecheck”之中。清理时一并删除仅剩测试消费者的退休实现，不保留无来源的适配层。
 

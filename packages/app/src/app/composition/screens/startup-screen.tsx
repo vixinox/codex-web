@@ -128,7 +128,7 @@ function StartupResources({ isZh }: { isZh: boolean }) {
     <div className="flex flex-col items-start gap-2 text-sm">
       <h2 className="font-medium text-foreground">{isZh ? '可选步骤' : 'Optional steps'}</h2>
       <a
-        href="https://github.com/vixinox/codex-web/blob/HEAD/docs/remote-access.md"
+        href="https://github.com/vixinox/codex-web/blob/HEAD/docs/guides/remote-access.md"
         target="_blank"
         rel="noopener noreferrer"
         className="text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
@@ -198,7 +198,7 @@ function CommandBlock({ command, isZh }: { command: string; isZh: boolean }) {
   return (
     <div className="flex w-full max-w-3xl min-w-0 items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 sm:px-4">
       <div
-        className="min-w-0 flex-1 scrollbar-none overflow-x-auto font-mono text-sm leading-7 text-foreground [&::-webkit-scrollbar]:hidden [&_pre]:m-0 [&_pre]:bg-transparent [&_pre]:whitespace-pre [&_pre]:text-inherit"
+        className="min-w-0 flex-1 overflow-x-auto font-mono text-sm leading-7 text-foreground [&_pre]:m-0 [&_pre]:bg-transparent [&_pre]:whitespace-pre [&_pre]:text-inherit"
         {...(highlightedCode?.key === highlightKey
           ? {
               // Shiki generates this HTML from the command; it is not user-authored HTML.

@@ -60,7 +60,7 @@ export function ThreadBlock({
     return (
       <div className="flex items-center gap-2 text-sm text-app-text-muted select-none">
         <ListCollapseIcon className="size-3.5 shrink-0" />
-        <span>{block.title}</span>
+        <span className="leading-none">{block.title}</span>
       </div>
     )
   if (block.type === 'error')
@@ -198,7 +198,7 @@ export function LiveRow({
       ) : kind ? (
         <ActivityIcon kind={kind} />
       ) : null}
-      <span className="thinking-shimmer mt-1 w-fit truncate text-sm">{label}</span>
+      <span className="thinking-shimmer w-fit truncate text-sm leading-none">{label}</span>
     </div>
   )
 }
